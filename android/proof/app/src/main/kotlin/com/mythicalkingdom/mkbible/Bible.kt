@@ -40,11 +40,16 @@ class Bible(val handle: Long, label: String = "") {
 
     @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap)
 
-    @Synchronized fun search(text: String, scope: Int, max: Int = 300): List<Hit> =
-        Native.search(handle, text, scope, max).lines().filter { it.isNotBlank() }.map {
+    /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_REGEX.  A bad regular expression throws. */
+    fun search(text: String, scope: Int, flags: Int = 0, max: Int = 300): List<Hit> {
+        // the search hook in the native library is global: one search at a time
+        val out = synchronized(searchLock) { synchronized(this) { Native.search(handle, text, scope, flags, max) } }
+        if (out.startsWith("!")) throw IllegalArgumentException(out.substring(1).lines().first())
+        return out.lines().filter { it.isNotBlank() }.map {
             val f = it.split('\t')
             Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" })
         }
+    }
 
     @Synchronized fun find(ref: String): Triple<Int, Int, Int>? {
         val f = Native.find(handle, ref).split('\t')
@@ -166,18 +171,24 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
 }
 
 /** The text with every occurrence of [term] (any case) marked with a background, other styles and tap targets kept. */
-fun highlighted(text: AnnotatedString, term: String, color: Color): AnnotatedString {
-    val t = term.trim()
+const val SEARCH_CASE = 1
+const val SEARCH_WORDS = 2
+const val SEARCH_REGEX = 4
+private val searchLock = Any()
+
+/** The expression a search of this kind matches with (also used to highlight), null if it is not a valid regular expression. */
+fun searchRegex(term: String, flags: Int): Regex? = try {
+    var p = if (flags and SEARCH_REGEX != 0) term else Regex.escape(term)
+    if (flags and SEARCH_WORDS != 0) p = "\\b$p\\b"
+    if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE)
+} catch (e: Exception) { null }
+
+fun highlighted(text: AnnotatedString, term: String, color: Color, flags: Int = 0): AnnotatedString {
+    val t = if (flags and SEARCH_REGEX != 0) term else term.trim()
     if (t.isEmpty()) return text
-    val src = text.text
+    val re = searchRegex(t, flags) ?: return text
     return buildAnnotatedString {
         append(text)
-        var from = 0
-        while (true) {
-            val i = src.indexOf(t, from, ignoreCase = true)
-            if (i < 0) break
-            addStyle(SpanStyle(background = color), i, i + t.length)
-            from = i + t.length
-        }
+        for (m in re.findAll(text.text)) if (m.range.last >= m.range.first) addStyle(SpanStyle(background = color), m.range.first, m.range.last + 1)
     }
 }

@@ -8,13 +8,15 @@ library mkbibjni;
     books(h): String          per book: osis TAB name TAB abbreviation TAB chapters
     chapter(h, book, chap)    the chapter: "V TAB n" before each verse's events, "S TAB 0" starts a section
                               heading that comes before verse 1, then events as in MkpToEvents
-    search(h, text, scope, max)   per hit: book TAB chapter TAB verse TAB plain text  (scope 0 all, 1 OT, 2 NT)
+    search(h, text, scope, flags, max)   per hit: book TAB chapter TAB verse TAB plain text
+                              scope 0 all, 1 OT, 2 NT, 100+n book n; flags 1 match case, 2 whole words, 4 regular expression;
+                              a bad regular expression gives one line "!" + the message
     find(h, text): String     book TAB chapter TAB verse of a reference like "1 Cor 13:4", "" if none
     verseText(h, b, c, v)     plain text of one verse
     dictOpen(conf) / dictClose(h) / dictEntry(h, "G26")   a dictionary (Strong's lexicons): entry as plain text }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
+  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -118,22 +120,48 @@ begin
   Result := Ret(Env, Out);
 end;
 
-function Search(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope, Max: jint): jstring; cdecl;
+var
+  SearchRe: TRegExpr;
+
+function ReHook(const T: ShortString): Boolean;
+begin
+  Result := SearchRe.Exec(T);
+end;
+
+function Search(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope, Flags, Max: jint): jstring; cdecl;
 var
   B: AbsBibPtr;
-  Out: String;
+  Out, Pat, Q: String;
   N: Integer;
 begin
   Out := '';
   N := 0;
+  Pat := JStr(Env, Txt);
   try
     B := Bib(H);
-    case Scope of
+    if Scope >= 100 then
+    begin
+      B^.SetRef(Scope - 100, 1, 1);
+      B^.SetSearchScope(bsBook);
+    end
+    else case Scope of
       1: B^.SetSearchScope(bsOT);
       2: B^.SetSearchScope(bsNT);
     else B^.SetSearchScope(bsAll);
     end;
-    B^.SearchFirst(JStr(Env, Txt), False);
+    BibMatchHook := nil;
+    if (Flags and 6) <> 0 then
+    begin
+      // regular expression, or the text as whole words
+      if SearchRe = nil then SearchRe := TRegExpr.Create;
+      if (Flags and 4) <> 0 then Q := Pat else Q := QuoteRegExprMetaChars(Pat);
+      if (Flags and 2) <> 0 then Q := '\b' + Q + '\b';
+      SearchRe.ModifierI := (Flags and 1) = 0;
+      SearchRe.Expression := Q;
+      SearchRe.Compile;
+      BibMatchHook := @ReHook;
+    end;
+    B^.SearchFirst(Pat, (Flags and 1) <> 0);
     while B^.SearchFound and (N < Max) do
     begin
       Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
@@ -142,8 +170,9 @@ begin
       B^.SearchNext;
     end;
   except
-    on E: Exception do Out := '';
+    on E: Exception do Out := '!' + Clean(E.Message) + #10;
   end;
+  BibMatchHook := nil;
   Result := Ret(Env, Out);
 end;
 

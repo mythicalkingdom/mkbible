@@ -33,6 +33,7 @@ Const
 
 Type
   BibScope  = (bsAll, bsOT, bsNT, bsApoc, bsBook);
+  BibMatchFunc = Function(Const T: String): Boolean;
 
   BibRef = Record
     Book, Chapter, Verse: Word;
@@ -144,6 +145,9 @@ Type AbsBibPtr = ^AbsBibObj;
 
 
 
+
+Var
+  BibMatchHook: BibMatchFunc; {when set, a search asks this instead of looking for the text (regular expressions, whole words)}
 
 Implementation
 
@@ -769,20 +773,25 @@ Function AbsBibObj.InScope(Book: Word): Boolean;
     End;
   End;
 
+Function VerseHit(Const Raw, Pat: BibStr; CaseS: Boolean): Boolean;
+  Begin
+  If Assigned(BibMatchHook) Then VerseHit := BibMatchHook(Raw)
+  Else If CaseS Then VerseHit := Pos(Pat, Raw) > 0
+  Else VerseHit := Pos(LowerCase(Pat), LowerCase(Raw)) > 0;
+  End;
+
 Function AbsBibObj.NextMatch: Boolean;
   { Advance from the current verse until a match or the end of the scope }
   Var T, Pat: BibStr;
   Begin
   NextMatch := False;
   Pat := SrchTxt;
-  If Not SrchCase Then Pat := LowerCase(Pat);
   While True Do
     Begin
     SeekNext;
     If (Not Found) Or (Not InScope(CurRef.Book)) Then Exit;
     T := GetVerseText;
-    If Not SrchCase Then T := LowerCase(T);
-    If Pos(Pat, T) > 0 Then
+    If VerseHit(T, Pat, SrchCase) Then
       Begin
       NextMatch := True;
       Exit;
@@ -807,12 +816,7 @@ Procedure AbsBibObj.SearchFirst(Txt: String; CaseSens: Boolean);
   {the first verse of the scope is a candidate too}
   T := GetVerseText;
   Pat := Txt;
-  If Not CaseSens Then
-    Begin
-    T := LowerCase(T);
-    Pat := LowerCase(Pat);
-    End;
-  If Pos(Pat, T) > 0 Then SrchFound := True
+  If VerseHit(T, Pat, CaseSens) Then SrchFound := True
   Else SrchFound := NextMatch;
   End;
 

@@ -153,6 +153,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var targetVerse by remember { mutableIntStateOf(0) }
     var hitList by remember { mutableStateOf<List<Hit>>(emptyList()) }     // the hits of the last search, to step through
     var hitIndex by remember { mutableIntStateOf(0) }
+    var hitFlags by remember { mutableIntStateOf(0) }
     var hitTerm by remember { mutableStateOf("") }                           // what to highlight in the text
     var pendingScroll by remember { mutableIntStateOf(-1) }          // scroll position to restore after a tab switch
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
@@ -259,9 +260,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
     val bible = bb
     val b = bible.books[book - 1]
-    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm) {
+    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm, hitFlags) {
         val v = renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn)
-        if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176)), v.notes, v.verseOffsets)
+        if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
     }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
     // a jump to a verse: once this chapter's text has been laid out, scroll the verse to the top
@@ -293,8 +294,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
 
     fun go(bk: Int, ch: Int, v: Int = 0) { book = bk; chap = ch; targetVerse = v }
-    fun pickHit(list: List<Hit>, i: Int, term: String, inNewTab: Boolean) {
-        hitList = list; hitIndex = i; hitTerm = term
+    fun pickHit(list: List<Hit>, i: Int, term: String, flags: Int, inNewTab: Boolean) {
+        hitFlags = flags; hitList = list; hitIndex = i; hitTerm = term
         val h = list[i]
         if (inNewTab) newTab(h.book, h.chapter, h.verse) else go(h.book, h.chapter, h.verse)
     }
@@ -488,7 +489,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })
     }
     if (picking) Picker(bible, { picking = false }) { bk, ch, v -> go(bk, ch, v); picking = false }
-    if (searching) SearchScreen(bible, { searching = false }) { list, i, term, nt -> searching = false; pickHit(list, i, term, nt) }
+    if (searching) SearchScreen(bible, book, prefs, { searching = false }) { list, i, term, fl, nt -> searching = false; pickHit(list, i, term, fl, nt) }
 }
 
 @Composable
@@ -534,16 +535,23 @@ fun Picker(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Boolean) -> Unit) {
+fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
     var query by remember { mutableStateOf("") }
-    var scope by remember { mutableIntStateOf(0) }
+    var scope by remember { mutableIntStateOf(prefs.getInt("searchScope", 0)) }      // 0 whole Bible, 1 OT, 2 NT, 3 this book
+    var flags by remember { mutableIntStateOf(prefs.getInt("searchFlags", 0)) }
+    var error by remember { mutableStateOf<String?>(null) }
     var hits by remember { mutableStateOf<List<Hit>?>(null) }
     var run by remember { mutableIntStateOf(0) }
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
-            hits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                bible.search(query.trim(), scope)
-            }
+            prefs.edit().putInt("searchScope", scope).putInt("searchFlags", flags).apply()
+            error = null
+            hits = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val q = if (flags and SEARCH_REGEX != 0) query else query.trim()
+                    bible.search(q, if (scope == 3) 100 + curBook else scope, flags)
+                }
+            } catch (e: IllegalArgumentException) { error = "Not a valid expression: ${e.message}"; emptyList() }
         }
     }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -556,23 +564,30 @@ fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (List<Hit>, Int, Str
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { hits = null; run++ }))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                    listOf("Whole Bible", "OT", "NT").forEachIndexed { i, s ->
-                        if (i == scope) Button({ scope = i }) { Text(s) } else OutlinedButton({ scope = i }) { Text(s) }
+                    listOf("Bible", "OT", "NT", "This book").forEachIndexed { i, s ->
+                        if (i == scope) Button({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
+                        else OutlinedButton({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    listOf("Case" to SEARCH_CASE, "Words" to SEARCH_WORDS, "Regex" to SEARCH_REGEX).forEach { (n, bit) ->
+                        androidx.compose.material3.FilterChip(flags and bit != 0, { flags = flags xor bit }, { Text(n, maxLines = 1) })
                     }
                 }
                 val h = hits
                 if (run > 0 && h == null) Text("Searching…")
-                if (h != null) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (h != null && error == null) {
                     Text("${h.size}${if (h.size >= 300) "+" else ""} verses")
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(h) { idx, x ->
                             Column(Modifier.fillMaxWidth().combinedClickable(
-                                onClick = { onPick(h, idx, query.trim(), false) },
-                                onLongClick = { onPick(h, idx, query.trim(), true) }).padding(vertical = 8.dp)) {
+                                onClick = { onPick(h, idx, query.trim(), flags, false) },
+                                onLongClick = { onPick(h, idx, query.trim(), flags, true) }).padding(vertical = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("${bible.bookName(x.book)} ${x.chapter}:${x.verse}", Modifier.weight(1f),
                                         fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-                                    TextButton({ onPick(h, idx, query.trim(), true) }) { Text("New tab", fontSize = 13.sp) }
+                                    TextButton({ onPick(h, idx, query.trim(), flags, true) }) { Text("New tab", fontSize = 13.sp) }
                                 }
                                 Text(x.text, fontSize = 16.sp, maxLines = 3)
                             }
