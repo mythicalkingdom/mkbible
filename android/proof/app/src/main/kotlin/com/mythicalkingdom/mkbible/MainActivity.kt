@@ -513,7 +513,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     if (firstRun) FirstRunScreen(store, { firstRun = false; prefs.edit().putBoolean("firstRunPending", false).putBoolean("firstRunDone", true).apply() }) {
         mods = store.list(); lexicons.reset()
     }
-    if (downloading) DownloadScreen(store, { downloading = false }) { mods = store.list(); lexicons.reset() }
+    if (downloading) DownloadScreen(store, prefs, { downloading = false }) { mods = store.list(); lexicons.reset() }
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
@@ -758,7 +758,9 @@ fun NoteDialog(bible: Bible, note: NoteItem, onClose: () -> Unit, onGo: (Int, In
 }
 
 @Composable
-fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> Unit) {
+fun DownloadScreen(store: ModuleStore, prefs: SharedPreferences, onClose: () -> Unit, onInstalled: () -> Unit) {
+    var custom by remember { mutableStateOf(loadCustomRepos(prefs)) }
+    var addRepo by remember { mutableStateOf(false) }
     var repo by remember { mutableStateOf(DEFAULT_REPOS[0]) }
     var items by remember { mutableStateOf<List<RepoItem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -805,11 +807,23 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
                 Box {
                     OutlinedButton({ repoMenu = true }, Modifier.fillMaxWidth()) { Text(repo.name, maxLines = 1) }
                     androidx.compose.material3.DropdownMenu(repoMenu, { repoMenu = false }) {
-                        DEFAULT_REPOS.forEach { r ->
+                        (DEFAULT_REPOS + custom).forEach { r ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(r.name) },
                                 onClick = { repo = r; repoMenu = false })
                         }
+                        HorizontalDivider()
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Add a repository\u2026", color = MaterialTheme.colorScheme.primary) },
+                            onClick = { repoMenu = false; addRepo = true })
                     }
+                }
+                if (repo in custom) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(repo.url, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    TextButton({
+                        custom = custom - repo; saveCustomRepos(prefs, custom); repo = DEFAULT_REPOS[0]
+                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                }
+                if (addRepo) AddRepoDialog(custom + DEFAULT_REPOS, { addRepo = false }) { r ->
+                    custom = custom + r; saveCustomRepos(prefs, custom); repo = r; addRepo = false
                 }
                 val all = items
                 if (all != null) {
@@ -853,6 +867,42 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
             }
         }
     }
+}
+
+/** Asks for the address of a Sword repository (the folder that holds mods.d.tar.gz and packages/), checks it, and hands it back. */
+@Composable
+fun AddRepoDialog(existing: List<Repo>, onClose: () -> Unit, onAdd: (Repo) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun check() {
+        val u = cleanRepoUrl(url)
+        if (existing.any { it.url.equals(u, true) }) { error = "That repository is already in the list."; return }
+        val r = Repo(name.trim().ifBlank { u.substringAfter("://").substringBefore('/') }, u)
+        scope.launch {
+            busy = true; error = null
+            try {
+                val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RepoClient.list(r).size }
+                if (n == 0) error = "That address answered, but it lists no Bible modules." else onAdd(r)
+            } catch (e: Exception) { error = (e.message ?: "Cannot read that address") + "\nIt needs to hold mods.d.tar.gz and a packages folder, like a CrossWire repository." }
+            busy = false
+        }
+    }
+    androidx.compose.material3.AlertDialog(onDismissRequest = { if (!busy) onClose() },
+        confirmButton = { TextButton({ check() }, enabled = !busy && url.isNotBlank()) { Text(if (busy) "Checking\u2026" else "Add") } },
+        dismissButton = { TextButton(onClose, enabled = !busy) { Text("Cancel") } },
+        title = { Text("Add a repository", fontSize = 18.sp) },
+        text = {
+            Column {
+                OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri))
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") }, singleLine = true)
+                if (url.trim().startsWith("http://")) Text("This address is not encrypted: others on the network can see what you download.", Modifier.padding(top = 8.dp), fontSize = 13.sp)
+                error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            }
+        })
 }
 
 @Composable

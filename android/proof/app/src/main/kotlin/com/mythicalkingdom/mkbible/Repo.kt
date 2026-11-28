@@ -26,6 +26,22 @@ val DEFAULT_REPOS = listOf(
     Repo("eBible.org (USFM, translations not in the list above)", "https://ebible.org/Scriptures", "usfm"),
 )
 
+/** Repositories the user added: one per line, name TAB address. */
+fun loadCustomRepos(p: android.content.SharedPreferences): List<Repo> =
+    p.getString("customRepos", "")!!.lines().filter { it.contains('\t') }.map { val f = it.split('\t'); Repo(f[0], f[1]) }
+
+fun saveCustomRepos(p: android.content.SharedPreferences, list: List<Repo>) {
+    p.edit().putString("customRepos", list.joinToString("\n") { it.name.replace('\t', ' ').replace('\n', ' ') + "\t" + it.url }).apply()
+}
+
+/** The base address of a Sword repository, from what a person may paste (the mods.d.tar.gz link, a folder link with a slash ...). */
+fun cleanRepoUrl(u: String): String {
+    var t = u.trim().trimEnd('/')
+    for (tail in listOf("/mods.d.tar.gz", "/mods.d", "/packages", "/raw")) if (t.endsWith(tail) && tail != "/raw") t = t.removeSuffix(tail).trimEnd('/')
+    if (!t.contains("://")) t = "https://$t"
+    return t
+}
+
 fun langName(code: String): String {
     if (code.isBlank()) return "Unknown"
     val base = code.substringBefore('-')
