@@ -18,6 +18,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 
 /** One reading tab: a module (its id), a place, and where the text was scrolled to. */
 data class Tab(val module: String, val book: Int, val chap: Int, val scroll: Int = 0)
@@ -37,18 +44,27 @@ fun loadTabs(p: SharedPreferences): List<Tab> {
     return saved.ifEmpty { listOf(Tab(p.getString("module", "engwebu2025eb")!!, p.getInt("book", 43), p.getInt("chap", 3))) }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TabBar(titles: List<String>, active: Int, state: LazyListState, onPick: (Int) -> Unit, onClose: (Int) -> Unit, onNew: () -> Unit) {
+fun TabBar(titles: List<String>, active: Int, state: LazyListState, onPick: (Int) -> Unit, onClose: (Int) -> Unit, onNew: () -> Unit, onMove: (Int, Int) -> Unit) {
     LazyRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), state = state,
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         itemsIndexed(titles) { i, t ->
             val on = i == active
             Surface(shape = RoundedCornerShape(16.dp),
                 color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
-                Row(Modifier.clickable { onPick(i) }.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+              Box {
+                var menu by remember { mutableStateOf(false) }
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                    if (i > 0) androidx.compose.material3.DropdownMenuItem({ Text("Move left") }, { menu = false; onMove(i, -1) })
+                    if (i < titles.size - 1) androidx.compose.material3.DropdownMenuItem({ Text("Move right") }, { menu = false; onMove(i, 1) })
+                    androidx.compose.material3.DropdownMenuItem({ Text("Close tab") }, { menu = false; onClose(i) })
+                }
+                Row(Modifier.combinedClickable(onClick = { onPick(i) }, onLongClick = { menu = true }).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(t, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(vertical = 7.dp))
                     Text("×", fontSize = 18.sp, modifier = Modifier.clickable { onClose(i) }.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
+              }
             }
         }
         item {

@@ -218,6 +218,13 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         if (i < active) active--
         else if (i == active) { active = minOf(i, tabs.size - 1); loadTab(tabs[active]) }
     }
+    fun moveTab(i: Int, d: Int) {
+        val j = i + d
+        if (j !in tabs.indices) return
+        saveActive()
+        val t = tabs[i]; tabs[i] = tabs[j]; tabs[j] = t
+        if (active == i) active = j else if (active == j) active = i
+    }
     fun reopenTab() {
         if (closedTabs.isEmpty()) return
         saveActive()
@@ -366,7 +373,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 },
             )
             if (tabs.size > 1) TabBar(tabs.indices.map { tabTitle(it) }, active, tabBarState,
-                { activate(it) }, { closeTab(it) }, { newTab(book, chap) })
+                { activate(it) }, { closeTab(it) }, { newTab(book, chap) }, { i, d -> moveTab(i, d) })
             if (hitTerm.isNotBlank()) HitBar(hitTerm, if (hitList.isEmpty()) "" else "${hitIndex + 1} / ${hitList.size}",
                 hitIndex > 0, hitIndex < hitList.size - 1, { stepHit(-1) }, { stepHit(1) }, { hitList = emptyList(); hitTerm = "" })
           }
