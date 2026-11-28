@@ -150,12 +150,13 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
     var openStrong by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var targetVerse by remember { mutableIntStateOf(0) }
+    var targetVerse by remember { mutableIntStateOf(if (tabs[active].scroll > 0) tabs[active].scroll else 0) }   // verse to scroll to once laid out, -1 the top
     var hitList by remember { mutableStateOf<List<Hit>>(emptyList()) }     // the hits of the last search, to step through
     var hitIndex by remember { mutableIntStateOf(0) }
     var hitFlags by remember { mutableIntStateOf(0) }
     var hitTerm by remember { mutableStateOf("") }                           // what to highlight in the text
-    var pendingScroll by remember { mutableIntStateOf(-1) }          // scroll position to restore after a tab switch
+    // the verse at the top of the screen (0 = the very top): remembered per tab and between runs, survives a change of text size
+    var topVerse by remember { mutableIntStateOf(tabs[active].scroll) }
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var picking by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -187,15 +188,15 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
 
     fun saveActive() {
-        if (active in tabs.indices && curModule.isNotEmpty()) tabs[active] = Tab(curModule, book, chap, scroll.value)
+        if (active in tabs.indices && curModule.isNotEmpty()) tabs[active] = Tab(curModule, book, chap, topVerse)
     }
     fun loadTab(t: Tab, verse: Int = 0) {
         val id = resolve(t.module) ?: return
         val nb = bibleFor(id) ?: return
         curBible = nb; curModule = id
         book = t.book.coerceIn(1, nb.books.size); chap = t.chap
-        targetVerse = verse
-        pendingScroll = if (verse > 0) -1 else t.scroll
+        targetVerse = if (verse > 0) verse else if (t.scroll > 0) t.scroll else -1
+        topVerse = if (verse > 0) verse else t.scroll
     }
     fun activate(i: Int) { saveActive(); active = i; loadTab(tabs[i]) }
     fun newTab(bk: Int, ch: Int, v: Int = 0, module: String = curModule) {
@@ -232,10 +233,10 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         tabs.add(closedTabs.removeAt(closedTabs.size - 1)); active = tabs.size - 1
         loadTab(tabs[active])
     }
-    // the tab set is remembered between runs (the scroll position of a tab only survives a switch, not a restart)
-    LaunchedEffect(tabs.toList(), active, book, chap, curModule) {
+    // the tab set is remembered between runs (with the verse at the top of the screen)
+    LaunchedEffect(tabs.toList(), active, book, chap, curModule, topVerse) {
         val snapshot = tabs.toMutableList()
-        if (active in snapshot.indices && curModule.isNotEmpty()) snapshot[active] = Tab(curModule, book, chap, 0)
+        if (active in snapshot.indices && curModule.isNotEmpty()) snapshot[active] = Tab(curModule, book, chap, topVerse)
         saveTabs(prefs, snapshot, active)
         prefs.edit().putString("module", curModule).apply()
     }
@@ -265,25 +266,29 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
     }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
-    // a jump to a verse: once this chapter's text has been laid out, scroll the verse to the top
+    // a jump to a verse (or back to the top, -1): once this chapter's text has been laid out, scroll there
     LaunchedEffect(view, layout, targetVerse) {
         val l = layout
-        if (targetVerse > 0 && l != null && l.layoutInput.text.text == view.text.text) {
-            val off = view.verseOffsets[targetVerse]
+        if (targetVerse != 0 && l != null && l.layoutInput.text.text == view.text.text) {
+            val off = if (targetVerse > 0) view.verseOffsets[targetVerse] else null
             if (off != null) {
                 val o = off.coerceAtMost(view.text.length)
                 val line = l.getLineForOffset(o)
                 scroll.scrollTo(l.getLineTop(line).toInt())
-            }
+            } else scroll.scrollTo(0)
             targetVerse = 0
         }
     }
-    // coming back to a tab: restore where it was scrolled to
-    LaunchedEffect(view, layout, pendingScroll) {
-        val l = layout
-        if (pendingScroll >= 0 && l != null && l.layoutInput.text.text == view.text.text) {
-            scroll.scrollTo(pendingScroll)
-            pendingScroll = -1
+    // follow the scrolling: which verse is at the top
+    LaunchedEffect(view) {
+        androidx.compose.runtime.snapshotFlow { scroll.value }.collect { y ->
+            val l = layout
+            if (l != null && l.layoutInput.text.text == view.text.text && targetVerse == 0) {
+                topVerse = if (y <= 0) 0 else {
+                    val off = l.getOffsetForPosition(androidx.compose.ui.geometry.Offset(0f, y.toFloat()))
+                    view.verseOffsets.entries.filter { it.value <= off }.maxByOrNull { it.value }?.key ?: 0
+                }
+            }
         }
     }
     fun tabTitle(i: Int): String {
@@ -293,7 +298,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         return "$label $ab ${t.chap}"
     }
 
-    fun go(bk: Int, ch: Int, v: Int = 0) { book = bk; chap = ch; targetVerse = v }
+    fun go(bk: Int, ch: Int, v: Int = 0) { book = bk; chap = ch; targetVerse = v; topVerse = v }
     fun pickHit(list: List<Hit>, i: Int, term: String, flags: Int, inNewTab: Boolean) {
         hitFlags = flags; hitList = list; hitIndex = i; hitTerm = term
         val h = list[i]
@@ -308,10 +313,12 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     // the list of hits belongs to the module it was found in
     LaunchedEffect(curModule) { hitList = emptyList(); hitTerm = "" }
     fun next() {
+        topVerse = 0
         if (chap < b.chapters) chap++
         else if (book < bible.books.size) { book++; chap = 1 }
     }
     fun prev() {
+        topVerse = 0
         if (chap > 1) chap--
         else if (book > 1) { book--; chap = bible.books[book - 1].chapters }
     }
