@@ -110,25 +110,51 @@ class ModuleStore(private val root: File) {
         return if (files == 0) "No Sword module found in that zip (it needs mods.d/ and modules/)" else null
     }
 
-    /** The .conf of an installed dictionary with Feature=GreekDef or HebrewDef (StrongsGreek / StrongsHebrew first). */
-    fun lexiconConf(feature: String): String? {
-        val confs = (confDir.listFiles { f -> f.name.endsWith(".conf") } ?: emptyArray())
+    /** Installed Strong's dictionaries of a kind (Feature=GreekDef or HebrewDef): conf file name to the name shown. */
+    fun lexiconChoices(feature: String): List<Pair<String, String>> =
+        (confDir.listFiles { f -> f.name.endsWith(".conf") } ?: emptyArray())
             .filter { f -> f.readText().replace(" ", "").contains("Feature=$feature", true) }
-        val wanted = if (feature == "GreekDef") "strongsgreek" else "strongshebrew"
-        return (confs.firstOrNull { it.name.lowercase() == "$wanted.conf" } ?: confs.firstOrNull())?.path
+            .sortedBy { it.name.lowercase() }
+            .map { f ->
+                val t = f.readLines()
+                val id = t.firstOrNull { it.startsWith("[") }?.trim('[', ']', ' ', '\r') ?: f.nameWithoutExtension
+                val desc = t.firstOrNull { it.startsWith("Description=") }?.substringAfter('=')?.trim().orEmpty()
+                f.name to (if (desc.isEmpty()) id else "$id - $desc")
+            }
+
+    /** The .conf path of the dictionary to use: the one named [preferred] if installed, else StrongsGreek / StrongsHebrew, else any. */
+    fun lexiconConf(feature: String, preferred: String? = null): String? {
+        val confs = lexiconChoices(feature).map { it.first }
+        val wanted = if (feature == "GreekDef") "strongsgreek.conf" else "strongshebrew.conf"
+        val name = confs.firstOrNull { it == preferred } ?: confs.firstOrNull { it.lowercase() == wanted } ?: confs.firstOrNull()
+        return name?.let { File(confDir, it).path }
     }
 }
 
 /** Strong's dictionaries, opened when first needed. A key like "G26" goes to the Greek one, "H7225" to the Hebrew one. */
-class Lexicons(private val store: ModuleStore) {
+class Lexicons(private val store: ModuleStore, private val prefs: android.content.SharedPreferences) {
     private val handles = HashMap<String, Long>()
 
     @Synchronized fun reset() { handles.values.forEach { if (it != 0L) Native.dictClose(it) }; handles.clear() }
 
+    fun choices(feature: String) = store.lexiconChoices(feature)
+    /** The conf file name in use for a kind, as shown in the settings. */
+    fun current(feature: String): String? = store.lexiconConf(feature, prefs.getString("lex$feature", null))?.let { java.io.File(it).name }
+    fun choose(feature: String, confName: String) { prefs.edit().putString("lex$feature", confName).apply(); reset() }
+
     /** Entry text, or null when no dictionary is installed for that language. Empty string: not in the dictionary. */
     @Synchronized fun entry(key: String): String? {
         val feature = if (key.firstOrNull()?.uppercaseChar() == 'G') "GreekDef" else "HebrewDef"
-        val h = handles.getOrPut(feature) { store.lexiconConf(feature)?.let { Native.dictOpen(it) } ?: 0L }
-        return if (h == 0L) null else Native.dictEntry(h, key)
+        val h = handles.getOrPut(feature) { store.lexiconConf(feature, prefs.getString("lex$feature", null))?.let { Native.dictOpen(it) } ?: 0L }
+        if (h == 0L) return null
+        var e = Native.dictEntry(h, key)
+        // some dictionaries (Abbott-Smith) answer a Strong's number with "@LINK headword": follow it
+        var hops = 0
+        while (e.startsWith("@LINK") && hops++ < 3) {
+            val to = e.substring(5).trim()
+            // headword keys are stored in upper case (Greek letters included)
+            e = Native.dictEntry(h, to).ifEmpty { Native.dictEntry(h, to.uppercase()) }
+        }
+        return e
     }
 }

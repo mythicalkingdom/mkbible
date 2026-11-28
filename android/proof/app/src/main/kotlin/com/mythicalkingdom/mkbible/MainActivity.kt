@@ -147,7 +147,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var recent by remember { mutableStateOf(loadNames(prefs, "recent")) }
     var about by remember { mutableStateOf(false) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
-    val lexicons = remember { Lexicons(store) }
+    val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
     var openStrong by remember { mutableStateOf<Pair<String, String>?>(null) }
     var targetVerse by remember { mutableIntStateOf(0) }
@@ -470,7 +470,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
-    if (settings) SettingsDialog(look, dark, onLook) { settings = false }
+    if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }
     if (downloading) DownloadScreen(store, { downloading = false }) { mods = store.list(); lexicons.reset() }
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
@@ -747,7 +747,7 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
 }
 
 @Composable
-fun SettingsDialog(look: Look, dark: Boolean, onLook: (Look) -> Unit, onClose: () -> Unit) {
+fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, onLook: (Look) -> Unit, onClose: () -> Unit) {
     FullScreen(onClose) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding().imePadding().padding(16.dp).verticalScroll(rememberScrollState())) {
@@ -784,6 +784,25 @@ fun SettingsDialog(look: Look, dark: Boolean, onLook: (Look) -> Unit, onClose: (
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Previous / Next only at the end of the chapter", Modifier.weight(1f))
                     androidx.compose.material3.Switch(look.navAtEnd, { onLook(look.copy(navAtEnd = it)) })
+                }
+                for ((feature, title) in listOf("GreekDef" to "Strong's Greek dictionary", "HebrewDef" to "Strong's Hebrew dictionary")) {
+                    val choices = lex.choices(feature)
+                    if (choices.size > 1) {
+                        var cur by remember { mutableStateOf(lex.current(feature)) }
+                        var open by remember { mutableStateOf(false) }
+                        Text(title, Modifier.padding(top = 12.dp))
+                        Box {
+                            OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
+                                Text(choices.firstOrNull { it.first == cur }?.second ?: "", maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                                for ((conf, label) in choices) androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text((if (conf == cur) "\u2713 " else "    ") + label) },
+                                    onClick = { open = false; cur = conf; lex.choose(feature, conf) })
+                            }
+                        }
+                    }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 Text(buildAnnotatedString {
