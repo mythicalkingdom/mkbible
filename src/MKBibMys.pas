@@ -85,7 +85,7 @@ Type MySwordBibPtr = ^MySwordBibObj;
 
 Implementation
 
-Uses SysUtils, Strings;
+Uses SysUtils, Strings, MKBibSqlLd;
 
 {$WARN SYMBOL_DEPRECATED OFF}
 
@@ -99,9 +99,9 @@ Function InitSql: Boolean;
     Begin
     SqlTried := True;
 {$IFDEF WINDOWS}
-    SqlReady := (InitialiseSQLite('sqlite3.dll') > 0) Or (InitialiseSQLite('winsqlite3.dll') > 0);
+    SqlReady := LoadSqlite2('sqlite3.dll', 'winsqlite3.dll');
 {$ELSE}
-    SqlReady := (InitialiseSQLite('libsqlite3.so.0') > 0) Or (InitialiseSQLite('libsqlite3.so') > 0);
+    SqlReady := LoadSqlite2('libsqlite3.so.0', 'libsqlite3.so');
 {$ENDIF}
     End;
   InitSql := SqlReady;

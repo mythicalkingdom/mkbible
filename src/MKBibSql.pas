@@ -19,7 +19,7 @@ Function SqlColBlobText(St: psqlite3_stmt; Col: LongInt): BibStr;
 
 Implementation
 
-Uses Strings, MKBibZ;
+Uses Strings, MKBibZ, MKBibSqlLd;
 
 {$WARN SYMBOL_DEPRECATED OFF}
 
@@ -32,9 +32,9 @@ Function SqlReady: Boolean;
     Begin
     Tried := True;
 {$IFDEF WINDOWS}
-    Ready := (InitialiseSQLite('sqlite3.dll') > 0) Or (InitialiseSQLite('winsqlite3.dll') > 0);
+    Ready := LoadSqlite2('sqlite3.dll', 'winsqlite3.dll');
 {$ELSE}
-    Ready := (InitialiseSQLite('libsqlite3.so.0') > 0) Or (InitialiseSQLite('libsqlite3.so') > 0);
+    Ready := LoadSqlite2('libsqlite3.so.0', 'libsqlite3.so');
 {$ENDIF}
     End;
   SqlReady := Ready;

@@ -11,9 +11,63 @@ class ModInfo(val name: String, val description: String, val conf: String, val l
 /** The Sword module folder inside the app's own storage (filesDir/sword: mods.d + modules). */
 class ModuleStore(private val root: File) {
     val confDir get() = File(root, "mods.d")
+    /** Modules that are a single file (MySword, theWord, OSIS, USFM zip ...): filesDir/modules/<file>, plus <file>.meta (label, description). */
+    val fileDir get() = File(root.parentFile, "modules").also { it.mkdirs() }
 
     /** Installed Bible modules, sorted by name. Commentaries, dictionaries and the like are not supported yet. */
-    fun list(): List<ModInfo> =
+    fun list(): List<ModInfo> = (listSword() + listFiles()).sortedBy { it.label.lowercase() }
+
+    private fun listFiles(): List<ModInfo> =
+        (fileDir.listFiles { f -> f.isFile && !f.name.endsWith(".meta") } ?: emptyArray()).map { f ->
+            val meta = File(f.path + ".meta").takeIf { it.exists() }?.readLines() ?: emptyList()
+            val label = meta.getOrNull(0)?.ifBlank { null } ?: f.name.substringBefore('.')
+            ModInfo(f.name, meta.getOrNull(1)?.ifBlank { null } ?: f.name, f.path, label)
+        }
+
+    /** Copies a picked file into the module folder and checks the library can open it. Returns an error message or null. */
+    fun importFile(cr: ContentResolver, uri: Uri, displayName: String): String? {
+        val name = displayName.substringAfterLast('/').ifBlank { "module" }
+        if (name.endsWith(".zip", true)) {
+            // a Sword module zip (mods.d + modules) is unpacked into the Sword folder; any other zip is a USFM / USX Bible
+            val tmp = File(root.parentFile, "import.tmp")
+            try {
+                (cr.openInputStream(uri) ?: return "Cannot read that file").use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                var sword = false
+                ZipInputStream(tmp.inputStream()).use { z ->
+                    while (true) { val e = z.nextEntry ?: break; if (e.name.startsWith("mods.d/") && e.name.endsWith(".conf")) { sword = true; break } }
+                }
+                if (sword) return tmp.inputStream().use { importStream(it) }
+                return finishFile(tmp, name)
+            } catch (e: Exception) { return "Import failed: ${e.message}" }
+        }
+        val dest = File(fileDir, name)
+        try {
+            (cr.openInputStream(uri) ?: return "Cannot read that file").use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+        } catch (e: Exception) { dest.delete(); return "Import failed: ${e.message}" }
+        return check(dest)
+    }
+
+    private fun finishFile(tmp: File, name: String): String? {
+        val dest = File(fileDir, name)
+        dest.delete()
+        if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true); tmp.delete() }
+        return check(dest)
+    }
+
+    /** Opens the file with the native library; keeps it and writes its label and description, or deletes it and says why. */
+    private fun check(f: File): String? {
+        val h = Native.open(f.path)
+        if (h == 0L) {
+            f.delete()
+            return "${f.name} is not a Bible module this app can read (Sword, MySword, theWord, STEP, OSIS, Zefania, USFX, USFM or USX, Unbound, verse-per-line)."
+        }
+        val info = Native.info(h).split('\t')
+        Native.close(h)
+        File(f.path + ".meta").writeText((info.getOrElse(0) { "" }.ifBlank { f.name.substringBefore('.') }) + "\n" + info.getOrElse(1) { "" } + "\n")
+        return null
+    }
+
+    private fun listSword(): List<ModInfo> =
         (confDir.listFiles { f -> f.name.endsWith(".conf") } ?: emptyArray()).mapNotNull { f ->
             var name = ""; var desc = ""; var drv = ""; var abbr = ""
             for (line in f.readLines()) {
@@ -23,7 +77,7 @@ class ModuleStore(private val root: File) {
                 else if (line.startsWith("ModDrv=")) drv = line.substringAfter('=').trim()
             }
             if (name.isNotEmpty() && drv.contains("Text")) ModInfo(name, desc.ifEmpty { name }, f.path, abbr.ifEmpty { name }) else null
-        }.sortedBy { it.name.lowercase() }
+        }
 
     /** Unpacks a Sword module zip (mods.d/x.conf and modules/...). Returns an error message or null. */
     fun importZip(cr: ContentResolver, uri: Uri): String? {

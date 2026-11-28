@@ -9,3 +9,4 @@ app/src/main/assets/
 keystore.properties
 *.jks
 *.keystore
+native/sqlite/

@@ -2,6 +2,8 @@ package com.mythicalkingdom.mkbible
 
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.ui.text.AnnotatedString
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -82,6 +85,9 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the USFM / USX zip readers unpack into the temp folder, which Android does not provide by itself
+        android.system.Os.setenv("TMPDIR", cacheDir.absolutePath, true)
+        android.system.Os.setenv("TMP", cacheDir.absolutePath, true)
         val root = File(filesDir, "sword")
         if (assets.list("")?.contains("sword") == true) copyAssets("sword", root)
         val store = ModuleStore(root)
@@ -141,12 +147,16 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
     var openStrong by remember { mutableStateOf<Pair<String, String>?>(null) }
     var targetVerse by remember { mutableIntStateOf(0) }
+    var hitList by remember { mutableStateOf<List<Hit>>(emptyList()) }     // the hits of the last search, to step through
+    var hitIndex by remember { mutableIntStateOf(0) }
+    var hitTerm by remember { mutableStateOf("") }                           // what to highlight in the text
     var pendingScroll by remember { mutableIntStateOf(-1) }          // scroll position to restore after a tab switch
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var picking by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val tabBarState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     fun bibleFor(id: String): Bible? {
         bibles[id]?.let { return it }
@@ -213,7 +223,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val err = store.importZip(context.contentResolver, uri)
+            val err = store.importFile(context.contentResolver, uri, displayName(context, uri))
             mods = store.list()
             message = err ?: "Module imported"
         }
@@ -222,15 +232,18 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     if (bb == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Text("No Bible module yet.", fontSize = 20.sp)
-            Button({ importer.launch(arrayOf("application/zip", "application/octet-stream")) },
-                Modifier.padding(top = 16.dp)) { Text("Import a Sword module (.zip)") }
+            Button({ importer.launch(arrayOf("*/*")) },
+                Modifier.padding(top = 16.dp)) { Text("Import a module file…") }
             message?.let { Text(it, Modifier.padding(top = 12.dp)) }
         }
         return
     }
     val bible = bb
     val b = bible.books[book - 1]
-    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn) { renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn) }
+    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm) {
+        val v = renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn)
+        if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176)), v.notes, v.verseOffsets)
+    }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
     // a jump to a verse: once this chapter's text has been laid out, scroll the verse to the top
     LaunchedEffect(view, layout, targetVerse) {
@@ -261,6 +274,19 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
 
     fun go(bk: Int, ch: Int, v: Int = 0) { book = bk; chap = ch; targetVerse = v }
+    fun pickHit(list: List<Hit>, i: Int, term: String, inNewTab: Boolean) {
+        hitList = list; hitIndex = i; hitTerm = term
+        val h = list[i]
+        if (inNewTab) newTab(h.book, h.chapter, h.verse) else go(h.book, h.chapter, h.verse)
+    }
+    fun stepHit(d: Int) {
+        if (hitList.isEmpty()) return
+        hitIndex = (hitIndex + d).coerceIn(0, hitList.size - 1)
+        val h = hitList[hitIndex]
+        go(h.book, h.chapter, h.verse)
+    }
+    // the list of hits belongs to the module it was found in
+    LaunchedEffect(curModule) { hitList = emptyList(); hitTerm = "" }
     fun next() {
         if (chap < b.chapters) chap++
         else if (book < bible.books.size) { book++; chap = 1 }
@@ -303,6 +329,13 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 text = { Text("Reopen closed tab") }, onClick = { viewMenu = false; reopenTab() })
                             HorizontalDivider()
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Copy chapter") }, onClick = {
+                                    viewMenu = false
+                                    clipboard.setText(AnnotatedString("${b.name} $chap (${bible.name})\n" + cleanForCopy(view.text.text, look.copyNums)))
+                                    Toast.makeText(context, "Chapter copied", Toast.LENGTH_SHORT).show()
+                                })
+                            HorizontalDivider()
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text((if (showFoot) "\u2713 " else "    ") + "Footnotes") },
                                 onClick = { showFoot = !showFoot; prefs.edit().putBoolean("foot", showFoot).apply() })
                             androidx.compose.material3.DropdownMenuItem(
@@ -322,6 +355,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             )
             if (tabs.size > 1) TabBar(tabs.indices.map { tabTitle(it) }, active, tabBarState,
                 { activate(it) }, { closeTab(it) }, { newTab(book, chap) })
+            if (hitTerm.isNotBlank()) HitBar(hitTerm, if (hitList.isEmpty()) "" else "${hitIndex + 1} / ${hitList.size}",
+                hitIndex > 0, hitIndex < hitList.size - 1, { stepHit(-1) }, { stepHit(1) }, { hitList = emptyList(); hitTerm = "" })
           }
         },
         bottomBar = {
@@ -332,6 +367,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalTextToolbar provides rememberCleaningToolbar(look.copyNums)) {
+              androidx.compose.foundation.text.selection.SelectionContainer {
             Text(view.text, fontFamily = if (look.serif) FontFamily.Serif else FontFamily.SansSerif, lineHeight = (look.fontSize * look.lineFactor).sp,
                 onTextLayout = { layout = it },
                 modifier = Modifier.pointerInput(view) {
@@ -349,6 +387,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         }
                     }
                 })
+              }
+            }
             // with "only at the end of the chapter" the buttons are the last thing on the page
             if (look.navAtEnd) Box(Modifier.padding(vertical = 20.dp)) { PrevNext({ prev() }, { next() }) }
         }
@@ -381,7 +421,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
     if (modPicker) ModulePicker(mods, bible.name, { modPicker = false }, { modPicker = false; downloading = true },
-        { modPicker = false; importer.launch(arrayOf("application/zip", "application/octet-stream")) }) {
+        { modPicker = false; importer.launch(arrayOf("*/*")) }) {
         modPicker = false; openModule(it)
     }
     message?.let { m ->
@@ -389,7 +429,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })
     }
     if (picking) Picker(bible, { picking = false }) { bk, ch, v -> go(bk, ch, v); picking = false }
-    if (searching) SearchScreen(bible, { searching = false }) { bk, ch, v, nt -> searching = false; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
+    if (searching) SearchScreen(bible, { searching = false }) { list, i, term, nt -> searching = false; pickHit(list, i, term, nt) }
 }
 
 @Composable
@@ -435,7 +475,7 @@ fun Picker(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int, Boolean) -> Unit) {
+fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Boolean) -> Unit) {
     var query by remember { mutableStateOf("") }
     var scope by remember { mutableIntStateOf(0) }
     var hits by remember { mutableStateOf<List<Hit>?>(null) }
@@ -466,14 +506,14 @@ fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int, Bool
                 if (h != null) {
                     Text("${h.size}${if (h.size >= 300) "+" else ""} verses")
                     LazyColumn(Modifier.weight(1f)) {
-                        items(h) { x ->
+                        itemsIndexed(h) { idx, x ->
                             Column(Modifier.fillMaxWidth().combinedClickable(
-                                onClick = { onPick(x.book, x.chapter, x.verse, false) },
-                                onLongClick = { onPick(x.book, x.chapter, x.verse, true) }).padding(vertical = 8.dp)) {
+                                onClick = { onPick(h, idx, query.trim(), false) },
+                                onLongClick = { onPick(h, idx, query.trim(), true) }).padding(vertical = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("${bible.bookName(x.book)} ${x.chapter}:${x.verse}", Modifier.weight(1f),
                                         fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-                                    TextButton({ onPick(x.book, x.chapter, x.verse, true) }) { Text("New tab", fontSize = 13.sp) }
+                                    TextButton({ onPick(h, idx, query.trim(), true) }) { Text("New tab", fontSize = 13.sp) }
                                 }
                                 Text(x.text, fontSize = 16.sp, maxLines = 3)
                             }
@@ -504,7 +544,7 @@ fun ModulePicker(mods: List<ModInfo>, current: String, onClose: () -> Unit, onDo
                     }
                 }
                 Button(onDownload, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Download modules…") }
-                OutlinedButton(onImport, Modifier.fillMaxWidth()) { Text("Import a Sword module (.zip)") }
+                OutlinedButton(onImport, Modifier.fillMaxWidth()) { Text("Import a module file…") }
                 TextButton(onClose) { Text("Close") }
             }
         }
@@ -662,6 +702,10 @@ fun SettingsDialog(look: Look, dark: Boolean, onLook: (Look) -> Unit, onClose: (
                     androidx.compose.material3.Switch(look.redLetters, { onLook(look.copy(redLetters = it)) })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Verse numbers in copied text", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.copyNums, { onLook(look.copy(copyNums = it)) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Previous / Next only at the end of the chapter", Modifier.weight(1f))
                     androidx.compose.material3.Switch(look.navAtEnd, { onLook(look.copy(navAtEnd = it)) })
                 }
@@ -741,5 +785,25 @@ fun PrevNext(onPrev: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         OutlinedButton(onPrev) { Text("< Previous", maxLines = 1, softWrap = false) }
         OutlinedButton(onNext) { Text("Next >", maxLines = 1, softWrap = false) }
+    }
+}
+
+/** The file name behind a picked document. */
+fun displayName(context: android.content.Context, uri: android.net.Uri): String {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0)?.let { return it }
+    }
+    return uri.lastPathSegment ?: "module"
+}
+
+/** Under the tabs while a search is active: the word being highlighted, which hit this is, previous / next, and clear. */
+@Composable
+fun HitBar(term: String, position: String, hasPrev: Boolean, hasNext: Boolean, onPrev: () -> Unit, onNext: () -> Unit, onClear: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("\u201C$term\u201D  $position", Modifier.weight(1f), fontSize = 14.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        TextButton(onPrev, enabled = hasPrev, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("\u2039 Prev") }
+        TextButton(onNext, enabled = hasNext, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Next \u203A") }
+        TextButton(onClear, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("\u2715") }
     }
 }

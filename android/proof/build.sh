@@ -4,6 +4,7 @@
 #   ./build.sh release  smaller release APKs (arm64-v8a, x86_64, universal) -> app/build/outputs/apk/release/
 set -e
 cd "$(dirname "$0")"
+[ -f app/src/main/jniLibs/arm64-v8a/libsqlite3.so ] && [ -f app/src/main/jniLibs/x86_64/libsqlite3.so ] || native/build-sqlite.sh
 native/build.sh a64
 native/build.sh x64
 if [ "$1" = release ]; then

@@ -162,3 +162,20 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
     }
     return ChapterView(text, notes, offsets)
 }
+
+/** The text with every occurrence of [term] (any case) marked with a background, other styles and tap targets kept. */
+fun highlighted(text: AnnotatedString, term: String, color: Color): AnnotatedString {
+    val t = term.trim()
+    if (t.isEmpty()) return text
+    val src = text.text
+    return buildAnnotatedString {
+        append(text)
+        var from = 0
+        while (true) {
+            val i = src.indexOf(t, from, ignoreCase = true)
+            if (i < 0) break
+            addStyle(SpanStyle(background = color), i, i + t.length)
+            from = i + t.length
+        }
+    }
+}

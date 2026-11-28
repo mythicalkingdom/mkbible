@@ -81,6 +81,9 @@ Implementation
 
 Uses SysUtils, MKBibVrs;
 
+Var
+  ParaMarkIsBreak: Boolean;   {OSIS: <milestone type="x-p" marker="..."/> (the KJV's pilcrow) is a paragraph break, not the marker's text}
+
 Type
   TEvKind = (ekText, ekPara, ekLine, ekItalicOn, ekItalicOff, ekBoldOn, ekBoldOff,
              ekJesusOn, ekJesusOff, ekNoteOn, ekNoteOff, ekXrefOn, ekXrefOff,
@@ -1273,7 +1276,7 @@ Procedure ParseOSIS(Const S: AnsiString; Var D: TDoc);
         End
       Else If V = 'x-p' Then
         Begin
-        If HasM And (Mk <> '') Then Add(D, ekText, Mk) Else Add(D, ekPara);
+        If HasM And (Mk <> '') And (Not ParaMarkIsBreak) Then Add(D, ekText, Mk) Else Add(D, ekPara);
         End
       Else If V = 'cQuote' Then
         Begin
@@ -3293,10 +3296,11 @@ Function MkpToEvents(Const S: AnsiString; From: MkpFormat): AnsiString;
   Var
     D: TDoc;
     i, j: Integer;
-    T, Code, Arg: AnsiString;
+    T, Code, Arg, Lead: AnsiString;
   Begin
   D.N := 0;
   SetLength(D.Ev, 16);
+  ParaMarkIsBreak := True;                 {a front end that draws paragraphs does not want the pilcrow character}
   Case From Of
     mfPlain: Add(D, ekText, S);
     mfOSIS: ParseOSIS(S, D);
@@ -3313,9 +3317,20 @@ Function MkpToEvents(Const S: AnsiString; From: MkpFormat): AnsiString;
     mfZefania: ParseZefania(S, D);
     mfUSX: ParseUSX(S, D);
   End;
+  ParaMarkIsBreak := False;
+  { Normalize drops a break before the first visible text (a verse is translated on its own), but a front end that draws
+    the whole chapter needs it: "this verse starts a new paragraph / line".  Report it as the first event. }
+  Lead := '';
+  For i := 0 To D.N - 1 Do
+    Begin
+    If D.Ev[i].Kind In [ekNoteOn, ekHeadOn, ekXrefOn] Then Break;
+    If (D.Ev[i].Kind = ekText) And (Trim(D.Ev[i].Txt) <> '') Then Break;
+    If D.Ev[i].Kind = ekPara Then Lead := 'P'
+    Else If (D.Ev[i].Kind = ekLine) And (Lead = '') Then Lead := 'L';
+    End;
   Normalize(D);
   Balance(D);
-  MkpToEvents := '';
+  If Lead <> '' Then MkpToEvents := Lead + #9#10 Else MkpToEvents := '';
   For i := 0 To D.N - 1 Do
     Begin
     Arg := '';
@@ -3400,4 +3415,6 @@ Function MkpSummary(Const S: AnsiString; From: MkpFormat): AnsiString;
     ' italic=' + IntToStr(It) + ' bold=' + IntToStr(B);
   End;
 
+Begin
+ParaMarkIsBreak := False;
 End.

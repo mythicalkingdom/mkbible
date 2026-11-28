@@ -14,8 +14,8 @@ android {
         applicationId = "com.mythicalkingdom.mkbible"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     // Release signing: the key lives outside the repository.  The properties file (storeFile, storePassword, keyAlias,
@@ -102,9 +102,9 @@ val fetchBundledModules by tasks.registering {
 val checkNativeLibs by tasks.registering {
     val dir = layout.projectDirectory.dir("src/main/jniLibs").asFile
     doLast {
-        val missing = listOf("arm64-v8a", "x86_64").filter { !File(dir, "$it/libmkbibjni.so").exists() }
+        val missing = listOf("arm64-v8a", "x86_64").filter { !File(dir, "$it/libmkbibjni.so").exists() || !File(dir, "$it/libsqlite3.so").exists() }
         if (missing.isNotEmpty())
-            throw GradleException("libmkbibjni.so is missing for ${missing.joinToString()}: run native/build.sh a64 and native/build.sh x64 first (see android/README.md)")
+            throw GradleException("native libraries are missing for ${missing.joinToString()}: run ./build.sh (or native/build-sqlite.sh, native/build.sh a64 and native/build.sh x64) first, see android/README.md")
     }
 }
 tasks.named("preBuild") { dependsOn(fetchBundledModules, checkNativeLibs) }

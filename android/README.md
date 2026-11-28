@@ -5,8 +5,9 @@ cross-compiled into `libmkbibjni.so` (one JNI library, `proof/native/mkbibjni.pa
 chapters (as styled events), search, notes and Strong's lookups.
 
 What works: reading (red letters, notes, cross references, headings), go to / search, Strong's lookup, importing
-Sword module zips, downloading modules from the CrossWire and eBible.org Sword repositories, text size, spacing,
-font and light / dark theme.  Sword Bible modules only for now.
+Bible modules in Sword, MySword, theWord, OSIS, Zefania, USFX, USFM / USX (zip), verse-per-line and other formats
+(imported from a file, or downloaded from the CrossWire and eBible.org Sword repositories), select and copy,
+search with highlighted matches, text size, spacing, font and light / dark theme.
 
 ## Build
 Needs, all free:
@@ -16,8 +17,10 @@ Needs, all free:
 - the Free Pascal Android cross compilers (aarch64 and x86_64), for instance from `fpcupdeluxe`.
 
     cd android/proof
-    ./build.sh                       # native libraries for arm64 and x86_64, then ./gradlew assembleDebug
+    ./build.sh                       # SQLite and the Pascal library for arm64 and x86_64, then ./gradlew assembleDebug
 
+`native/build-sqlite.sh` builds `libsqlite3.so` (MySword modules are SQLite files and Android does not let an app use its own
+copy) from SQLite's public domain source, downloaded and checked against a checksum on first use.
 The paths in `native/build.sh` can be overridden with `FPC`, `ANDROID_CROSS_BIN` and `NDK_SYSROOT_LIB`.
 The first Gradle build downloads the standard modules the app ships with (World English Bible Updated from eBible.org;
 ASV, KJV with Strong's numbers, StrongsGreek and StrongsHebrew from CrossWire); they are not stored in git.  The texts
