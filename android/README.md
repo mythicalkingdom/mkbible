@@ -33,3 +33,9 @@ universal one, about 14.5 MB each instead of 24.7 MB (R8 code shrinking).  The r
 with the same key.  Without it the build falls back to the debug key.
 
 Install on an emulator or phone: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+
+## Fonts
+
+The reader can use the system serif or sans fonts, or two bundled fonts: Charis SIL and Atkinson Hyperlegible. Both are
+under the SIL Open Font License; the licence texts are in `android/fonts/` and the font files in
+`proof/app/src/main/res/font/`.

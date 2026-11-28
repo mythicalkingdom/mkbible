@@ -401,7 +401,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalTextToolbar provides rememberCleaningToolbar(look.copyNums)) {
               androidx.compose.foundation.text.selection.SelectionContainer {
-            Text(view.text, fontFamily = if (look.serif) FontFamily.Serif else FontFamily.SansSerif, lineHeight = (look.fontSize * look.lineFactor).sp,
+            Text(view.text, fontFamily = fontFamilyFor(look.font), lineHeight = (look.fontSize * look.lineFactor).sp,
                 onTextLayout = { layout = it },
                 modifier = Modifier.pointerInput(view) {
                     detectTapGestures { pos ->
@@ -777,9 +777,15 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, onLook: (Look) -> U
                 androidx.compose.material3.Slider(look.lineFactor, { onLook(look.copy(lineFactor = Math.round(it * 20f) / 20f)) },
                     valueRange = 1.1f..2.1f)
                 Text("Font", Modifier.padding(top = 4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Serif" to true, "Sans" to false).forEach { (n, v) ->
-                        if (look.serif == v) Button({ }) { Text(n) } else OutlinedButton({ onLook(look.copy(serif = v)) }) { Text(n) }
+                var fontMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton({ fontMenu = true }, Modifier.fillMaxWidth()) { Text(FONT_NAMES[look.font.coerceIn(0, FONT_NAMES.size - 1)]) }
+                    androidx.compose.material3.DropdownMenu(fontMenu, { fontMenu = false }) {
+                        FONT_NAMES.forEachIndexed { i, n ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text((if (i == look.font) "\u2713 " else "    ") + n, fontFamily = fontFamilyFor(i)) },
+                                onClick = { fontMenu = false; onLook(look.copy(font = i)) })
+                        }
                     }
                 }
                 Text("Theme", Modifier.padding(top = 12.dp))
@@ -827,7 +833,7 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, onLook: (Look) -> U
                         append("that whoever believes in him should not perish but have eternal life.")
                     }
                 }, fontSize = look.fontSize.sp, lineHeight = (look.fontSize * look.lineFactor).sp,
-                    fontFamily = if (look.serif) FontFamily.Serif else FontFamily.SansSerif)
+                    fontFamily = fontFamilyFor(look.font))
             }
         }
     }

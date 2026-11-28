@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 data class Look(
     val fontSize: Float = 18f,
     val lineFactor: Float = 1.55f,
-    val serif: Boolean = true,
+    val font: Int = 0,                // FONT_NAMES: 0 serif, 1 sans, 2 Charis, 3 Atkinson Hyperlegible
     val theme: Int = 0,
     val redLetters: Boolean = true,
     val copyNums: Boolean = true,     // verse numbers in copied text
@@ -16,7 +16,7 @@ data class Look(
 fun loadLook(p: SharedPreferences) = Look(
     fontSize = p.getFloat("fontSize", 18f),
     lineFactor = p.getFloat("lineFactor", 1.55f),
-    serif = p.getBoolean("serif", true),
+    font = if (p.contains("font")) p.getInt("font", 0) else if (p.getBoolean("serif", true)) 0 else 1,
     theme = p.getInt("theme", 0),
     redLetters = p.getBoolean("redLetters", true),
     copyNums = p.getBoolean("copyNums", true),
@@ -24,6 +24,29 @@ fun loadLook(p: SharedPreferences) = Look(
 )
 
 fun saveLook(p: SharedPreferences, l: Look) {
-    p.edit().putFloat("fontSize", l.fontSize).putFloat("lineFactor", l.lineFactor).putBoolean("serif", l.serif)
+    p.edit().putFloat("fontSize", l.fontSize).putFloat("lineFactor", l.lineFactor).putInt("font", l.font)
         .putInt("theme", l.theme).putBoolean("redLetters", l.redLetters).putBoolean("navAtEnd", l.navAtEnd).putBoolean("copyNums", l.copyNums).apply()
+}
+
+val FONT_NAMES = listOf("Serif (system)", "Sans (system)", "Charis SIL", "Atkinson Hyperlegible")
+
+/** Charis and Atkinson Hyperlegible are bundled (SIL Open Font License, see android/fonts). */
+fun fontFamilyFor(i: Int): androidx.compose.ui.text.font.FontFamily = when (i) {
+    1 -> androidx.compose.ui.text.font.FontFamily.SansSerif
+    2 -> CharisFamily
+    3 -> AtkinsonFamily
+    else -> androidx.compose.ui.text.font.FontFamily.Serif
+}
+
+private val CharisFamily by lazy {
+    androidx.compose.ui.text.font.FontFamily(
+        androidx.compose.ui.text.font.Font(R.font.charis_regular, androidx.compose.ui.text.font.FontWeight.Normal),
+        androidx.compose.ui.text.font.Font(R.font.charis_bold, androidx.compose.ui.text.font.FontWeight.Bold),
+        androidx.compose.ui.text.font.Font(R.font.charis_italic, androidx.compose.ui.text.font.FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic))
+}
+private val AtkinsonFamily by lazy {
+    androidx.compose.ui.text.font.FontFamily(
+        androidx.compose.ui.text.font.Font(R.font.atkinson_regular, androidx.compose.ui.text.font.FontWeight.Normal),
+        androidx.compose.ui.text.font.Font(R.font.atkinson_bold, androidx.compose.ui.text.font.FontWeight.Bold),
+        androidx.compose.ui.text.font.Font(R.font.atkinson_italic, androidx.compose.ui.text.font.FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic))
 }
