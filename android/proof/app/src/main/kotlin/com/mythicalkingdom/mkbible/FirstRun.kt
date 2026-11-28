@@ -63,7 +63,7 @@ fun FirstRunScreen(store: ModuleStore, onDone: () -> Unit, onInstalled: () -> Un
             looking = true; errors = emptyList()
             try {
                 val list = withContext(Dispatchers.IO) {
-                    listOf(DEFAULT_REPOS[5], DEFAULT_REPOS[0]).flatMap { r ->
+                    listOf(DEFAULT_REPOS[5], DEFAULT_REPOS[6], DEFAULT_REPOS[0]).flatMap { r ->
                         try { RepoClient.list(r).filter { !it.lexicon && it.lang.substringBefore('-').equals(phoneLang, true) }.map { Offer(it.id, it.description, it.version, 0, r) } }
                         catch (e: Exception) { emptyList() }
                     }
@@ -86,7 +86,7 @@ fun FirstRunScreen(store: ModuleStore, onDone: () -> Unit, onInstalled: () -> Un
                         val zip = RepoClient.download(o.repo, o.id) { got, all ->
                             busy = "Downloading ${o.title} (${n + 1} of ${todo.size})… " + (if (all > 0) "${got * 100 / all}%" else "${got / 1024} KB")
                         }
-                        store.importStream(zip.inputStream())
+                        store.importPackage(zip, o.id + ".zip")
                     }
                     if (err != null) bad.add("${o.title}: $err") else checked[o.id] = false
                 } catch (e: Exception) { bad.add("${o.title}: ${e.message}") }

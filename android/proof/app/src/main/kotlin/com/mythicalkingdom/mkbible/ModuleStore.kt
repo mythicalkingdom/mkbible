@@ -85,7 +85,84 @@ class ModuleStore(private val root: File) {
         return importStream(raw)
     }
 
-    fun isInstalled(id: String) = File(confDir, id.lowercase() + ".conf").exists() || File(confDir, "$id.conf").exists()
+    fun isInstalled(id: String) = File(confDir, id.lowercase() + ".conf").exists() || File(confDir, "$id.conf").exists() ||
+        File(fileDir, "$id.zip").exists()
+
+    /** A downloaded package: a Sword zip (mods.d + modules) is unpacked, any other zip is kept as a USFM / USX Bible named [name]. */
+    fun importPackage(zip: ByteArray, name: String): String? {
+        var sword = false
+        ZipInputStream(zip.inputStream()).use { z ->
+            while (true) { val e = z.nextEntry ?: break; if (e.name.startsWith("mods.d/") && e.name.endsWith(".conf")) { sword = true; break } }
+        }
+        if (sword) return importStream(zip.inputStream())
+        val tmp = File(root.parentFile, "import.tmp")
+        tmp.writeBytes(zip)
+        return finishFile(tmp, name)
+    }
+
+    /**
+     * A folder chosen with the system folder picker: a Sword library (mods.d and modules), a folder of USFM / USX files
+     * (packed into one zip), or single module files.  Returns an error message or null.
+     */
+    fun importFolder(ctx: android.content.Context, tree: Uri): String? {
+        val dir = androidx.documentfile.provider.DocumentFile.fromTreeUri(ctx, tree) ?: return "Cannot read that folder"
+        val cr = ctx.contentResolver
+        val kids = dir.listFiles()
+        val modsD = kids.firstOrNull { it.name == "mods.d" && it.isDirectory }
+        if (modsD != null) {
+            var n = 0
+            n += copyTree(cr, modsD, File(root, "mods.d"))
+            kids.firstOrNull { it.name == "modules" && it.isDirectory }?.let { n += copyTree(cr, it, File(root, "modules")) }
+            return if (n == 0) "That folder has no Sword module files" else null
+        }
+        // USFM / USX books (also one folder level down)
+        val books = ArrayList<Pair<String, androidx.documentfile.provider.DocumentFile>>()
+        fun scan(d: androidx.documentfile.provider.DocumentFile, prefix: String, depth: Int) {
+            for (k in d.listFiles()) {
+                val n = k.name ?: continue
+                if (k.isDirectory) { if (depth < 2) scan(k, "$prefix$n/", depth + 1) }
+                else if (n.lowercase().let { it.endsWith(".usfm") || it.endsWith(".sfm") || it.endsWith(".usx") }) books.add("$prefix$n" to k)
+            }
+        }
+        scan(dir, "", 0)
+        if (books.isNotEmpty()) {
+            val tmp = File(root.parentFile, "import.tmp")
+            try {
+                java.util.zip.ZipOutputStream(tmp.outputStream()).use { z ->
+                    for ((n, f) in books) {
+                        z.putNextEntry(java.util.zip.ZipEntry(n))
+                        (cr.openInputStream(f.uri) ?: continue).use { it.copyTo(z) }
+                        z.closeEntry()
+                    }
+                }
+            } catch (e: Exception) { tmp.delete(); return "Import failed: ${e.message}" }
+            return finishFile(tmp, (dir.name ?: "folder").replace(Regex("[^A-Za-z0-9._-]"), "_") + ".zip")
+        }
+        // otherwise every file in the folder that is a module of its own
+        var ok = 0; var last: String? = null
+        for (k in kids) {
+            if (k.isDirectory) continue
+            val err = importFile(cr, k.uri, k.name ?: "module")
+            if (err == null) ok++ else last = err
+        }
+        return if (ok > 0) null else (last ?: "That folder holds no module this app can read")
+    }
+
+    private fun copyTree(cr: ContentResolver, from: androidx.documentfile.provider.DocumentFile, to: File): Int {
+        var n = 0
+        to.mkdirs()
+        for (k in from.listFiles()) {
+            val name = (k.name ?: continue).replace('/', '_').replace('\\', '_')
+            if (name == "." || name == "..") continue
+            val dest = File(to, name)
+            if (k.isDirectory) n += copyTree(cr, k, dest)
+            else {
+                if (!dest.canonicalPath.startsWith(root.canonicalPath + File.separator)) continue
+                try { (cr.openInputStream(k.uri) ?: continue).use { i -> dest.outputStream().use { o -> i.copyTo(o) } }; n++ } catch (e: Exception) { }
+            }
+        }
+        return n
+    }
 
     fun importStream(raw: java.io.InputStream): String? {
         var files = 0

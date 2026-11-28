@@ -268,6 +268,17 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             message = err ?: "Module imported"
         }
     }
+    val importScope = androidx.compose.runtime.rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+    val folderImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) importScope.launch {
+            importing = true
+            val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.importFolder(context, uri) }
+            importing = false
+            mods = store.list(); lexicons.reset()
+            message = err ?: "Folder imported"
+        }
+    }
     val bb = curBible
     if (bb == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
@@ -497,6 +508,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
+    if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }
     if (firstRun) FirstRunScreen(store, { firstRun = false; prefs.edit().putBoolean("firstRunPending", false).putBoolean("firstRunDone", true).apply() }) {
         mods = store.list(); lexicons.reset()
@@ -511,7 +523,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     if (modPicker) ModulePicker(mods, bible.name, pinned, recent, { infoFor = it },
         { name -> pinned = if (name in pinned) pinned - name else pinned + name; saveNames(prefs, "pinned", pinned) },
         { modPicker = false }, { modPicker = false; downloading = true },
-        { modPicker = false; importer.launch(arrayOf("*/*")) }) {
+        { modPicker = false; importer.launch(arrayOf("*/*")) }, { modPicker = false; folderImporter.launch(null) }) {
         modPicker = false
         recent = (listOf(it.name) + recent.filter { n -> n != it.name }).take(20); saveNames(prefs, "recent", recent)
         openModule(it)
@@ -635,7 +647,7 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
 
 @Composable
 fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onInfo: (ModInfo) -> Unit, onTogglePin: (String) -> Unit,
-                 onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onPick: (ModInfo) -> Unit) {
+                 onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onImportFolder: () -> Unit, onPick: (ModInfo) -> Unit) {
     val sec = sectionModules(mods, pinned, recent)
     @Composable
     fun Row(m: ModInfo) {
@@ -671,6 +683,7 @@ fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, rec
                 }
                 Button(onDownload, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Download modules…") }
                 OutlinedButton(onImport, Modifier.fillMaxWidth()) { Text("Import a module file…") }
+                OutlinedButton(onImportFolder, Modifier.fillMaxWidth()) { Text("Import a folder…") }
                 TextButton(onClose) { Text("Close") }
             }
         }
@@ -761,7 +774,11 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
     LaunchedEffect(repo) {
         items = null; error = null
         try {
-            items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RepoClient.list(repo) }
+            val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RepoClient.list(repo) }
+            // start with the phone's language when this repository has modules in it
+            val mine = java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.ENGLISH)
+            lang = if (got.any { it.language == mine }) mine else ""
+            items = got
         } catch (e: Exception) { error = e.message ?: "Cannot read the repository" }
     }
     fun install(it: RepoItem) {
@@ -772,7 +789,7 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
                     val zip = RepoClient.download(repo, it.id) { n, t ->
                         busy = "Downloading ${it.id}… " + (if (t > 0) "${n * 100 / t}%" else "${n / 1024} KB")
                     }
-                    store.importStream(zip.inputStream())
+                    store.importPackage(zip, it.id + ".zip")
                 }
                 status = err ?: "${it.id} installed"
                 if (err == null) { installedTick++; onInstalled() }
@@ -790,7 +807,7 @@ fun DownloadScreen(store: ModuleStore, onClose: () -> Unit, onInstalled: () -> U
                     androidx.compose.material3.DropdownMenu(repoMenu, { repoMenu = false }) {
                         DEFAULT_REPOS.forEach { r ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(r.name) },
-                                onClick = { repo = r; repoMenu = false; lang = "" })
+                                onClick = { repo = r; repoMenu = false })
                         }
                     }
                 }

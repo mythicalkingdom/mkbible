@@ -8,7 +8,8 @@ import java.net.URL
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 
-class Repo(val name: String, val url: String)
+/** [kind] "sword": a CrossWire style repository (mods.d.tar.gz, packages/); "usfm": eBible.org translations that are not in its Sword list. */
+class Repo(val name: String, val url: String, val kind: String = "sword")
 
 class RepoItem(val id: String, val description: String, val lang: String, val version: String, val lexicon: Boolean = false) {
     val language: String get() = langName(lang)
@@ -22,6 +23,7 @@ val DEFAULT_REPOS = listOf(
     Repo("CrossWire (Wycliffe)", "https://www.crosswire.org/ftpmirror/pub/sword/wyclifferaw"),
     Repo("CrossWire (Lockman: NASB, NBLA, LBLA)", "https://www.crosswire.org/ftpmirror/pub/sword/lockmanraw"),
     Repo("eBible.org", "https://ebible.org/sword"),
+    Repo("eBible.org (USFM, translations not in the list above)", "https://ebible.org/Scriptures", "usfm"),
 )
 
 fun langName(code: String): String {
@@ -67,6 +69,7 @@ object RepoClient {
 
     /** The Bible modules a repository offers (locked ones, commentaries, dictionaries and so on left out). */
     fun list(r: Repo): List<RepoItem> {
+        if (r.kind == "usfm") return listUsfm(r)
         val tar = GZIPInputStream(get(r.url + "/mods.d.tar.gz").inputStream()).use { it.readBytes() }
         val items = ArrayList<RepoItem>()
         var p = 0
@@ -111,5 +114,38 @@ object RepoClient {
 
     /** Downloads one module (packages/<id>.zip) and returns its bytes. */
     fun download(r: Repo, id: String, onProgress: (Long, Long) -> Unit): ByteArray =
-        get(r.url + "/packages/" + id + ".zip", onProgress)
+        if (r.kind == "usfm") get(r.url + "/" + id + "_usfm.zip", onProgress) else get(r.url + "/packages/" + id + ".zip", onProgress)
+
+    /** eBible.org's own list (translations.csv) minus what its Sword repository already has: those can be had as USFM. */
+    private fun listUsfm(r: Repo): List<RepoItem> {
+        val inSword = list(DEFAULT_REPOS[5]).map { it.id.lowercase() }.toHashSet()
+        val rows = parseCsv(String(get(r.url + "/translations.csv"), Charsets.UTF_8).removePrefix("\uFEFF"))
+        if (rows.isEmpty()) return emptyList()
+        val h = rows[0].withIndex().associate { it.value to it.index }
+        fun col(row: List<String>, n: String) = h[n]?.let { row.getOrNull(it) } ?: ""
+        return rows.drop(1).filter { col(it, "downloadable") == "True" && col(it, "translationId").isNotBlank() &&
+                col(it, "swordName").lowercase() !in inSword && col(it, "translationId").lowercase() !in inSword }
+            .map { RepoItem(col(it, "translationId"), col(it, "title").ifBlank { col(it, "description") }, col(it, "languageCode"), col(it, "UpdateDate")) }
+            .sortedBy { it.id.lowercase() }
+    }
+
+    /** Comma separated values with quoted fields (which may hold commas, doubled quotes and line breaks). */
+    fun parseCsv(text: String): List<List<String>> {
+        val rows = ArrayList<List<String>>(); var row = ArrayList<String>(); val f = StringBuilder()
+        var q = false; var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (q) {
+                if (c == '"') { if (i + 1 < text.length && text[i + 1] == '"') { f.append('"'); i++ } else q = false } else f.append(c)
+            } else when (c) {
+                '"' -> q = true
+                ',' -> { row.add(f.toString()); f.setLength(0) }
+                '\n' -> { row.add(f.toString().trimEnd('\r')); f.setLength(0); rows.add(row); row = ArrayList() }
+                else -> f.append(c)
+            }
+            i++
+        }
+        if (f.isNotEmpty() || row.isNotEmpty()) { row.add(f.toString()); rows.add(row) }
+        return rows
+    }
 }
