@@ -27,11 +27,15 @@ class Bible(val handle: Long, label: String = "") {
     val books: List<Book>
     val name: String
     val description: String
+    val lang: String
+    val copyright: String
 
     init {
         val i = Native.info(handle).split('\t')
         name = label.ifEmpty { i.getOrElse(0) { "" } }
         description = i.getOrElse(1) { "" }
+        lang = i.getOrElse(2) { "" }
+        copyright = i.getOrElse(3) { "" }
         books = Native.books(handle).lines().filter { it.isNotBlank() }.mapIndexed { n, l ->
             val f = l.split('\t')
             Book(n + 1, f[0], f[1], f[2], f[3].toInt())

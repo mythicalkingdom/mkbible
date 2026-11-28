@@ -110,6 +110,33 @@ class ModuleStore(private val root: File) {
         return if (files == 0) "No Sword module found in that zip (it needs mods.d/ and modules/)" else null
     }
 
+    /** The folder holding a Sword module's data (from DataPath in its conf), null if it is not inside the module folder. */
+    private fun swordDataDir(conf: File): File? {
+        val dp = conf.readLines().firstOrNull { it.startsWith("DataPath=") }?.substringAfter('=')?.trim() ?: return null
+        var f = File(root, dp.removePrefix("./"))
+        if (!f.isDirectory) f = f.parentFile ?: return null      // DataPath may name a file prefix (RawLD style)
+        val ok = f.canonicalPath.startsWith(File(root, "modules").canonicalPath + File.separator)
+        return if (ok && f.isDirectory) f else null
+    }
+
+    /** Bytes the module takes on disk. */
+    fun sizeOf(m: ModInfo): Long {
+        val c = File(m.conf)
+        return if (c.name.endsWith(".conf")) (swordDataDir(c)?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) + c.length()
+        else c.length()
+    }
+
+    /** Deletes an installed module (its conf and data, or its file). */
+    fun remove(m: ModInfo) {
+        val c = File(m.conf)
+        if (c.name.endsWith(".conf")) {
+            swordDataDir(c)?.deleteRecursively()
+            c.delete()
+        } else {
+            c.delete(); File(c.path + ".meta").delete()
+        }
+    }
+
     /** Installed Strong's dictionaries of a kind (Feature=GreekDef or HebrewDef): conf file name to the name shown. */
     fun lexiconChoices(feature: String): List<Pair<String, String>> =
         (confDir.listFiles { f -> f.name.endsWith(".conf") } ?: emptyArray())

@@ -146,6 +146,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var pinned by remember { mutableStateOf(loadNames(prefs, "pinned")) }
     var recent by remember { mutableStateOf(loadNames(prefs, "recent")) }
     var about by remember { mutableStateOf(false) }
+    var infoFor by remember { mutableStateOf<ModInfo?>(null) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
@@ -211,6 +212,17 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         if (target == null) { message = "${bk.name} is not in ${m.label}"; return }
         if (ch > target.chapters) { message = "${bk.name} $ch is not in ${m.label}"; return }
         newTab(target.number, ch, v, m.name)
+    }
+    fun removeModule(m: ModInfo) {
+        bibles.remove(m.name)?.let { Native.close(it.handle) }
+        store.remove(m)
+        mods = store.list()
+        if (curModule == m.name) {
+            val next = mods.firstOrNull()
+            val nb = next?.let { bibleFor(it.name) }
+            if (next != null && nb != null) { curBible = nb; curModule = next.name; if (book > nb.books.size) { book = 1; chap = 1 } }
+            else { curBible = null; curModule = "" }
+        }
     }
     fun closeTab(i: Int) {
         if (tabs.size <= 1) return
@@ -483,7 +495,10 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
-    if (modPicker) ModulePicker(mods, bible.name, pinned, recent,
+    infoFor?.let { m ->
+        ModuleInfoDialog(m, bibleFor(m.name), store.sizeOf(m), { infoFor = null }) { infoFor = null; removeModule(m) }
+    }
+    if (modPicker) ModulePicker(mods, bible.name, pinned, recent, { infoFor = it },
         { name -> pinned = if (name in pinned) pinned - name else pinned + name; saveNames(prefs, "pinned", pinned) },
         { modPicker = false }, { modPicker = false; downloading = true },
         { modPicker = false; importer.launch(arrayOf("*/*")) }) {
@@ -609,7 +624,7 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
 }
 
 @Composable
-fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onTogglePin: (String) -> Unit,
+fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onInfo: (ModInfo) -> Unit, onTogglePin: (String) -> Unit,
                  onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onPick: (ModInfo) -> Unit) {
     val sec = sectionModules(mods, pinned, recent)
     @Composable
@@ -621,7 +636,10 @@ fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, rec
                 Text(m.description, fontSize = 14.sp, maxLines = 2)
             }
             val on = m.name in pinned
-            TextButton({ onTogglePin(m.name) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            TextButton({ onInfo(m) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("\u24D8", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton({ onTogglePin(m.name) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text(if (on) "\u2605" else "\u2606", fontSize = 22.sp, color = if (on) Color(0xFFE0A000) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -647,6 +665,42 @@ fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, rec
             }
         }
     }
+}
+
+fun sizeText(b: Long): String = when {
+    b >= 1_000_000 -> "%.1f MB".format(b / 1_000_000.0)
+    b >= 1000 -> "${b / 1000} KB"
+    else -> "$b bytes"
+}
+
+/** Details of an installed module, and Remove (asks once more). */
+@Composable
+fun ModuleInfoDialog(m: ModInfo, bible: Bible?, size: Long, onClose: () -> Unit, onRemove: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClose) { Text("Close") } },
+        dismissButton = { if (!confirm) TextButton({ confirm = true }) { Text("Remove\u2026", color = MaterialTheme.colorScheme.error) } },
+        title = { Text(m.label, fontSize = 20.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (confirm) {
+                    Text("Remove ${m.label} from this device? You can download or import it again later.")
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onRemove, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+                        OutlinedButton({ confirm = false }) { Text("Keep") }
+                    }
+                } else {
+                    @Composable fun line(k: String, v: String) { if (v.isNotBlank()) Text("$k: $v", Modifier.padding(bottom = 4.dp), fontSize = 15.sp) }
+                    Text(m.description, Modifier.padding(bottom = 8.dp), fontSize = 16.sp)
+                    line("Id", m.name)
+                    line("Language", bible?.lang ?: "")
+                    line("Books", bible?.books?.size?.toString() ?: "")
+                    line("Size on disk", sizeText(size))
+                    line("Copyright / licence", bible?.copyright ?: "")
+                }
+            }
+        })
 }
 
 @Composable
