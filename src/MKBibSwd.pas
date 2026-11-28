@@ -6,7 +6,8 @@ Unit MKBibSwd;       {Sword module Bible object (read only)}
   MKBibSwd - descendant of AbsBibObj that reads Bible modules in the
   CrossWire Sword format.
 
-  Supported:  ModDrv = zText, zText4, RawText, RawText4
+  Supported:  ModDrv = zText, zText4, RawText, RawText4 (and zCom, zCom4, RawCom, RawCom4: Sword commentaries are
+              stored the same way, one entry per verse, empty where there is no comment)
               CompressType = ZIP (zlib), LZSS (also the default when absent), BZIP2
               BlockType = BOOK / CHAPTER / VERSE
               Versification = KJV, KJVA, NRSV, NRSVA.  The Apocrypha books of the "A"
@@ -499,10 +500,10 @@ Function SwordBibObj.OpenBible: Word;
     Exit;
     End;
   Drv := LowerCase(GetConfValue('ModDrv'));
-  If Drv = 'ztext' Then Driver := sdZText
-  Else If Drv = 'ztext4' Then Driver := sdZText4
-  Else If Drv = 'rawtext' Then Driver := sdRawText
-  Else If Drv = 'rawtext4' Then Driver := sdRawText4
+  If (Drv = 'ztext') Or (Drv = 'zcom') Then Driver := sdZText        {a commentary is stored like a Bible}
+  Else If (Drv = 'ztext4') Or (Drv = 'zcom4') Then Driver := sdZText4
+  Else If (Drv = 'rawtext') Or (Drv = 'rawcom') Then Driver := sdRawText
+  Else If (Drv = 'rawtext4') Or (Drv = 'rawcom4') Then Driver := sdRawText4
   Else
     Begin
     OpenBible := bibErrUnsupported;

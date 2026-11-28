@@ -13,7 +13,10 @@ library mkbibjni;
                               a bad regular expression gives one line "!" + the message
     find(h, text): String     book TAB chapter TAB verse of a reference like "1 Cor 13:4", "" if none
     verseText(h, b, c, v)     plain text of one verse
-    dictOpen(conf) / dictClose(h) / dictEntry(h, "G26")   a dictionary (Strong's lexicons): entry as plain text }
+    chapter(h, book, chap, dedupe)   dedupe: leave out a verse whose text is the same as the one before (commentaries)
+    dictOpen(conf) / dictClose(h) / dictEntry(h, "G26")   a dictionary (Strong's lexicons): entry as plain text
+    dictCount(h), dictKeyAt(h, i), dictTextAt(h, i) (i from 1), dictSeek(h, prefix): first entry starting with it or 0,
+    dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
   SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
@@ -91,13 +94,14 @@ begin
   Result := Ret(Env, Out);
 end;
 
-function Chapter(Env: PJNIEnv; Cls: jclass; H: jlong; Book, Chap: jint): jstring; cdecl;
+function Chapter(Env: PJNIEnv; Cls: jclass; H: jlong; Book, Chap: jint; Dedupe: jboolean): jstring; cdecl;
 var
   B: AbsBibPtr;
-  Out, V, Hd: String;
+  Out, V, Hd, Last: String;
   Fmt: MkpFormat;
 begin
   Out := '';
+  Last := '';
   try
     B := Bib(H);
     Fmt := B^.GetMkpFormat;
@@ -110,6 +114,8 @@ begin
           if Hd <> '' then Out := Out + 'S' + #9 + '0' + #10 + MkpToEvents(Hd, Fmt);
         end;
         V := B^.GetRawVerse;
+        // a commentary entry that covers several verses is stored once for each: show it once
+        if (Dedupe <> 0) and (V = Last) then V := '' else if V <> '' then Last := V;
         if V <> '' then
           Out := Out + 'V' + #9 + IntToStr(B^.GetVerse) + #10 + MkpToEvents(V, Fmt);
         B^.SeekNext;
@@ -233,7 +239,66 @@ begin
   end;
 end;
 
+function DictCount(Env: PJNIEnv; Cls: jclass; H: jlong): jint; cdecl;
+begin
+  Result := 0;
+  try Result := AbsDictPtr(PtrUInt(H))^.GetEntryCount; except end;
+end;
+
+function DictKeyAt(Env: PJNIEnv; Cls: jclass; H: jlong; Idx: jint): jstring; cdecl;
+begin
+  Result := Ret(Env, '');
+  try Result := Ret(Env, Clean(AbsDictPtr(PtrUInt(H))^.GetKeyAt(Idx))); except end;
+end;
+
+function DictTextAt(Env: PJNIEnv; Cls: jclass; H: jlong; Idx: jint): jstring; cdecl;
+begin
+  Result := Ret(Env, '');
+  try Result := Ret(Env, Trim(AbsDictPtr(PtrUInt(H))^.GetEntryTextAt(Idx))); except end;
+end;
+
+{ first entry whose key starts with the text, 0 = none }
+function DictSeek(Env: PJNIEnv; Cls: jclass; H: jlong; Prefix: jstring): jint; cdecl;
+begin
+  Result := 0;
+  try Result := AbsDictPtr(PtrUInt(H))^.FindKeyPrefix(JStr(Env, Prefix)); except end;
+end;
+
+{ per hit: entry number TAB key;  scope 0 keys, 1 text, 2 both }
+function DictSearch(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope, Max: jint): jstring; cdecl;
+var
+  D: AbsDictPtr;
+  Out: String;
+  N: Integer;
+  Sc: DictScope;
+begin
+  Out := '';
+  N := 0;
+  try
+    D := AbsDictPtr(PtrUInt(H));
+    case Scope of
+      0: Sc := dsKeys;
+      1: Sc := dsText;
+    else Sc := dsBoth;
+    end;
+    D^.SearchFirst(JStr(Env, Txt), False, Sc);
+    while D^.SearchFound and (N < Max) do
+    begin
+      Out := Out + IntToStr(D^.GetCurIndex) + #9 + Clean(D^.GetKey) + #10;
+      Inc(N);
+      D^.SearchNext;
+    end;
+  except
+  end;
+  Result := Ret(Env, Out);
+end;
+
 exports
+  DictCount name 'Java_com_mythicalkingdom_mkbible_Native_dictCount',
+  DictKeyAt name 'Java_com_mythicalkingdom_mkbible_Native_dictKeyAt',
+  DictTextAt name 'Java_com_mythicalkingdom_mkbible_Native_dictTextAt',
+  DictSeek name 'Java_com_mythicalkingdom_mkbible_Native_dictSeek',
+  DictSearch name 'Java_com_mythicalkingdom_mkbible_Native_dictSearch',
   DictOpen name 'Java_com_mythicalkingdom_mkbible_Native_dictOpen',
   DictClose name 'Java_com_mythicalkingdom_mkbible_Native_dictClose',
   DictEntry name 'Java_com_mythicalkingdom_mkbible_Native_dictEntry',

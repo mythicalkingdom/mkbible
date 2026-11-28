@@ -23,7 +23,7 @@ class ChapterView(val text: AnnotatedString, val notes: List<NoteItem>, val vers
 class Hit(val book: Int, val chapter: Int, val verse: Int, val text: String)
 
 /** One opened module. Calls into the native library are serialized, the module object is not thread safe. */
-class Bible(val handle: Long, label: String = "") {
+class Bible(val handle: Long, label: String = "", val commentary: Boolean = false) {
     val books: List<Book>
     val name: String
     val description: String
@@ -42,7 +42,7 @@ class Bible(val handle: Long, label: String = "") {
         }
     }
 
-    @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap)
+    @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap, commentary)
 
     /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_REGEX.  A bad regular expression throws. */
     fun search(text: String, scope: Int, flags: Int = 0, max: Int = 300): List<Hit> {

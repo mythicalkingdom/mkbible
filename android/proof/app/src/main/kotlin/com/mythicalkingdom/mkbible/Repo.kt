@@ -11,7 +11,7 @@ import java.util.zip.GZIPInputStream
 /** [kind] "sword": a CrossWire style repository (mods.d.tar.gz, packages/); "usfm": eBible.org translations that are not in its Sword list. */
 class Repo(val name: String, val url: String, val kind: String = "sword")
 
-class RepoItem(val id: String, val description: String, val lang: String, val version: String, val lexicon: Boolean = false) {
+class RepoItem(val id: String, val description: String, val lang: String, val version: String, val lexicon: Boolean = false, val kind: Int = KIND_BIBLE) {
     val language: String get() = langName(lang)
 }
 
@@ -122,10 +122,11 @@ object RepoClient {
             }
         }
         if (id.isEmpty() || locked) return null
-        if (lex) return RepoItem(id, desc.ifEmpty { id }, lang, ver, lexicon = true)
-        if (!drv.contains("Text")) return null
-        if (cat.isNotEmpty() && !cat.contains("Bible", true) && !cat.contains("Biblical", true)) return null
-        return RepoItem(id, desc.ifEmpty { id }, lang, ver)
+        if (lex) return RepoItem(id, desc.ifEmpty { id }, lang, ver, lexicon = true, kind = KIND_DICTIONARY)
+        val kind = swordKind(drv)
+        if (kind < 0) return null
+        if (kind == KIND_BIBLE && cat.isNotEmpty() && !cat.contains("Bible", true) && !cat.contains("Biblical", true)) return null
+        return RepoItem(id, desc.ifEmpty { id }, lang, ver, kind = kind)
     }
 
     /** Downloads one module (packages/<id>.zip) and returns its bytes. */

@@ -40,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -133,6 +134,8 @@ class MainActivity : ComponentActivity() {
 fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boolean, onLook: (Look) -> Unit) {
     val context = LocalContext.current
     var mods by remember { mutableStateOf(store.list()) }
+    var comms by remember { mutableStateOf(store.listCommentaries()) }
+    var dictionaries by remember { mutableStateOf(false) }          // the dictionary pages are open
     val tabs = remember { mutableStateListOf<Tab>().also { it.addAll(loadTabs(prefs)) } }
     var active by remember { mutableIntStateOf(prefs.getInt("tabActive", 0).coerceIn(0, tabs.size - 1)) }
     val closedTabs = remember { ArrayList<Tab>() }
@@ -174,13 +177,13 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
 
     fun bibleFor(id: String): Bible? {
         bibles[id]?.let { return it }
-        val m = mods.firstOrNull { it.name == id } ?: return null
+        val m = mods.firstOrNull { it.name == id } ?: comms.firstOrNull { it.name == id } ?: return null
         val h = Native.open(m.conf)
         if (h == 0L) return null
-        return Bible(h, m.label).also { bibles[id] = it }
+        return Bible(h, m.label, m.kind == KIND_COMMENTARY).also { bibles[id] = it }
     }
     // the module of a tab if it is still installed, otherwise the first one
-    fun resolve(id: String): String? = if (mods.any { it.name == id }) id else mods.firstOrNull()?.name
+    fun resolve(id: String): String? = if (mods.any { it.name == id } || comms.any { it.name == id }) id else mods.firstOrNull()?.name
 
     fun openModule(m: ModInfo) {
         val nb = bibleFor(m.name)
@@ -223,7 +226,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     fun removeModule(m: ModInfo) {
         bibles.remove(m.name)?.let { Native.close(it.handle) }
         store.remove(m)
-        mods = store.list()
+        mods = store.list(); comms = store.listCommentaries()
         if (curModule == m.name) {
             val next = mods.firstOrNull()
             val nb = next?.let { bibleFor(it.name) }
@@ -264,7 +267,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val err = store.importFile(context.contentResolver, uri, displayName(context, uri))
-            mods = store.list()
+            mods = store.list(); comms = store.listCommentaries()
             message = err ?: "Module imported"
         }
     }
@@ -275,7 +278,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             importing = true
             val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.importFolder(context, uri) }
             importing = false
-            mods = store.list(); lexicons.reset()
+            mods = store.list(); comms = store.listCommentaries(); lexicons.reset()
             message = err ?: "Folder imported"
         }
     }
@@ -300,7 +303,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     LaunchedEffect(view, layout, targetVerse) {
         val l = layout
         if (targetVerse != 0 && l != null && l.layoutInput.text.text == view.text.text) {
-            val off = if (targetVerse > 0) view.verseOffsets[targetVerse] else null
+            // a commentary has no entry of its own for every verse: go to the nearest one before it
+            val off = if (targetVerse > 0) (view.verseOffsets[targetVerse]
+                ?: view.verseOffsets.entries.filter { it.key <= targetVerse }.maxByOrNull { it.key }?.value) else null
             if (off != null) {
                 val o = off.coerceAtMost(view.text.length)
                 val line = l.getLineForOffset(o)
@@ -323,7 +328,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
     fun tabTitle(i: Int): String {
         val t = if (i == active) Tab(curModule, book, chap) else tabs[i]
-        val label = mods.firstOrNull { it.name == t.module }?.label ?: t.module
+        val label = (mods + comms).firstOrNull { it.name == t.module }?.label ?: t.module
         val ab = bibleFor(t.module)?.books?.getOrNull(t.book - 1)?.abbrev ?: "?"
         return "$label $ab ${t.chap}"
     }
@@ -402,6 +407,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 text = { Text((if (strongOn) "\u2713 " else "    ") + "Strong's (tap a word)") },
                                 onClick = { strongOn = !strongOn; prefs.edit().putBoolean("strong", strongOn).apply() })
                             HorizontalDivider()
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Settings…") }, onClick = { viewMenu = false; settings = true })
                             androidx.compose.material3.DropdownMenuItem(
@@ -488,7 +495,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     if (verseMenu > 0) {
         val v = verseMenu
         val sec = sectionModules(mods, pinned, recent)
-        val others = (sec.pinned + sec.recent + sec.rest).filter { it.name != curModule }
+        val others = (sec.pinned + sec.recent + sec.rest + comms).filter { it.name != curModule }
         androidx.compose.material3.AlertDialog(onDismissRequest = { verseMenu = 0 },
             confirmButton = { TextButton({ verseMenu = 0 }) { Text("Close") } },
             title = { Text("${b.name} $chap:$v", fontSize = 18.sp) },
@@ -502,25 +509,26 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                     if (others.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Open in a new tab in:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
-                        for (m in others) Text(m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
+                        for (m in others) Text(if (m.kind == KIND_COMMENTARY) m.label + "  (commentary)" else m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
                             fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             })
     }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
+    if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
     if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }
     if (firstRun) FirstRunScreen(store, { firstRun = false; prefs.edit().putBoolean("firstRunPending", false).putBoolean("firstRunDone", true).apply() }) {
-        mods = store.list(); lexicons.reset()
+        mods = store.list(); comms = store.listCommentaries(); lexicons.reset()
     }
-    if (downloading) DownloadScreen(store, prefs, { downloading = false }) { mods = store.list(); lexicons.reset() }
+    if (downloading) DownloadScreen(store, prefs, { downloading = false }) { mods = store.list(); comms = store.listCommentaries(); lexicons.reset() }
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
     infoFor?.let { m ->
         ModuleInfoDialog(m, bibleFor(m.name), store.sizeOf(m), store.terms(m), { infoFor = null }) { infoFor = null; removeModule(m) }
     }
-    if (modPicker) ModulePicker(mods, bible.name, pinned, recent, { infoFor = it },
+    if (modPicker) ModulePicker(mods, comms, bible.name, pinned, recent, { infoFor = it },
         { name -> pinned = if (name in pinned) pinned - name else pinned + name; saveNames(prefs, "pinned", pinned) },
         { modPicker = false }, { modPicker = false; downloading = true },
         { modPicker = false; importer.launch(arrayOf("*/*")) }, { modPicker = false; folderImporter.launch(null) }) {
@@ -646,7 +654,7 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
 }
 
 @Composable
-fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onInfo: (ModInfo) -> Unit, onTogglePin: (String) -> Unit,
+fun ModulePicker(mods: List<ModInfo>, comms: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onInfo: (ModInfo) -> Unit, onTogglePin: (String) -> Unit,
                  onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onImportFolder: () -> Unit, onPick: (ModInfo) -> Unit) {
     val sec = sectionModules(mods, pinned, recent)
     @Composable
@@ -680,6 +688,7 @@ fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, rec
                         if (sec.pinned.isNotEmpty() || sec.recent.isNotEmpty()) item { Header("All modules") }
                         items(sec.rest) { Row(it) }
                     }
+                    if (comms.isNotEmpty()) { item { Header("Commentaries") }; items(comms) { Row(it) } }
                 }
                 Button(onDownload, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Download modules…") }
                 OutlinedButton(onImport, Modifier.fillMaxWidth()) { Text("Import a module file…") }
@@ -758,7 +767,8 @@ fun NoteDialog(bible: Bible, note: NoteItem, onClose: () -> Unit, onGo: (Int, In
 }
 
 @Composable
-fun DownloadScreen(store: ModuleStore, prefs: SharedPreferences, onClose: () -> Unit, onInstalled: () -> Unit) {
+fun DownloadScreen(store: ModuleStore, prefs: SharedPreferences, onClose: () -> Unit, initialKind: Int = KIND_BIBLE, onInstalled: () -> Unit) {
+    var kind by remember { mutableIntStateOf(initialKind) }
     var custom by remember { mutableStateOf(loadCustomRepos(prefs)) }
     var addRepo by remember { mutableStateOf(false) }
     var repo by remember { mutableStateOf(DEFAULT_REPOS[0]) }
@@ -825,7 +835,12 @@ fun DownloadScreen(store: ModuleStore, prefs: SharedPreferences, onClose: () -> 
                 if (addRepo) AddRepoDialog(custom + DEFAULT_REPOS, { addRepo = false }) { r ->
                     custom = custom + r; saveCustomRepos(prefs, custom); repo = r; addRepo = false
                 }
-                val all = items
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Bibles" to KIND_BIBLE, "Commentaries" to KIND_COMMENTARY, "Dictionaries" to KIND_DICTIONARY).forEach { (n, k) ->
+                        androidx.compose.material3.FilterChip(kind == k, { kind = k; lang = "" }, { Text(n, maxLines = 1, fontSize = 13.sp) })
+                    }
+                }
+                val all = items?.filter { it.kind == kind }
                 if (all != null) {
                     val langs = remember(all) { all.map { it.language }.distinct().sorted() }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1037,7 +1052,8 @@ fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: Stri
 @Composable
 fun FullScreen(onClose: () -> Unit, content: @Composable () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
-    content()
+    // the page covers the reader: touches that land on it must not reach what is underneath
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) { content() }
 }
 
 @Composable

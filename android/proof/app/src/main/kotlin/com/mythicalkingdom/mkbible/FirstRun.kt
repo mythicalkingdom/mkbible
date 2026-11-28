@@ -64,7 +64,7 @@ fun FirstRunScreen(store: ModuleStore, onDone: () -> Unit, onInstalled: () -> Un
             try {
                 val list = withContext(Dispatchers.IO) {
                     listOf(DEFAULT_REPOS[5], DEFAULT_REPOS[6], DEFAULT_REPOS[0]).flatMap { r ->
-                        try { RepoClient.list(r).filter { !it.lexicon && it.lang.substringBefore('-').equals(phoneLang, true) }.map { Offer(it.id, it.description, it.version, 0, r) } }
+                        try { RepoClient.list(r).filter { it.kind == KIND_BIBLE && it.lang.substringBefore('-').equals(phoneLang, true) }.map { Offer(it.id, it.description, it.version, 0, r) } }
                         catch (e: Exception) { emptyList() }
                     }
                 }.distinctBy { it.id }.filter { !store.isInstalled(it.id) }

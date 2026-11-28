@@ -6,7 +6,19 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 /** [name] is the module id (the conf section); [label] is what the app shows: the Abbreviation from the conf when it has one. */
-class ModInfo(val name: String, val description: String, val conf: String, val label: String = name)
+const val KIND_BIBLE = 0
+const val KIND_COMMENTARY = 1
+const val KIND_DICTIONARY = 2
+
+class ModInfo(val name: String, val description: String, val conf: String, val label: String = name, val kind: Int = KIND_BIBLE)
+
+/** Which kind of module a Sword ModDrv names, -1 for the ones this app does not use (general books ...). */
+fun swordKind(drv: String): Int = when {
+    drv.contains("Text") -> KIND_BIBLE
+    drv.contains("Com") -> KIND_COMMENTARY
+    drv.endsWith("LD") || drv.endsWith("LD4") -> KIND_DICTIONARY
+    else -> -1
+}
 
 /** The Sword module folder inside the app's own storage (filesDir/sword: mods.d + modules). */
 class ModuleStore(private val root: File) {
@@ -15,13 +27,21 @@ class ModuleStore(private val root: File) {
     val fileDir get() = File(root.parentFile, "modules").also { it.mkdirs() }
 
     /** Installed Bible modules, sorted by name. Commentaries, dictionaries and the like are not supported yet. */
-    fun list(): List<ModInfo> = (listSword() + listFiles()).sortedBy { it.label.lowercase() }
+    fun list(): List<ModInfo> = (listSword(KIND_BIBLE) + listFiles(KIND_BIBLE)).sortedBy { it.label.lowercase() }
 
-    private fun listFiles(): List<ModInfo> =
-        (fileDir.listFiles { f -> f.isFile && !f.name.endsWith(".meta") } ?: emptyArray()).map { f ->
+    /** Installed commentaries (Sword zCom / RawCom). They open like a Bible: one entry per verse. */
+    fun listCommentaries(): List<ModInfo> = listSword(KIND_COMMENTARY).sortedBy { it.label.lowercase() }
+
+    /** Installed dictionaries and lexicons (Sword zLD / RawLD, MySword and theWord dictionary files). */
+    fun listDictionaries(): List<ModInfo> = (listSword(KIND_DICTIONARY) + listFiles(KIND_DICTIONARY)).sortedBy { it.label.lowercase() }
+
+    private fun listFiles(kind: Int): List<ModInfo> =
+        (fileDir.listFiles { f -> f.isFile && !f.name.endsWith(".meta") } ?: emptyArray()).mapNotNull { f ->
             val meta = File(f.path + ".meta").takeIf { it.exists() }?.readLines() ?: emptyList()
+            val isDict = meta.getOrNull(2) == "dict"
+            if ((kind == KIND_DICTIONARY) != isDict) return@mapNotNull null
             val label = meta.getOrNull(0)?.ifBlank { null } ?: f.name.substringBefore('.')
-            ModInfo(f.name, meta.getOrNull(1)?.ifBlank { null } ?: f.name, f.path, label)
+            ModInfo(f.name, meta.getOrNull(1)?.ifBlank { null } ?: f.name, f.path, label, kind)
         }
 
     /** Copies a picked file into the module folder and checks the library can open it. Returns an error message or null. */
@@ -58,8 +78,16 @@ class ModuleStore(private val root: File) {
     private fun check(f: File): String? {
         val h = Native.open(f.path)
         if (h == 0L) {
+            // not a Bible: a dictionary (MySword .dct.mybible, theWord .dct.twm)?
+            val d = Native.dictOpen(f.path)
+            if (d != 0L && Native.dictCount(d) > 0) {
+                Native.dictClose(d)
+                File(f.path + ".meta").writeText(f.name.substringBefore('.') + "\n" + f.name + "\ndict\n")
+                return null
+            }
+            if (d != 0L) Native.dictClose(d)
             f.delete()
-            return "${f.name} is not a Bible module this app can read (Sword, MySword, theWord, STEP, OSIS, Zefania, USFX, USFM or USX, Unbound, verse-per-line)."
+            return "${f.name} is not a module this app can read (Bibles: Sword, MySword, theWord, STEP, OSIS, Zefania, USFX, USFM or USX, Unbound, verse-per-line; dictionaries: Sword, MySword, theWord)."
         }
         val info = Native.info(h).split('\t')
         Native.close(h)
@@ -67,7 +95,7 @@ class ModuleStore(private val root: File) {
         return null
     }
 
-    private fun listSword(): List<ModInfo> =
+    private fun listSword(kind: Int): List<ModInfo> =
         (confDir.listFiles { f -> f.name.endsWith(".conf") } ?: emptyArray()).mapNotNull { f ->
             var name = ""; var desc = ""; var drv = ""; var abbr = ""
             for (line in f.readLines()) {
@@ -76,7 +104,7 @@ class ModuleStore(private val root: File) {
                 else if (line.startsWith("Abbreviation=")) abbr = line.substringAfter('=').trim()
                 else if (line.startsWith("ModDrv=")) drv = line.substringAfter('=').trim()
             }
-            if (name.isNotEmpty() && drv.contains("Text")) ModInfo(name, desc.ifEmpty { name }, f.path, abbr.ifEmpty { name }) else null
+            if (name.isNotEmpty() && swordKind(drv) == kind) ModInfo(name, desc.ifEmpty { name }, f.path, abbr.ifEmpty { name }, kind) else null
         }
 
     /** Unpacks a Sword module zip (mods.d/x.conf and modules/...). Returns an error message or null. */
