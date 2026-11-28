@@ -90,9 +90,15 @@ class MainActivity : ComponentActivity() {
         android.system.Os.setenv("TMPDIR", cacheDir.absolutePath, true)
         android.system.Os.setenv("TMP", cacheDir.absolutePath, true)
         val root = File(filesDir, "sword")
-        if (assets.list("")?.contains("sword") == true) copyAssets("sword", root)
-        val store = ModuleStore(root)
         val prefs = getSharedPreferences("mkbible", MODE_PRIVATE)
+        // a brand new install gets the first-run download screen (decided once: an update never shows it)
+        if (!prefs.contains("tabs") && !prefs.contains("firstRunDone")) prefs.edit().putBoolean("firstRunPending", true).apply()
+        // the bundled module is copied once, so removing it later sticks
+        if (!prefs.getBoolean("assetsCopied", false)) {
+            if (assets.list("")?.contains("sword") == true) copyAssets("sword", root)
+            prefs.edit().putBoolean("assetsCopied", true).apply()
+        }
+        val store = ModuleStore(root)
         setContent {
             var look by remember { mutableStateOf(loadLook(prefs)) }
             val dark = look.theme == 2 || (look.theme == 0 && isSystemInDarkTheme())
@@ -146,6 +152,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var pinned by remember { mutableStateOf(loadNames(prefs, "pinned")) }
     var recent by remember { mutableStateOf(loadNames(prefs, "recent")) }
     var about by remember { mutableStateOf(false) }
+    var firstRun by remember { mutableStateOf(prefs.getBoolean("firstRunPending", false)) }
     var infoFor by remember { mutableStateOf<ModInfo?>(null) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
@@ -491,12 +498,15 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             })
     }
     if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }
+    if (firstRun) FirstRunScreen(store, { firstRun = false; prefs.edit().putBoolean("firstRunPending", false).putBoolean("firstRunDone", true).apply() }) {
+        mods = store.list(); lexicons.reset()
+    }
     if (downloading) DownloadScreen(store, { downloading = false }) { mods = store.list(); lexicons.reset() }
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
     infoFor?.let { m ->
-        ModuleInfoDialog(m, bibleFor(m.name), store.sizeOf(m), { infoFor = null }) { infoFor = null; removeModule(m) }
+        ModuleInfoDialog(m, bibleFor(m.name), store.sizeOf(m), store.terms(m), { infoFor = null }) { infoFor = null; removeModule(m) }
     }
     if (modPicker) ModulePicker(mods, bible.name, pinned, recent, { infoFor = it },
         { name -> pinned = if (name in pinned) pinned - name else pinned + name; saveNames(prefs, "pinned", pinned) },
@@ -675,7 +685,7 @@ fun sizeText(b: Long): String = when {
 
 /** Details of an installed module, and Remove (asks once more). */
 @Composable
-fun ModuleInfoDialog(m: ModInfo, bible: Bible?, size: Long, onClose: () -> Unit, onRemove: () -> Unit) {
+fun ModuleInfoDialog(m: ModInfo, bible: Bible?, size: Long, terms: Map<String, String>, onClose: () -> Unit, onRemove: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
@@ -697,7 +707,13 @@ fun ModuleInfoDialog(m: ModInfo, bible: Bible?, size: Long, onClose: () -> Unit,
                     line("Language", bible?.lang ?: "")
                     line("Books", bible?.books?.size?.toString() ?: "")
                     line("Size on disk", sizeText(size))
-                    line("Copyright / licence", bible?.copyright ?: "")
+                    val labels = mapOf("DistributionLicense" to "Licence", "ShortCopyright" to "Copyright", "Copyright" to "Copyright",
+                        "DistributionNotes" to "Notes", "CopyrightNotes" to "Notes", "TextSource" to "Source", "About" to "About and terms of use")
+                    if (terms.isEmpty()) line("Copyright / licence", bible?.copyright ?: "")
+                    for ((k, v) in terms) {
+                        Text(labels[k] ?: k, Modifier.padding(top = 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(v, fontSize = 14.sp)
+                    }
                 }
             }
         })

@@ -22,12 +22,13 @@ Needs, all free:
 `native/build-sqlite.sh` builds `libsqlite3.so` (MySword modules are SQLite files and Android does not let an app use its own
 copy) from SQLite's public domain source, downloaded and checked against a checksum on first use.
 The paths in `native/build.sh` can be overridden with `FPC`, `ANDROID_CROSS_BIN` and `NDK_SYSROOT_LIB`.
-The first Gradle build downloads the standard modules the app ships with (World English Bible Updated from eBible.org;
-ASV, KJV with Strong's numbers, StrongsGreek and StrongsHebrew from CrossWire); they are not stored in git.  The texts
-are public domain; CrossWire distributes the KJV module under the GPL.  `local.properties` must point `sdk.dir` at your Android SDK.
+The first Gradle build downloads the one module the app ships with, the World English Bible Updated from eBible.org
+(public domain); it is not stored in git.  On a new install the app offers to download more (ASV, KJV with Strong's numbers,
+NASB 1995, the Strong's dictionaries, and modules in the phone's language): nothing is downloaded unless the user ticks it
+and taps Download, and Skip leaves the app fully usable.  `local.properties` must point `sdk.dir` at your Android SDK.
 
 For a smaller APK: `./build.sh release` makes one APK per CPU (arm64-v8a for phones, x86_64 for emulators) and a
-universal one, about 14.5 MB each instead of 24.7 MB (R8 code shrinking).  The release APKs are signed with your own key when
+universal one, about 9 MB each (R8 code shrinking).  The release APKs are signed with your own key when
 `~/.config/mkbible/keystore.properties` (or `$MKBIBLE_KEYSTORE_PROPERTIES`) exists: it holds `storeFile`, `storePassword`,
 `keyAlias` and `keyPassword`. Keep that key outside the repository and back it up: apps signed with it can only be updated
 with the same key.  Without it the build falls back to the debug key.

@@ -119,6 +119,27 @@ class ModuleStore(private val root: File) {
         return if (ok && f.isDirectory) f else null
     }
 
+    /** The licence and copyright fields of a Sword module's conf (RTF and HTML tidied into plain text); empty for single-file modules. */
+    fun terms(m: ModInfo): Map<String, String> {
+        val c = File(m.conf)
+        if (!c.name.endsWith(".conf")) return emptyMap()
+        val want = listOf("DistributionLicense", "ShortCopyright", "Copyright", "DistributionNotes", "CopyrightNotes", "TextSource", "About")
+        val out = LinkedHashMap<String, String>()
+        val lines = c.readLines()
+        var i = 0
+        while (i < lines.size) {
+            val l = lines[i]; i++
+            val key = l.substringBefore('=', "").trim()
+            if (key !in want) continue
+            val sb = StringBuilder(l.substringAfter('='))
+            while (sb.endsWith("\\") && i < lines.size) { sb.setLength(sb.length - 1); sb.append('\n').append(lines[i]); i++ }
+            val t = sb.toString().replace(Regex("\\\\(par|pard|qc|ql|qr)\\b ?"), "\n").replace(Regex("<[^>]+>"), "")
+                .replace(Regex("\\\\[a-z]+-?\\d* ?"), "").replace(Regex("\n{3,}"), "\n\n").trim()
+            if (t.isNotEmpty()) out[key] = t
+        }
+        return out
+    }
+
     /** Bytes the module takes on disk. */
     fun sizeOf(m: ModInfo): Long {
         val c = File(m.conf)

@@ -67,13 +67,12 @@ dependencies {
     implementation("androidx.compose.ui:ui")
 }
 
-// The standard modules bundled for the first run: the World English Bible Updated (eBible.org), the ASV and the KJV
-// with Strong's numbers, and the Strong's Greek and Hebrew dictionaries (CrossWire).  All are public domain texts; the
-// CrossWire KJV module itself is distributed under the GPL.  They are not kept in git: this task
-// downloads whatever is missing into src/main/assets/sword.
+// The only module bundled with the app: the World English Bible Updated (eBible.org, public domain).  Everything else
+// (ASV, KJV, the Strong's dictionaries, NASB 1995 ...) is offered for download on the first run.  It is not kept in git:
+// this task downloads it into src/main/assets/sword when missing.
 val ebible = "https://ebible.org/sword/packages"
 val crosswire = "https://www.crosswire.org/ftpmirror/pub/sword/raw/packages"
-val bundledModules = listOf("engwebu2025eb" to ebible, "ASV" to crosswire, "KJV" to crosswire, "StrongsGreek" to crosswire, "StrongsHebrew" to crosswire)
+val bundledModules = listOf("engwebu2025eb" to ebible)
 val fetchBundledModules by tasks.registering {
     val dest = layout.projectDirectory.dir("src/main/assets/sword").asFile
     val cache = layout.buildDirectory.dir("bundled").get().asFile
