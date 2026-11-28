@@ -136,8 +136,10 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 "T" -> {
                     gap()
                     if (head == 0 && pendingNum != null) {
+                        pushStringAnnotation("verse", verse.toString())
                         withStyle(SpanStyle(fontSize = (base * 0.62f).sp, baselineShift = BaselineShift.Superscript,
                             color = numColor, fontWeight = FontWeight.Bold)) { append(pendingNum!!) }
+                        pop()
                         append("\u2009")
                         pendingNum = null
                     }

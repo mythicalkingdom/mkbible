@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.imageResource
@@ -142,7 +143,10 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var openNote by remember { mutableStateOf<NoteItem?>(null) }
     var downloading by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var pinned by remember { mutableStateOf(loadNames(prefs, "pinned")) }
+    var recent by remember { mutableStateOf(loadNames(prefs, "recent")) }
     var about by remember { mutableStateOf(false) }
+    var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
     var openStrong by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -197,6 +201,14 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         saveActive()
         tabs.add(Tab(module, bk, ch, 0)); active = tabs.size - 1
         loadTab(tabs[active], v)
+    }
+    // the same verse in another module, in a new tab (book numbers differ between modules: match by the OSIS book id)
+    fun openVerseIn(m: ModInfo, bk: Book, ch: Int, v: Int) {
+        val nb = bibleFor(m.name)
+        val target = nb?.books?.firstOrNull { bk.osis.isNotEmpty() && it.osis.equals(bk.osis, true) }
+        if (target == null) { message = "${bk.name} is not in ${m.label}"; return }
+        if (ch > target.chapters) { message = "${bk.name} $ch is not in ${m.label}"; return }
+        newTab(target.number, ch, v, m.name)
     }
     fun closeTab(i: Int) {
         if (tabs.size <= 1) return
@@ -366,7 +378,18 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        var drag = 0f
+        Column(Modifier.padding(pad).fillMaxSize()
+            // swipe right for the previous chapter, left for the next
+            .pointerInput(book, chap, curModule) {
+                detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragCancel = { drag = 0f },
+                    onDragEnd = {
+                        val limit = 90.dp.toPx()
+                        if (drag > limit) prev() else if (drag < -limit) next()
+                        drag = 0f
+                    }) { _, d -> drag += d }
+            }
+            .verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalTextToolbar provides rememberCleaningToolbar(look.copyNums)) {
               androidx.compose.foundation.text.selection.SelectionContainer {
@@ -380,7 +403,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         val hit = (off - 2..off + 1).firstNotNullOfOrNull { o ->
                             view.text.getStringAnnotations("note", o.coerceAtLeast(0), (o + 1).coerceAtMost(view.text.length)).firstOrNull()
                         }
+                        val vn = view.text.getStringAnnotations("verse", (off - 1).coerceAtLeast(0), (off + 1).coerceAtMost(view.text.length)).firstOrNull()
                         if (hit != null) openNote = view.notes[hit.item.toInt()]
+                        else if (vn != null) verseMenu = vn.item.toInt()
                         else {
                             val w = view.text.getStringAnnotations("strong", off, (off + 1).coerceAtMost(view.text.length)).firstOrNull()
                             if (w != null) openStrong = w.item to view.text.text.substring(w.start, w.end).trim().trimStart { it.isDigit() || it == '\u2009' || it.isWhitespace() }
@@ -415,14 +440,41 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
+    if (verseMenu > 0) {
+        val v = verseMenu
+        val sec = sectionModules(mods, pinned, recent)
+        val others = (sec.pinned + sec.recent + sec.rest).filter { it.name != curModule }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { verseMenu = 0 },
+            confirmButton = { TextButton({ verseMenu = 0 }) { Text("Close") } },
+            title = { Text("${b.name} $chap:$v", fontSize = 18.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(bible.verseText(book, chap, v), fontSize = 15.sp, maxLines = 6)
+                    TextButton({
+                        clipboard.setText(AnnotatedString("${b.name} $chap:$v (${bible.name})\n" + bible.verseText(book, chap, v)))
+                        Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show(); verseMenu = 0
+                    }) { Text("Copy verse") }
+                    if (others.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Open in a new tab in:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
+                        for (m in others) Text(m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
+                            fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            })
+    }
     if (settings) SettingsDialog(look, dark, onLook) { settings = false }
     if (downloading) DownloadScreen(store, { downloading = false }) { mods = store.list(); lexicons.reset() }
     openNote?.let { n ->
         NoteDialog(bible, n, { openNote = null }) { bk, ch, v, nt -> openNote = null; if (nt) newTab(bk, ch, v) else go(bk, ch, v) }
     }
-    if (modPicker) ModulePicker(mods, bible.name, { modPicker = false }, { modPicker = false; downloading = true },
+    if (modPicker) ModulePicker(mods, bible.name, pinned, recent,
+        { name -> pinned = if (name in pinned) pinned - name else pinned + name; saveNames(prefs, "pinned", pinned) },
+        { modPicker = false }, { modPicker = false; downloading = true },
         { modPicker = false; importer.launch(arrayOf("*/*")) }) {
-        modPicker = false; openModule(it)
+        modPicker = false
+        recent = (listOf(it.name) + recent.filter { n -> n != it.name }).take(20); saveNames(prefs, "recent", recent)
+        openModule(it)
     }
     message?.let { m ->
         androidx.compose.material3.AlertDialog(onDismissRequest = { message = null },
@@ -528,19 +580,36 @@ fun SearchScreen(bible: Bible, onClose: () -> Unit, onPick: (List<Hit>, Int, Str
 }
 
 @Composable
-fun ModulePicker(mods: List<ModInfo>, current: String, onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onPick: (ModInfo) -> Unit) {
+fun ModulePicker(mods: List<ModInfo>, current: String, pinned: List<String>, recent: List<String>, onTogglePin: (String) -> Unit,
+                 onClose: () -> Unit, onDownload: () -> Unit, onImport: () -> Unit, onPick: (ModInfo) -> Unit) {
+    val sec = sectionModules(mods, pinned, recent)
+    @Composable
+    fun Row(m: ModInfo) {
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { onPick(m) }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                Text(m.label + if (m.label == current) "  (open)" else "", fontSize = 18.sp,
+                    color = if (m.label == current) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                Text(m.description, fontSize = 14.sp, maxLines = 2)
+            }
+            val on = m.name in pinned
+            TextButton({ onTogglePin(m.name) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Text(if (on) "\u2605" else "\u2606", fontSize = 22.sp, color = if (on) Color(0xFFE0A000) else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider()
+    }
+    @Composable
+    fun Header(t: String) = Text(t, Modifier.padding(top = 12.dp, bottom = 2.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
     FullScreen(onClose) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding().imePadding().padding(16.dp)) {
-                Text("Bible modules", fontSize = 20.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text("Bible modules", fontSize = 20.sp, modifier = Modifier.padding(bottom = 4.dp))
                 LazyColumn(Modifier.weight(1f)) {
-                    items(mods) { m ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 10.dp)) {
-                            Text(m.label + if (m.label == current) "  (open)" else "", fontSize = 18.sp,
-                                color = if (m.label == current) MaterialTheme.colorScheme.primary else Color.Unspecified)
-                            Text(m.description, fontSize = 14.sp, maxLines = 2)
-                        }
-                        HorizontalDivider()
+                    if (sec.pinned.isNotEmpty()) { item { Header("Pinned") }; items(sec.pinned) { Row(it) } }
+                    if (sec.recent.isNotEmpty()) { item { Header("Recent") }; items(sec.recent) { Row(it) } }
+                    if (sec.rest.isNotEmpty()) {
+                        if (sec.pinned.isNotEmpty() || sec.recent.isNotEmpty()) item { Header("All modules") }
+                        items(sec.rest) { Row(it) }
                     }
                 }
                 Button(onDownload, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Download modules…") }
