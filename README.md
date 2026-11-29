@@ -1,7 +1,7 @@
 # mkbible
 
 Bible module objects for Free Pascal (Turbo Pascal style `Object` types, in the manner of MKMsgAbs), the
-tools built on them, and `mkbible`, a text mode Bible reader.
+tools built on them, `mkbible`, a graphical Bible reader, and `mkbiblet`, a text mode Bible reader.
 
 ## Formats
 
@@ -17,7 +17,7 @@ references, Strong's numbers and morphology wherever the target can carry them.
 
 ## Programs (`./build.sh`, output in `build/`)
 
-* `mkbible` - the reader: always visible menu bar, Left/Right for chapters, Alt+B book and chapter lists,
+* `mkbiblet` - the text mode reader: always visible menu bar, Left/Right for chapters, Alt+B book and chapter lists,
   Alt+O module list from configured paths, Alt+C copy, `/` search (plain or regular expression), colors.
 * `bibconv`, `dictconv` - convert modules between formats.  `bibdump`, `bibtest`, `bibimp`, `dicttest`,
   `comtest`, `boktest` - inspect and build modules.  `bibmk` - try the markup translator.
@@ -30,18 +30,18 @@ references, Strong's numbers and morphology wherever the target can carry them.
   `vpl2mod`, independent Python readers, and round trips.  Checks that need sample files on the
   author's machine are skipped when the files are not there.
 
-Build with `make` (or `./build.sh`); `make install` puts `mkbible`, `bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk` and `bibepub` (and `mkbibleg`, if `make gui` built it) in
-`$(PREFIX)/bin` (default `/usr/local`; `DESTDIR` works for packaging), `make uninstall` removes them, `make deb` builds a Debian package (`build/mkbible_<version>_<arch>.deb`, with `mkbibleg`
+Build with `make` (or `./build.sh`); `make install` puts `mkbiblet`, `bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk` and `bibepub` (and `mkbible`, the graphical reader, if `make gui` built it) in
+`$(PREFIX)/bin` (default `/usr/local`; `DESTDIR` works for packaging), `make uninstall` removes them, `make deb` builds a Debian package (`build/mkbible_<version>_<arch>.deb`, with `mkbible`
 and its menu entry when it was built), `make check` runs the regression suite.
 
 Needs Free Pascal 3.2 and `libsqlite3` at run time (MySword, theWord).  `NOTES` on formats that were looked at and
 left alone (vendor-protected libraries) are not part of this repository.
 
-## The mkbible reader
+## The mkbiblet reader
 
-![mkbible showing Genesis 1](docs/mkbible.png)
+![mkbiblet showing Genesis 1](docs/mkbiblet.png)
 
-`mkbible [module]` is a small text mode Bible reader for a terminal (about 80x24 or larger). The menu bar and a
+`mkbiblet [module]` is a small text mode Bible reader for a terminal (about 80x24 or larger). The menu bar and a
 key hint line are always visible, so nothing has to be remembered. It reads any module the library can open:
 Sword, MySword, theWord, STEP, VPL, OSIS, Zefania / Haggai, USFX, USFM, USX, Beblia and Unbound. Without an argument it resumes at the
 module, book and chapter where you left off.
@@ -63,18 +63,18 @@ Module paths are added, edited (Enter) and deleted (Delete key) under File, Modu
 changes the screen colors. Searches highlight the matches in the text. The configuration is kept in
 `~/.config/mkbible/mkbible.cfg`.
 
-## The mkbibleg reader
+## The mkbible reader
 
-![mkbibleg, light theme, with some text selected](docs/mkbibleg.png)
+![mkbible, light theme, with some text selected](docs/mkbible.png)
 
-`mkbibleg` is a graphical reader on the same Bible objects, drawn with BGRABitmap / BGRAControls on Lazarus: a
+`mkbible` is a graphical reader on the same Bible objects, drawn with BGRABitmap / BGRAControls on Lazarus: a
 a book and chapter picker (one pop-up with every book and chapter on screen), a centered reading column in a serif face with red letters, italics, headings
-and small verse numbers, and light and dark themes. It opens the same modules as `mkbible` and shares its module
+and small verse numbers, and light and dark themes. It opens the same modules as `mkbiblet` and shares its module
 folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 
-![mkbibleg, dark theme, with a Strong's pop-up](docs/mkbibleg-strongs.png)
+![mkbible, dark theme, with a Strong's pop-up](docs/mkbible-strongs.png)
 
-![mkbibleg, the book and chapter picker](docs/mkbibleg-goto.png)
+![mkbible, the book and chapter picker](docs/mkbible-goto.png)
 
 * **Tabs:** several texts open at once, each with its own module, location and search; font size, theme and the copy
   settings are shared. Ctrl+T opens a new tab (a copy of this one), Ctrl+W closes it, Ctrl+Shift+T brings back the tab closed last (at its old place), drag a tab to move it, Ctrl+Tab / Ctrl+Shift+Tab (or
@@ -110,7 +110,7 @@ described below.
 
 ## Windows
 
-The converters and `mkbibleg` build on 64 bit Windows (the text mode `mkbible` reader is Unix only; the GUI has been
+The converters and `mkbible` (the GUI) build on 64 bit Windows (the text mode `mkbiblet` reader is Unix only; the GUI has been
 built and run there, but only lightly tested). Install Lazarus (it brings the Free Pascal compiler; the compiler on the
 PATH must be the 64 bit one, `fpc -iTP` prints `x86_64`), put `fpc` and `lazbuild` on the PATH, install the BGRABitmap and
 BGRAControls packages (see `gui\README.md`) and run `build.bat gui`; `build.bat` alone builds only the command line

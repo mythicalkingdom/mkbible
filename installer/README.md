@@ -1,7 +1,7 @@
 # Windows installer
 
 An [Inno Setup](https://jrsoftware.org/isinfo.php) 6 installer for the 64 bit Windows build: the graphical reader
-`mkbibleg.exe`, an optional set of command line tools (`bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk`, `bibepub`)
+`mkbible.exe`, an optional set of command line tools (`bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk`, `bibepub`)
 with an optional PATH entry, a Start menu entry (and a desktop shortcut if asked) and an uninstaller.  It installs for
 the current user by default (no administrator needed); the first wizard page lets the user choose all users instead.
 Settings and downloaded modules (`%APPDATA%\mkbible`, `%APPDATA%\Sword`) are left alone when uninstalling.
@@ -13,8 +13,8 @@ Settings and downloaded modules (`%APPDATA%\mkbible`, `%APPDATA%\Sword`) are lef
 2. Inno Setup 6: `winget install JRSoftware.InnoSetup`.
 3. Nothing else: the module downloader uses Windows' own HTTPS, so no OpenSSL DLLs are carried. (A `sqlite3.dll` can
    be added in `installer\redist`, see its README; it is optional.)
-4. Run `installer\build-installer.bat`.  It reads the version from `src\mkbible.pas`, builds the programs with
-   `build.bat gui`, and compiles `mkbibleg.iss` into `installer\Output\mkbible-<version>-setup.exe`.
+4. Run `installer\build-installer.bat`.  It reads the version from `src\mkbiblet.pas`, builds the programs with
+   `build.bat gui`, and compiles `mkbible.iss` into `installer\Output\mkbible-<version>-setup.exe`.
 
 The installer is unsigned, so Windows SmartScreen may warn on first run ("More info", "Run anyway").
 

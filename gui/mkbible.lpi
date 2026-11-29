@@ -9,7 +9,7 @@
         <MainUnitHasScaledStatement Value="False"/>
       </Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="mkbibleg"/>
+      <Title Value="mkbible"/>
       <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
       <Icon Value="0"/>
@@ -39,7 +39,7 @@
     </RequiredPackages>
     <Units>
       <Unit>
-        <Filename Value="mkbibleg.lpr"/>
+        <Filename Value="mkbible.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
@@ -51,7 +51,7 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/mkbibleg"/>
+      <Filename Value="../build/mkbible"/>
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../src"/>

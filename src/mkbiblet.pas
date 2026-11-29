@@ -1,11 +1,11 @@
-program mkbible;
+program mkbiblet;
 {$mode objfpc}{$H+}
-{ mkbible - a simple text mode Bible reader with an always visible menu bar (unlike MKEdit's, which
+{ mkbiblet - a simple text mode Bible reader with an always visible menu bar (unlike MKEdit's, which
   only appears while a menu is open).
 
-  usage: mkbible [module]
+  usage: mkbiblet [module]
     module   a Sword module name or .conf, a MySword .mybible file, a theWord .ont/.ontx/.ot/.nt
-             file, a STEP directory, or a .vpl, OSIS, Zefania, Haggai, USFX, USFM, USX, Beblia or Unbound file.  With none, mkbible resumes where it left off.
+             file, a STEP directory, or a .vpl, OSIS, Zefania, Haggai, USFX, USFM, USX, Beblia or Unbound file.  With none, mkbiblet resumes where it left off.
 
   Left/Right        previous / next chapter
   Up/Down/PgUp/PgDn/Home/End   scroll the chapter text
@@ -125,7 +125,7 @@ end;
 
 function StatusLine: String;
 begin
-  if Bib = nil then Result := 'mkbible - no module open  (Alt+O to open one)'
+  if Bib = nil then Result := 'mkbiblet - no module open  (Alt+O to open one)'
   { the reference comes first so it is never crowded out by a long module description }
   else Result := Bib^.GetBookName(CurBook) + ' ' + IntToStr(CurChap) + '   ' + Bib^.GetDescription;
 end;
@@ -752,7 +752,7 @@ end;
 
 procedure ShowKeys;
 begin
-  ShowMessage('mkbible ' + VERSION + ' - keys', [
+  ShowMessage('mkbiblet ' + VERSION + ' - keys', [
     'Left / Right        previous / next chapter',
     'Up / Down            scroll one line',
     'PgUp / PgDn / Home / End   scroll a page / to the top or bottom',
@@ -770,7 +770,7 @@ end;
 procedure ShowAbout;
 begin
   ShowMessage('', [
-    'mkbible ' + VERSION,
+    'mkbiblet ' + VERSION,
     'A simple text mode Bible reader, built on this project''s Bible objects',
     '(Sword, MySword, theWord, STEP, .vpl) and on MKEdit''s terminal toolkit.'],
     @RedrawScreen);
@@ -896,7 +896,7 @@ var
 begin
   if (IsATTY(0) = 0) or (IsATTY(1) = 0) then
     begin
-    WriteLn(StdErr, 'mkbible: standard input and output must be a terminal');
+    WriteLn(StdErr, 'mkbiblet: standard input and output must be a terminal');
     Halt(1);
     end;
   InitColors;
@@ -933,6 +933,6 @@ begin
     DoneVideo;
   end;
   if Bib <> nil then begin Bib^.CloseBible; FreeBibObj(Bib); end;
-  if Failure <> '' then begin WriteLn(StdErr, 'mkbible: ', Failure); Halt(2); end;
+  if Failure <> '' then begin WriteLn(StdErr, 'mkbiblet: ', Failure); Halt(2); end;
   Write(#27'[2J'#27'[H');
 end.

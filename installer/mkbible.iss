@@ -1,4 +1,4 @@
-; Inno Setup 6 script for mkbible: the graphical reader mkbibleg and, as an option, the command line tools.
+; Inno Setup 6 script for mkbible: the graphical reader mkbible and, as an option, the command line tools.
 ; Build it with installer\build-installer.bat (see installer\README.md); it needs a 64 bit build in ..\build.
 ; No OpenSSL is needed: the module downloader uses the HTTPS support Windows has (WinInet).
 
@@ -6,10 +6,10 @@
   #define MyVersion "0.0.0"
 #endif
 #define MyName "mkbible"
-#define MyExe "mkbibleg.exe"
+#define MyExe "mkbible.exe"
 
 #if !FileExists(SourcePath + "..\build\" + MyExe)
-  #error "..\build\mkbibleg.exe is missing: run build.bat gui first (a 64 bit compiler)."
+  #error "..\build\mkbible.exe is missing: run build.bat gui first (a 64 bit compiler)."
 #endif
 
 [Setup]
@@ -28,7 +28,7 @@ DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
 OutputDir=Output
 OutputBaseFilename=mkbible-{#MyVersion}-setup
-SetupIconFile=..\gui\mkbibleg.ico
+SetupIconFile=..\gui\mkbible.ico
 UninstallDisplayIcon={app}\{#MyExe}
 Compression=lzma2
 SolidCompression=yes

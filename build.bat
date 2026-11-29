@@ -1,9 +1,9 @@
 @echo off
 rem Build the MK Bible units and the programs on Windows into .\build   (the Windows counterpart of build.sh)
 rem   build.bat           the command line tools (bibconv, dictconv, bibimp, bibdump, bibmk, ...)
-rem   build.bat gui       also the GUI reader, mkbibleg.exe (needs Lazarus: lazbuild on the PATH, plus the
+rem   build.bat gui       also the GUI reader, mkbible.exe (needs Lazarus: lazbuild on the PATH, plus the
 rem                       BGRABitmap and BGRAControls packages, see gui\README.md)
-rem Needs the Free Pascal compiler (fpc) on the PATH; Lazarus installs one.  The text mode reader (mkbible) is Unix
+rem Needs the Free Pascal compiler (fpc) on the PATH; Lazarus installs one.  The text mode reader (mkbiblet) is Unix
 rem only and is not built here.  MySword and theWord modules need sqlite3.dll (64 bit) next to the programs.
 setlocal
 cd /d "%~dp0"
@@ -28,8 +28,8 @@ if /i "%~1"=="gui" (
     echo lazbuild was not found on the PATH; add the Lazarus folder to the PATH to build the GUI.
     exit /b 1
   )
-  lazbuild --ws=win32 gui\mkbibleg.lpi
+  lazbuild --ws=win32 gui\mkbible.lpi
   if errorlevel 1 exit /b 1
-  echo GUI built: build\mkbibleg.exe
+  echo GUI built: build\mkbible.exe
 )
 endlocal
