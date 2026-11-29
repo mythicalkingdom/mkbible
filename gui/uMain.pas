@@ -374,6 +374,7 @@ begin
         'paths': DoPaths;
         'download': DoDownload;
         'dict': DoCommand(40);
+        'modules': DoCommand(41);
         'keys': DoCommand(10);
       end;
     if ParamStr(B) = '--strong' then
@@ -2143,7 +2144,7 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19;
-  cmDict = 40; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmDict = 40; cmModules = 41; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
@@ -2277,6 +2278,7 @@ begin
     3: begin
        Add('Module folders…', '', cmPaths);
        Add('Download modules…', '', cmDownload);
+       Add('Manage modules…', '', cmModules);
        Add('Reading font…', '', cmFont);
        Add('Strong''s dictionaries…', '', cmStrongs);
        Add('', '', 0);
@@ -2373,6 +2375,7 @@ end;
 procedure TMainForm.DoCommand(Cmd: Integer);
 var
   i: Integer;
+  Open_: TStringArray;
 begin
   case Cmd of
     cmOpen: ModClick(nil);
@@ -2392,6 +2395,13 @@ begin
     cmStrongs: DoStrongsDict;
     cmGoto: OpenLoc;
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
+    cmModules:
+      begin
+      SetLength(Open_, Tabs.Count);
+      for i := 0 to Tabs.Count - 1 do
+        if i = ActiveTab then Open_[i] := ModSpec else Open_[i] := TTab(Tabs[i]).ModSpec;
+      ModulesDialog(Self, Theme, LoadPaths, Open_, ModSpec);
+      end;
     cmCopyNums:
       begin
       CopyNums := not CopyNums;

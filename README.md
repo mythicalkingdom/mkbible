@@ -105,6 +105,10 @@ folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 * **Commentaries:** a Sword commentary (the Download list has a *Commentary* kind: Matthew Henry, Barnes, Clarke ...) is opened like a
   Bible: its text for the current chapter, an entry that covers several verses shown once, and the chapter introduction first.
   Right-click a verse and "open it in another version" to see what a commentary says about it.
+* **Manage modules:** Settings, Manage modules... lists every Bible, commentary and dictionary in the module folders with its
+  details (description, language, version, size on disk, copyright, where the files are, and the module's own About and terms
+  text) and *Remove...*, which asks first and then deletes the module's files. A module that is open in a tab cannot be removed, and
+  a USFM folder that is itself a module folder is left for you to delete by hand.
 * **Dictionaries:** View, Dictionaries... browses the dictionaries and lexicons in the module folders (Sword zLD / RawLD, MySword
   `.dct.mybible`, theWord `.dct.twm`; the Strong's ones too): pick one, type the start of a word to jump to it, press *Search text*
   to find a word in the keys and the definitions, and click a word to read its entry. Words are shown 400 at a time.

@@ -10,11 +10,15 @@ uses
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
 procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String);
+function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
+  { a question with two buttons; the second one (the safe one) is the highlighted one }
 function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String; const GreekNow, HebrewNow: String): Boolean;
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
 procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
+procedure ModulesDialog(Owner: TForm; const Th: TTheme; const Paths, OpenSpecs: TStringArray; const CurrentSpec: String);
+  { every installed module (Bibles, commentaries, dictionaries) with its details, and Remove; modules open in a tab cannot be removed }
   { browse the dictionaries found in the module paths: their words in pages, a go-to-word box and a text search }
 
 type
@@ -30,7 +34,7 @@ procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const L
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg, mkbiblescan, MKBibMod, MKBibDic, MKDicAny;
+uses mkbiblerepo, mkbiblecfg, mkbiblescan, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny;
 
 type
   TDlg = class(TForm)
@@ -52,6 +56,14 @@ type
     InstBtn: TBCButton;
     Repos: TRepoArray;
     Items: TRepoItems;
+    ModList: TListBox;
+    ModMemo: TMemo;
+    ModEntries: TModEntries;
+    ModKinds: array of Integer;       { 0 Bible, 1 commentary, 2 dictionary }
+    ModOpen: TStringArray;
+    ModPaths: TStringArray;
+    RemoveBtn: TBCButton;
+    ModCount: TLabel;
     DictBox: TComboBox;
     DictEdit: TEdit;
     DictList: TListBox;
@@ -81,6 +93,9 @@ type
     procedure DlProgress(Done, Total: Int64);
     procedure DlSetBusy(B: Boolean);
     procedure DlAddPath(const P: String);
+    procedure MoPick(Sender: TObject);
+    procedure MoRemove(Sender: TObject);
+    procedure MoFill(const Select: String);
     procedure DiOpen(Sender: TObject);
     procedure DiFill;
     procedure DiPick(Sender: TObject);
@@ -953,6 +968,233 @@ begin
     D.ShowModal;
   finally
     FreeDictObj(D.Dict);
+    D.Free;
+  end;
+end;
+
+function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
+var
+  D: TDlg;
+  Lbl: TLabel;
+  Yes: TBCButton;
+begin
+  D := NewDlg(Owner, Th, Title, 560, 300);
+  try
+    Lbl := MakeLabel(D, Text, 20, 20, 11, False, Th.Text);
+    Lbl.AutoSize := False;
+    Lbl.WordWrap := True;
+    Lbl.SetBounds(S_(20), S_(20), S_(520), S_(210));
+    Yes := MakeBtn(D, YesCap, 296, 248, 120, False, nil, mrOK);
+    MakeBtn(D, NoCap, 428, 248, 120, True, nil, mrCancel);
+    D.KeyPreview := True;
+    Result := D.ShowModal = mrOK;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- module details and removal }
+
+function SizeText(B: Int64): String;
+begin
+  if B >= 1000000 then Result := FormatFloat('0.0', B / 1000000) + ' MB'
+  else if B >= 1000 then Result := IntToStr(B div 1000) + ' KB'
+  else Result := IntToStr(B) + ' bytes';
+end;
+
+{ RTF and HTML bits of a module's About text made plain }
+function PlainAbout(const S: String): String;
+var
+  i: Integer;
+  T: String;
+  InTag: Boolean;
+begin
+  T := StringReplace(S, '\par ', LineEnding, [rfReplaceAll]);
+  T := StringReplace(T, '\pard', '', [rfReplaceAll]);
+  T := StringReplace(T, '\qc', '', [rfReplaceAll]);
+  Result := '';
+  InTag := False;
+  for i := 1 to Length(T) do
+    if T[i] = '<' then InTag := True
+    else if T[i] = '>' then InTag := False
+    else if not InTag then Result := Result + T[i];
+  Result := Trim(Result);
+end;
+
+function ModuleInfoText(const Spec: String; Kind: Integer): String;
+var
+  B: AbsBibPtr;
+  D: AbsDictPtr;
+  Name, Desc, Lang, Ver, Copy, About: String;
+  Ok: Boolean;
+  Kinds: array[0..2] of String = ('Bible', 'Commentary', 'Dictionary');
+begin
+  Name := ''; Desc := ''; Lang := ''; Ver := ''; Copy := ''; About := '';
+  Ok := False;
+  if Kind = 2 then
+    begin
+    D := NewDictObj(Spec);
+    try
+      if D^.OpenBible = bibOk then
+        begin
+        Ok := True;
+        Name := D^.GetName; Desc := D^.GetDescription; Lang := D^.GetLang; Ver := D^.GetVersion;
+        Copy := D^.GetCopyright; About := D^.GetAbout;
+        Desc := Desc + '';
+        D^.CloseBible;
+        end;
+    finally
+      FreeDictObj(D);
+    end;
+    end
+  else
+    begin
+    B := NewBibObj(Spec);
+    try
+      if B^.OpenBible = bibOk then
+        begin
+        Ok := True;
+        Name := B^.GetName; Desc := B^.GetDescription; Lang := B^.GetLang; Ver := B^.GetVersion;
+        Copy := B^.GetCopyright; About := B^.GetAbout;
+        B^.CloseBible;
+        end;
+    finally
+      FreeBibObj(B);
+    end;
+    end;
+  Result := '';
+  if not Ok then Result := 'This module could not be read.' + LineEnding + LineEnding
+  else if Desc <> '' then Result := Desc + LineEnding + LineEnding;
+  Result := Result + 'Kind: ' + Kinds[Kind] + LineEnding;
+  if Name <> '' then Result := Result + 'Name: ' + Name + LineEnding;
+  if Lang <> '' then Result := Result + 'Language: ' + Lang + LineEnding;
+  if Ver <> '' then Result := Result + 'Version: ' + Ver + LineEnding;
+  Result := Result + 'Size on disk: ' + SizeText(ModuleSize(Spec)) + LineEnding;
+  if Copy <> '' then Result := Result + 'Copyright: ' + Copy + LineEnding;
+  Result := Result + 'Location: ' + ModuleWhere(Spec);
+  About := PlainAbout(About);
+  if About <> '' then Result := Result + LineEnding + LineEnding + 'About and terms of use' + LineEnding + About;
+end;
+
+procedure TDlg.MoFill(const Select: String);
+var
+  i, Sel: Integer;
+  Cap: String;
+begin
+  Sel := 0;
+  ModList.Items.BeginUpdate;
+  try
+    ModList.Items.Clear;
+    for i := 0 to High(ModEntries) do
+      begin
+      Cap := ModEntries[i].Disp;
+      if ModKinds[i] = 2 then Cap := Cap + ' (dictionary)';
+      ModList.Items.Add(Cap);
+      if ModEntries[i].Spec = Select then Sel := i;
+      end;
+  finally
+    ModList.Items.EndUpdate;
+  end;
+  if Length(ModEntries) > 0 then ModList.ItemIndex := Sel;
+  MoPick(nil);
+end;
+
+procedure TDlg.MoPick(Sender: TObject);
+var
+  i: Integer;
+begin
+  i := ModList.ItemIndex;
+  RemoveBtn.Enabled := i >= 0;
+  if (i < 0) or (i > High(ModEntries)) then begin ModMemo.Clear; Exit; end;
+  Screen.Cursor := crHourGlass;
+  try
+    ModMemo.Text := ModuleInfoText(ModEntries[i].Spec, ModKinds[i]);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+end;
+
+procedure TDlg.MoRemove(Sender: TObject);
+var
+  i, k: Integer;
+  Spec, Err: String;
+begin
+  i := ModList.ItemIndex;
+  if (i < 0) or (i > High(ModEntries)) then Exit;
+  Spec := ModEntries[i].Spec;
+  for k := 0 to High(ModOpen) do
+    if ModOpen[k] = Spec then
+      begin
+      InfoDialog(Self, Th, 'Remove module', 'This module is open in a tab. Close the tabs that show it first.');
+      Exit;
+      end;
+  if not ConfirmDialog(Self, Th, 'Remove module', 'Delete ' + ModEntries[i].Disp + ' from this computer?' + LineEnding + LineEnding +
+     ModuleWhere(Spec) + LineEnding + LineEnding + 'This cannot be undone (you can download it again if it came from a repository).',
+     'Remove', 'Keep') then Exit;
+  if RemoveModule(Spec, ModPaths, Err) then
+    begin
+    for k := i to High(ModEntries) - 1 do begin ModEntries[k] := ModEntries[k + 1]; ModKinds[k] := ModKinds[k + 1]; end;
+    SetLength(ModEntries, Length(ModEntries) - 1);
+    SetLength(ModKinds, Length(ModKinds) - 1);
+    MoFill('');
+    ModCount.Caption := IntToStr(Length(ModEntries)) + ' modules';
+    end
+  else InfoDialog(Self, Th, 'Remove module', Err);
+end;
+
+procedure ModulesDialog(Owner: TForm; const Th: TTheme; const Paths, OpenSpecs: TStringArray; const CurrentSpec: String);
+var
+  D: TDlg;
+  i, N: Integer;
+  Dicts: TModEntries;
+begin
+  D := NewDlg(Owner, Th, 'Modules', 820, 580);
+  try
+    D.ModOpen := OpenSpecs;
+    D.ModPaths := Paths;
+    SetLength(D.ModEntries, 0);
+    SetLength(Dicts, 0);
+    Screen.Cursor := crHourGlass;
+    try
+      for i := 0 to High(Paths) do begin ScanDir(Paths[i], D.ModEntries); ScanDictDir(Paths[i], Dicts); end;
+    finally
+      Screen.Cursor := crDefault;
+    end;
+    N := Length(D.ModEntries);
+    SetLength(D.ModKinds, N);
+    for i := 0 to N - 1 do
+      if Copy(D.ModEntries[i].Disp, Length(D.ModEntries[i].Disp) - 12, 13) = '(commentary)' then D.ModKinds[i] := 1 else D.ModKinds[i] := 0;
+    for i := 0 to High(Dicts) do
+      begin
+      AddModEntry(D.ModEntries, Dicts[i].Disp, Dicts[i].Spec);
+      SetLength(D.ModKinds, Length(D.ModEntries));
+      D.ModKinds[High(D.ModKinds)] := 2;
+      end;
+    MakeLabel(D, 'Installed modules', 20, 16, 13, True, Th.Text);
+    MakeLabel(D, 'Bibles, commentaries and dictionaries found in the module folders. Details are on the right.', 20, 40, 10, False, Th.Muted);
+    D.ModList := TListBox.Create(D);
+    D.ModList.Parent := D;
+    D.ModList.SetBounds(S_(20), S_(68), S_(300), S_(400));
+    D.ModList.Color := Th.Panel;
+    D.ModList.Font.Color := Th.Text;
+    D.ModList.BorderStyle := bsNone;
+    D.ModList.OnClick := @D.MoPick;
+    D.ModMemo := TMemo.Create(D);
+    D.ModMemo.Parent := D;
+    D.ModMemo.SetBounds(S_(332), S_(68), S_(468), S_(400));
+    D.ModMemo.ReadOnly := True;
+    D.ModMemo.WordWrap := True;
+    D.ModMemo.ScrollBars := ssVertical;
+    D.ModMemo.BorderStyle := bsNone;
+    D.ModMemo.Color := Th.Panel;
+    D.ModMemo.Font.Color := Th.Text;
+    D.ModMemo.Font.Size := 11;
+    D.RemoveBtn := MakeBtn(D, 'Remove…', 20, 528, 130, False, @D.MoRemove, 0);
+    MakeBtn(D, 'Close', 696, 528, 104, False, nil, mrCancel);
+    D.ModCount := MakeLabel(D, IntToStr(Length(D.ModEntries)) + ' modules', 20, 482, 10, False, Th.Muted);
+    D.MoFill(CurrentSpec);
+    D.ShowModal;
+  finally
     D.Free;
   end;
 end;

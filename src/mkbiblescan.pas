@@ -25,6 +25,12 @@ procedure NoteRecent(const Spec: String);
 function IsFavorite(const Spec: String): Boolean;
 function ToggleFavorite(const Spec: String): Boolean;   { True when the module is now pinned }
 
+{ Looking at and removing installed modules.  Spec is what ScanDir / ScanDictDir gave: a Sword .conf, a file, or a folder. }
+function ModuleSize(const Spec: String): Int64;                 { bytes on disk }
+function ModuleWhere(const Spec: String): String;               { what removing it deletes, for the confirmation }
+function RemoveModule(const Spec: String; const Paths: array of String; out Err: String): Boolean;
+  { deletes the module (a Sword module: its .conf and its data folder).  A folder that is itself one of the module Paths is refused }
+
 implementation
 
 uses
@@ -186,6 +192,142 @@ begin
       end;
     FreeDictObj(Dc);
     end;
+end;
+
+{ ---- removing modules ---- }
+
+function IsConf(const Spec: String): Boolean;
+begin
+  Result := LowerCase(ExtractFileExt(Spec)) = '.conf';
+end;
+
+{ the data folder of a Sword module (DataPath of its conf), '' when it is not a folder inside the module root }
+function SwordDataDir(const Conf: String): String;
+var
+  L: TStringList;
+  i: Integer;
+  DP, Root, Dir: String;
+begin
+  Result := '';
+  L := TStringList.Create;
+  try
+    L.LoadFromFile(Conf);
+    DP := '';
+    for i := 0 to L.Count - 1 do
+      if Copy(L[i], 1, 9) = 'DataPath=' then begin DP := Trim(Copy(L[i], 10, MaxInt)); Break; end;
+  finally
+    L.Free;
+  end;
+  if DP = '' then Exit;
+  Root := IncludeTrailingPathDelimiter(ExtractFilePath(ExcludeTrailingPathDelimiter(ExtractFilePath(Conf))));
+  if Copy(DP, 1, 2) = './' then DP := Copy(DP, 3, MaxInt);
+  Dir := ExpandFileName(Root + DP);
+  if not DirectoryExists(Dir) then Dir := ExtractFileDir(ExcludeTrailingPathDelimiter(Dir));     { RawLD: DataPath names a file prefix }
+  Dir := ExcludeTrailingPathDelimiter(Dir);
+  if (Pos(ExpandFileName(Root + 'modules') + PathDelim, Dir + PathDelim) = 1) and DirectoryExists(Dir) then Result := Dir;
+end;
+
+function TreeSize(const Dir: String): Int64;
+var
+  SR: TSearchRec;
+  D: String;
+begin
+  Result := 0;
+  D := IncludeTrailingPathDelimiter(Dir);
+  if FindFirst(D + '*', faAnyFile, SR) = 0 then
+    begin
+    repeat
+      if (SR.Name = '.') or (SR.Name = '..') then Continue;
+      if (SR.Attr and faDirectory) <> 0 then Result := Result + TreeSize(D + SR.Name)
+      else Result := Result + SR.Size;
+    until FindNext(SR) <> 0;
+    FindClose(SR);
+    end;
+end;
+
+function DeleteTree(const Dir: String): Boolean;
+var
+  SR: TSearchRec;
+  D: String;
+begin
+  Result := True;
+  D := IncludeTrailingPathDelimiter(Dir);
+  if FindFirst(D + '*', faAnyFile, SR) = 0 then
+    begin
+    repeat
+      if (SR.Name = '.') or (SR.Name = '..') then Continue;
+      if (SR.Attr and faDirectory) <> 0 then begin if not DeleteTree(D + SR.Name) then Result := False; end
+      else if not DeleteFile(D + SR.Name) then Result := False;
+    until FindNext(SR) <> 0;
+    FindClose(SR);
+    end;
+  if Result then Result := RemoveDir(ExcludeTrailingPathDelimiter(Dir));
+end;
+
+function FileLen(const F: String): Int64;
+var
+  SR: TSearchRec;
+begin
+  Result := 0;
+  if FindFirst(F, faAnyFile, SR) = 0 then begin Result := SR.Size; FindClose(SR); end;
+end;
+
+function ModuleSize(const Spec: String): Int64;
+var
+  Dd: String;
+begin
+  Result := 0;
+  if IsConf(Spec) then
+    begin
+    if FileExists(Spec) then Result := Result + FileLen(Spec);
+    Dd := SwordDataDir(Spec);
+    if Dd <> '' then Result := Result + TreeSize(Dd);
+    end
+  else if DirectoryExists(Spec) then Result := TreeSize(Spec)
+  else if FileExists(Spec) then Result := FileLen(Spec);
+end;
+
+function ModuleWhere(const Spec: String): String;
+var
+  Dd: String;
+begin
+  if IsConf(Spec) then
+    begin
+    Result := Spec;
+    Dd := SwordDataDir(Spec);
+    if Dd <> '' then Result := Result + LineEnding + Dd;
+    end
+  else Result := Spec;
+end;
+
+function RemoveModule(const Spec: String; const Paths: array of String; out Err: String): Boolean;
+var
+  Dd: String;
+  i: Integer;
+begin
+  Result := False;
+  Err := '';
+  if IsConf(Spec) then
+    begin
+    Dd := SwordDataDir(Spec);
+    if Dd <> '' then
+      if not DeleteTree(Dd) then begin Err := 'Could not delete ' + Dd; Exit; end;
+    if not DeleteFile(Spec) then begin Err := 'Could not delete ' + Spec; Exit; end;
+    end
+  else if DirectoryExists(Spec) then
+    begin
+    for i := 0 to High(Paths) do
+      if ExcludeTrailingPathDelimiter(ExpandFileName(Paths[i])) = ExcludeTrailingPathDelimiter(ExpandFileName(Spec)) then
+        begin Err := 'This module is the module folder itself, ' + Spec + '. Remove its files by hand if you want it gone.'; Exit; end;
+    if not DeleteTree(Spec) then begin Err := 'Could not delete ' + Spec; Exit; end;
+    end
+  else if FileExists(Spec) then
+    begin
+    if not DeleteFile(Spec) then begin Err := 'Could not delete ' + Spec; Exit; end;
+    end
+  else begin Err := 'That module is no longer there.'; Exit; end;
+  if IsFavorite(Spec) then ToggleFavorite(Spec);
+  Result := True;
 end;
 
 function IndexOfSpec(const A: TStringArray; const Spec: String): Integer;
