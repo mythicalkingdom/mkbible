@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
-  LazUTF8, Types, uTheme, uDialogs,
+  LazUTF8, Types, RegExpr, uTheme, uDialogs,
   MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo;
 
 type
@@ -41,6 +41,12 @@ type
     Txt: String;
   end;
 
+  { where a search matched inside a verse text (1 based position and length in bytes) }
+  TSpan = record
+    P, L: Integer;
+  end;
+  TSpans = array of TSpan;
+
   { one open tab: what the reading area shows (the form keeps the live copy of the active tab's values) }
   TTab = class
   public
@@ -48,7 +54,8 @@ type
     ModSpec, ModName, Short: String;
     Book, Chap, ScrollY: Integer;
     SearchMode: Boolean;
-    HitTerm: String;
+    HitTerm, HitInfo: String;
+    HitFlags: Integer;
     Hits: array of THit;
     PendV: Integer;             { verse to scroll to the first time the tab is shown }
   end;
@@ -105,7 +112,9 @@ type
     VerseY: array of Integer;
     SearchMode: Boolean;
     Hits: array of THit;
-    HitTerm: String;
+    HitTerm, HitInfo: String;     { what the shown hits were searched for, and how (scope, options) }
+    HitFlags: Integer;
+    SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
     Tabs: TList;
     ActiveTab: Integer;
     TabRects, TabClose: array of TRect;
@@ -273,6 +282,8 @@ begin
   DictG := nil; DictH := nil; HoverRun := -1;
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
+  SrchScope := Max(0, Min(3, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
+  SrchFlags := Max(0, Min(7, StrToIntDef(GetSetting('gui.search.flags', '0'), 0)));
   CurBook := 1; CurChap := 1;
   BuildUI;
   ApplyTheme;
@@ -638,7 +649,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   T.Bib := Bib; T.ModSpec := ModSpec; T.ModName := ModName;
   T.Book := CurBook; T.Chap := CurChap; T.ScrollY := ScrollY;
-  T.SearchMode := SearchMode; T.HitTerm := HitTerm; T.Hits := Hits;
+  T.SearchMode := SearchMode; T.HitTerm := HitTerm; T.HitInfo := HitInfo; T.HitFlags := HitFlags; T.Hits := Hits;
 end;
 
 procedure TMainForm.LoadTabState;
@@ -649,7 +660,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   Bib := T.Bib; ModSpec := T.ModSpec; ModName := T.ModName;
   CurBook := T.Book; CurChap := T.Chap;
-  Hits := T.Hits; HitTerm := T.HitTerm;
+  Hits := T.Hits; HitTerm := T.HitTerm; HitInfo := T.HitInfo; HitFlags := T.HitFlags;
   ClearSel;
   HoverRun := -1;
   UpdateModCaption;
@@ -1188,28 +1199,111 @@ begin
   Flush;
 end;
 
+{ ---- search matching: plain text, or a regular expression (also used for whole words) ---- }
+
+var
+  SrchRe: TRegExpr = nil;
+  SrchReKey: String = '';
+  SrchReErr: String = '';
+
+{ make the expression for Term and Flags ready; False when it is not valid (SrchReErr says why) }
+function SrchCompile(const Term: String; Flags: Integer): Boolean;
+var
+  Key, P: String;
+begin
+  Key := IntToStr(Flags) + '|' + Term;
+  if Key = SrchReKey then begin Result := SrchReErr = ''; Exit; end;
+  SrchReKey := Key; SrchReErr := '';
+  if SrchRe = nil then SrchRe := TRegExpr.Create;
+  try
+    if (Flags and 4) <> 0 then P := Term else P := QuoteRegExprMetaChars(Term);
+    if (Flags and 2) <> 0 then P := '\b(?:' + P + ')\b';
+    SrchRe.ModifierI := (Flags and 1) = 0;
+    SrchRe.Expression := P;
+    SrchRe.Compile;
+  except
+    on E: Exception do SrchReErr := E.Message;
+  end;
+  Result := SrchReErr = '';
+end;
+
+{ the places Term matches in S; False when there is none }
+function FindSpans(const S, Term: String; Flags: Integer; var Spans: TSpans): Boolean;
+var
+  N, P, L: Integer;
+  Hay, Pat: String;
+
+  procedure Add(AP, AL: Integer);
+  begin
+    if N >= 300 then Exit;
+    SetLength(Spans, N + 1);
+    Spans[N].P := AP; Spans[N].L := AL;
+    Inc(N);
+  end;
+
+begin
+  SetLength(Spans, 0);
+  N := 0;
+  if (Flags and 6) <> 0 then
+    begin
+    if not SrchCompile(Term, Flags) then begin Result := False; Exit; end;
+    try
+      if SrchRe.Exec(S) then
+        repeat
+          if SrchRe.MatchLen[0] > 0 then Add(SrchRe.MatchPos[0], SrchRe.MatchLen[0]);
+        until (N >= 300) or (not SrchRe.ExecNext);
+    except
+    end;
+    end
+  else
+    begin
+    if (Flags and 1) <> 0 then begin Hay := S; Pat := Term; end
+    else begin Hay := LowerCase(S); Pat := LowerCase(Term); end;
+    L := Length(Pat);
+    if L > 0 then
+      begin
+      P := Pos(Pat, Hay);
+      while P > 0 do begin Add(P, L); P := PosEx(Pat, Hay, P + L); end;
+      end;
+    end;
+  Result := N > 0;
+end;
+
 procedure TMainForm.AddPlainToks(const S: String; Ref: Integer);
 var
-  i: Integer;
+  i, St: Integer;
   W: String;
   T: TTok;
-  Term: String;
+  Spans: TSpans;
+
+  function Covered(A, B: Integer): Boolean;
+  var k: Integer;
+  begin
+    Result := False;
+    for k := 0 to High(Spans) do
+      if (Spans[k].P <= B) and (Spans[k].P + Spans[k].L - 1 >= A) then begin Result := True; Exit; end;
+  end;
 
   procedure Emit;
   begin
     if W = '' then Exit;
     T.Txt := W; T.Kind := tkWord; T.Red := False; T.Ital := False; T.Bold := False; T.Ref := Ref; T.Strong := ''; T.Glue := False; T.Note := ''; T.NoteX := False;
-    T.Mark := (HitTerm <> '') and (Pos(Term, LowerCase(W)) > 0);
+    T.Mark := Covered(St, St + Length(W) - 1);
     SetLength(Toks, Length(Toks) + 1);
     Toks[High(Toks)] := T;
     W := '';
   end;
 
 begin
-  Term := LowerCase(HitTerm);
-  W := '';
+  SetLength(Spans, 0);
+  if HitTerm <> '' then FindSpans(S, HitTerm, HitFlags, Spans);
+  W := ''; St := 1;
   for i := 1 to Length(S) do
-    if S[i] in [' ', #9, #10, #13] then Emit else W := W + S[i];
+    if S[i] in [' ', #9, #10, #13] then Emit
+    else begin
+      if W = '' then St := i;
+      W := W + S[i];
+    end;
   Emit;
 end;
 
@@ -1645,7 +1739,8 @@ end;
 { the search results of Hits / HitTerm as the reading area }
 procedure TMainForm.ShowHits;
 var
-  N: Integer;
+  N, Avail: Integer;
+  Cap: String;
 begin
   SearchMode := True;
   ClearSel;
@@ -1660,25 +1755,54 @@ begin
       end;
     AddPlainToks(Hits[N].Txt, N);
     end;
-  TitleLbl.Caption := IntToStr(Length(Hits)) + ' verses for “' + HitTerm + '”';
+  { as much of "N verses for “term” (how)" as fits before the search box }
+  Avail := SearchBox.Left - TitleLbl.Left - S_(12);
+  Cap := IntToStr(Length(Hits)) + ' verses for “' + HitTerm + '”';
+  TitleLbl.Canvas.Font.Assign(TitleLbl.Font);
+  if (HitInfo <> '') and (TitleLbl.Canvas.TextWidth(Cap + '  (' + HitInfo + ')') <= Avail) then Cap := Cap + '  (' + HitInfo + ')';
+  if TitleLbl.Canvas.TextWidth(Cap) > Avail then Cap := IntToStr(Length(Hits)) + ' verses';
+  TitleLbl.Hint := IntToStr(Length(Hits)) + ' verses for “' + HitTerm + '”' + IfThen(HitInfo <> '', '  (' + HitInfo + ')', '');
+  TitleLbl.ShowHint := True;
+  TitleLbl.Caption := Cap;
   LayoutRuns;
   ScrollY := 0;
   Redraw;
 end;
 
 procedure TMainForm.RunSearch(const Term: String);
+const
+  ScopeNames: array[0..3] of String = ('', 'Old Testament', 'New Testament', '');
 var
-  B, C, V, N: Integer;
-  T, L: String;
+  B, C, V, N, B1, B2: Integer;
+  T: String;
   H: THit;
+  Spans: TSpans;
 begin
   if (Bib = nil) or (Term = '') then Exit;
+  if ((SrchFlags and 6) <> 0) and not SrchCompile(Term, SrchFlags) then
+    begin
+    InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
+    Exit;
+    end;
+  B1 := 1; B2 := Min(66, Bib^.GetBookCount);
+  case SrchScope of
+    1: B2 := Min(B2, 39);
+    2: B1 := 40;
+    3: begin B1 := CurBook; B2 := CurBook; end;
+  end;
   Screen.Cursor := crHourGlass;
   try
     SetLength(Hits, 0);
-    L := LowerCase(Term);
     HitTerm := Term;
-    for B := 1 to Min(66, Bib^.GetBookCount) do
+    HitFlags := SrchFlags;
+    HitInfo := ScopeNames[SrchScope];
+    if SrchScope = 3 then HitInfo := Bib^.GetBookName(CurBook);
+    if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
+    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
+    if (SrchFlags and 4) <> 0 then HitInfo := HitInfo + ', regular expression';
+    HitInfo := Trim(HitInfo);
+    if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
+    for B := B1 to B2 do
       for C := 1 to Bib^.GetChapterCount(B) do
         begin
         N := Bib^.GetVerseCount(B, C);
@@ -1687,7 +1811,7 @@ begin
           Bib^.SetRef(B, C, V);
           T := Bib^.GetVerseText;
           TakePilcrow(T);
-          if Pos(L, LowerCase(T)) > 0 then
+          if FindSpans(T, Term, SrchFlags, Spans) then
             begin
             H.B := B; H.C := C; H.V := V; H.Txt := T;
             SetLength(Hits, Length(Hits) + 1);
@@ -1998,15 +2122,17 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19;
+  cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
-  SetLength(MenuTitles, 4);
+  SetLength(MenuTitles, 5);
   MenuTitles[0] := 'File';
   MenuTitles[1] := 'View';
-  MenuTitles[2] := 'Settings';
-  MenuTitles[3] := 'Help';
-  SetLength(MenuRects, 4);
+  MenuTitles[2] := 'Search';
+  MenuTitles[3] := 'Settings';
+  MenuTitles[4] := 'Help';
+  SetLength(MenuRects, 5);
 end;
 
 procedure TMainForm.MenuBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
@@ -2070,6 +2196,19 @@ procedure TMainForm.OpenMenu(Idx: Integer);
     DropItems[High(DropItems)].Sep := Cmd = 0;
   end;
 
+const
+  ScopeCaps: array[0..3] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book');
+
+  function ScopeMark(On: Boolean): String;
+  begin
+    if On then Result := '●  ' else Result := '    ';
+  end;
+
+  function CheckMark(On: Boolean): String;
+  begin
+    if On then Result := '✓  ' else Result := '    ';
+  end;
+
 var
   i, H: Integer;
 begin
@@ -2100,11 +2239,20 @@ begin
        if Dark then Add('Light theme', 'Ctrl+Shift+D', cmTheme) else Add('Dark theme', 'Ctrl+Shift+D', cmTheme);
        Add('', '', 0);
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
-       Add('Find in the Bible', 'Ctrl+F', cmFind);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
        end;
     2: begin
+       Add('Find…', 'Ctrl+F', cmFind);
+       Add('', '', 0);
+       for i := 0 to 3 do
+         Add(ScopeMark(i = SrchScope) + ScopeCaps[i], '', cmScope0 + i);
+       Add('', '', 0);
+       Add(CheckMark((SrchFlags and 1) <> 0) + 'Match case', '', cmCase);
+       Add(CheckMark((SrchFlags and 2) <> 0) + 'Whole words', '', cmWords);
+       Add(CheckMark((SrchFlags and 4) <> 0) + 'Regular expression', '', cmRegex);
+       end;
+    3: begin
        Add('Module folders…', '', cmPaths);
        Add('Download modules…', '', cmDownload);
        Add('Reading font…', '', cmFont);
@@ -2112,7 +2260,7 @@ begin
        Add('', '', 0);
        if CopyNums then Add('Copy with verse numbers: on', '', cmCopyNums) else Add('Copy with verse numbers: off', '', cmCopyNums);
        end;
-    3: begin
+    4: begin
        Add('Keyboard shortcuts', '', cmKeys);
        Add('About mkbible', '', cmAbout);
        end;
@@ -2237,6 +2385,17 @@ begin
         end;
       end;
     cmFind: begin SearchEd.SetFocus; SearchEd.SelectAll; end;
+    cmScope0..cmScope0 + 3, cmCase, cmWords, cmRegex:
+      begin
+      if Cmd = cmCase then SrchFlags := SrchFlags xor 1
+      else if Cmd = cmWords then SrchFlags := SrchFlags xor 2
+      else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
+      else SrchScope := Cmd - cmScope0;
+      PutSetting('gui.search.scope', IntToStr(SrchScope));
+      PutSetting('gui.search.flags', IntToStr(SrchFlags));
+      { the results on screen are searched again with the new options }
+      if SearchMode and (HitTerm <> '') then RunSearch(HitTerm);
+      end;
     cmSelAll:
       if Length(Runs) > 0 then
         begin

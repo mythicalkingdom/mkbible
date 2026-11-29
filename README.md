@@ -102,7 +102,8 @@ folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 * **Module list order:** the open module list shows your pinned modules first (marked with a star), then the last five
   you opened, then everything else alphabetically. File, Pin this module (GUI) or Del in the Alt+O list (text reader)
   pins and unpins; the choices are kept in `mkbible.cfg` as `fav =` and `recent =` lines.
-* **Search** with highlighted hits (click one to go there), **text size** (A−, A+), a **reading font** chooser, **module
+* **Search** (Ctrl+F, or the Search menu) in the whole Bible, the Old or New Testament or the current book, with match case,
+  whole words and regular expression options (kept between runs); the hits are highlighted (click one to go there); **text size** (A−, A+), a **reading font** chooser, **module
   folders** editing, HiDPI scaling, and a menu bar (File, View, Settings, Help).
 
 Build it with `make gui` (needs Lazarus 4, BGRABitmap and BGRAControls, see `gui/README.md`). A Windows build is
