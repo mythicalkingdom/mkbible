@@ -950,6 +950,19 @@ end;
 
 { one verse as tokens: the module's markup is translated to OSIS first, which carries everything we draw
   (words of Jesus, italics, bold, headings, line breaks, Strong's numbers on words) }
+{ KJV style modules mark a new paragraph with a pilcrow at the start of the verse: take it off, say whether it was there }
+function TakePilcrow(var S: String): Boolean;
+begin
+  Result := False;
+  while (Length(S) > 0) and (S[1] = ' ') do Delete(S, 1, 1);
+  if Copy(S, 1, 2) = #$C2#$B6 then
+  begin
+    Delete(S, 1, 2);
+    while (Length(S) > 0) and (S[1] = ' ') do Delete(S, 1, 1);
+    Result := True;
+  end;
+end;
+
 procedure TMainForm.AddVerseToks(const Raw: String; V: Integer);
 var
   S, W, Tg, Nm, Cur, TitleBuf, NoteBuf, NoteRefs: String;
@@ -1673,6 +1686,7 @@ begin
           begin
           Bib^.SetRef(B, C, V);
           T := Bib^.GetVerseText;
+          TakePilcrow(T);
           if Pos(L, LowerCase(T)) > 0 then
             begin
             H.B := B; H.C := C; H.V := V; H.Txt := T;
@@ -1713,7 +1727,7 @@ end;
 
 procedure TMainForm.CopyChapter;
 var
-  S: String;
+  S, T: String;
   V: Integer;
 begin
   if (Bib = nil) or SearchMode then Exit;
@@ -1721,8 +1735,10 @@ begin
   for V := 1 to Bib^.GetVerseCount(CurBook, CurChap) do
     begin
     Bib^.SetRef(CurBook, CurChap, V);
+    T := Bib^.GetVerseText;
+    if TakePilcrow(T) and (V > 1) then S := S + LineEnding;      { a new paragraph: a blank line }
     if CopyNums then S := S + IntToStr(V) + ' ';
-    S := S + Bib^.GetVerseText + LineEnding;
+    S := S + T + LineEnding;
     end;
   Clipboard.AsText := S;
 end;
@@ -2556,7 +2572,7 @@ end;
 
 procedure TMainForm.ShowNote(RunIdx, SX, SY: Integer);
 var
-  Item, Human, Lbl, Txt: String;
+  Item, Human, Lbl, Txt, T2: String;
   Items: TStringList;
   Links: array of TRefLink;
   i, V, V2, P, K: Integer;
@@ -2614,7 +2630,9 @@ begin
           begin
           Bib^.SetRef(R.Book, R.Chapter, V);
           if Txt <> '' then Txt := Txt + LineEnding;
-          Txt := Txt + Trim(Bib^.GetVerseText);
+          T2 := Bib^.GetVerseText;
+          TakePilcrow(T2);
+          Txt := Txt + Trim(T2);
           end;
       Links[K].Body := Txt;
       end;
