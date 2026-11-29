@@ -62,6 +62,7 @@ Type AbsBibObj = Object(AbsModObj)
   Function  HasApocrypha: Boolean; Virtual; {Versification defines Apocrypha books}
   Function  ApocryphaOn: Boolean; Virtual; {Apocrypha currently included}
   Function  IsApocrypha(Book: Word): Boolean; Virtual; {Book number is an Apocrypha book}
+  Function  IsCommentary: Boolean; Virtual; {A commentary read like a Bible: an entry that covers several verses is stored for each of them}
   Function  SetVersification(Name: String): Boolean; Virtual; {Select versification by Sword name, False if unsupported}
   Function  GetBookCount: Word; Virtual; {Number of books}
   Function  GetChapterCount(Book: Word): Word; Virtual; {Chapters in book}
@@ -221,6 +222,11 @@ Function AbsBibObj.HasApocrypha: Boolean;
 Function AbsBibObj.ApocryphaOn: Boolean;
   Begin
   ApocryphaOn := UseApoc And VrsHasApoc(VSys);
+  End;
+
+Function AbsBibObj.IsCommentary: Boolean;
+  Begin
+  IsCommentary := False;
   End;
 
 Function AbsBibObj.IsApocrypha(Book: Word): Boolean;

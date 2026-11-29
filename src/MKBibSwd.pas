@@ -55,6 +55,7 @@ Type
   Procedure AddSwordRoot(Dir: String); {Extra directory holding mods.d/ and modules/}
   Procedure SetBibPath(BP: String); Virtual;   {reading: module/conf/dir;  writing: output root directory}
   Function  OpenBible: Word; Virtual;
+  Function  IsCommentary: Boolean; Virtual;
   Function  CloseBible: Word; Virtual;
   Function  BibleExists: Boolean; Virtual;
   Function  IsOpen: Boolean; Virtual;
@@ -481,6 +482,11 @@ Procedure SwordBibObj.FreeData;
     End;
   End;
 
+
+Function SwordBibObj.IsCommentary: Boolean;
+  Begin
+  IsCommentary := Pos('com', LowerCase(GetConfValue('ModDrv'))) > 0;
+  End;
 
 Function SwordBibObj.OpenBible: Word;
   Var

@@ -128,6 +128,7 @@ begin
       if Desc = '' then Desc := B^.GetName;
       if Desc = '' then Desc := ExtractFileName(Cand[i]);
       B^.CloseBible;
+      if B^.IsCommentary then Desc := Desc + ' (commentary)';
       AddModEntry(Arr, Desc, Cand[i]);
       end;
     FreeBibObj(B);

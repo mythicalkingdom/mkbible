@@ -359,6 +359,8 @@ begin
     Feat := ConfValue(L, 'Feature');
     if SameText(Drv, 'RawText') or SameText(Drv, 'RawText4') or SameText(Drv, 'zText') or SameText(Drv, 'zText4') then
       Kind := 'Bible'
+    else if SameText(Drv, 'zCom') or SameText(Drv, 'zCom4') or SameText(Drv, 'RawCom') or SameText(Drv, 'RawCom4') then
+      Kind := 'Commentary'
     else if (SameText(Drv, 'zLD') or SameText(Drv, 'RawLD') or SameText(Drv, 'RawLD4') or SameText(Drv, 'zLD4')) and
             ((Pos('GreekDef', Feat) > 0) or (Pos('HebrewDef', Feat) > 0)) then
       Kind := 'Lexicon'

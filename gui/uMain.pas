@@ -1000,6 +1000,7 @@ var
   begin
     if NumDone then Exit;
     NumDone := True;
+    if V = 0 then Exit;                    { text that comes before verse 1 has no number }
     SaveCur := Cur; Cur := '';
     Push(tkNum, IntToStr(V));
     Cur := SaveCur;
@@ -1310,14 +1311,26 @@ end;
 procedure TMainForm.LoadChapterToks;
 var
   V, N: Integer;
+  Raw, Last: String;
 begin
   SetLength(Toks, 0);
   if Bib = nil then Exit;
   N := Bib^.GetVerseCount(CurBook, CurChap);
+  Last := '';
+  if Bib^.IsCommentary and Bib^.SetRef(CurBook, CurChap, 1) then
+    begin
+    { the introduction of a chapter in a commentary comes before the first verse }
+    Raw := Bib^.GetHeading;
+    if Raw <> '' then AddVerseToks(Raw, 0);
+    end;
   for V := 1 to N do
     begin
     Bib^.SetRef(CurBook, CurChap, V);
-    AddVerseToks(Bib^.GetRawVerse, V);
+    Raw := Bib^.GetRawVerse;
+    { a commentary entry that covers several verses is stored for each of them: show it once }
+    if Bib^.IsCommentary and ((Raw = '') or (Raw = Last)) then Continue;
+    Last := Raw;
+    AddVerseToks(Raw, V);
     end;
   SetLength(VerseY, N);
 end;
@@ -1335,7 +1348,7 @@ end;
 { greedy line breaking of the tokens into a centered column }
 procedure TMainForm.LayoutRuns;
 var
-  ColW, X, Y, i, W, LineH, Sp, NumSz, HeadSz, Left0: Integer;
+  ColW, X, Y, i, W, LineH, Sp, NumSz, HeadSz, Left0, Y0: Integer;
   T: TTok;
   Lines: Integer;
   NeedSp, PendHard: Boolean;
@@ -1367,6 +1380,7 @@ begin
   HeadSz := Max(S_(12), Round(FontSize * 0.85));
   Sp := MeasureText(' ', FontSize, False, False, not SearchMode);
   X := 0; Y := S_(34); NeedSp := False; CurVerse := 0; PendHard := False;
+  if not SearchMode then for i := 0 to High(VerseY) do VerseY[i] := -1;     { verses without text of their own (commentaries) are filled in below }
   for i := 0 to High(Toks) do
     begin
     T := Toks[i];
@@ -1432,6 +1446,12 @@ begin
     end;
     end;
   Lines := Y + LineH + S_(60);
+  if not SearchMode then
+    begin
+    Y0 := 0;
+    for i := 0 to High(VerseY) do
+      if VerseY[i] < 0 then VerseY[i] := Y0 else Y0 := VerseY[i];
+    end;
   ContentH := Lines;
   ClampScroll;
 end;

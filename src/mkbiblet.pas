@@ -231,7 +231,7 @@ end;
 procedure LoadChapter;
 var
   v, n: Integer;
-  T: String;
+  T, LastT: String;
 
   procedure AppendLine(const S: String; First: Boolean);
   begin
@@ -273,11 +273,15 @@ begin
   SetLength(LineVerse, 0);
   SetLength(LineFirst, 0);
   Top := 0;
+  LastT := '';
   if Bib = nil then Exit;
   n := Bib^.GetVerseCount(CurBook, CurChap);
   for v := 1 to n do begin
     Bib^.SetRef(CurBook, CurChap, v);
     T := Bib^.GetVerseText;
+    { a commentary entry that covers several verses is stored for each of them: show it once }
+    if Bib^.IsCommentary and ((T = '') or (T = LastT)) then Continue;
+    LastT := T;
     if TakePilcrow(T) and (v > 1) then AppendLine('', False);       { a new paragraph: a blank line }
     WrapVerse(v, T);
   end;

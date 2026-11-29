@@ -7,7 +7,7 @@ tools built on them, `mkbible`, a graphical Bible reader, and `mkbiblet`, a text
 
 | Kind | Formats |
 |---|---|
-| Bibles | Sword (zText, RawText, LZSS / ZIP / bzip2, ciphers; no Apocrypha books, see License), MySword, theWord, STEP / QuickVerse, verse-per-line `.vpl`, OSIS, Zefania XML (and Haggai XML), USFX, USFM and USX 2 / 3 (folder or zip), Beblia XML, Unbound Bible text |
+| Bibles | Sword (zText, RawText, LZSS / ZIP / bzip2, ciphers; no Apocrypha books, see License; Sword commentaries, zCom and RawCom, open like a Bible and are marked "(commentary)" in the module lists), MySword, theWord, STEP / QuickVerse, verse-per-line `.vpl`, OSIS, Zefania XML (and Haggai XML), USFX, USFM and USX 2 / 3 (folder or zip), Beblia XML, Unbound Bible text |
 | Dictionaries | Sword zLD, MySword `.dct.mybible`, theWord `.dct.twm` |
 | Commentaries, books | theWord `.cmt.twm`, `.gbk.twm` |
 
@@ -102,6 +102,9 @@ folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 * **Module list order:** the open module list shows your pinned modules first (marked with a star), then the last five
   you opened, then everything else alphabetically. File, Pin this module (GUI) or Del in the Alt+O list (text reader)
   pins and unpins; the choices are kept in `mkbible.cfg` as `fav =` and `recent =` lines.
+* **Commentaries:** a Sword commentary (the Download list has a *Commentary* kind: Matthew Henry, Barnes, Clarke ...) is opened like a
+  Bible: its text for the current chapter, an entry that covers several verses shown once, and the chapter introduction first.
+  Right-click a verse and "open it in another version" to see what a commentary says about it.
 * **Search** (Ctrl+F, or the Search menu) in the whole Bible, the Old or New Testament or the current book, with match case,
   whole words and regular expression options (kept between runs); the hits are highlighted (click one to go there); **text size** (A−, A+), a **reading font** chooser, **module
   folders** editing, HiDPI scaling, and a menu bar (File, View, Settings, Help).
