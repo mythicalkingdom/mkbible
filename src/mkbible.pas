@@ -198,6 +198,18 @@ end;
 
 { ===================================================================== chapter text }
 
+{ The KJV style modules mark a new paragraph with a pilcrow at the start of the verse: take it off and say whether it was there }
+function TakePilcrow(var S: String): Boolean;
+begin
+  Result := False;
+  while (Length(S) > 0) and (S[1] = ' ') do Delete(S, 1, 1);
+  if Copy(S, 1, 2) = #$C2#$B6 then begin
+    Delete(S, 1, 2);
+    while (Length(S) > 0) and (S[1] = ' ') do Delete(S, 1, 1);
+    Result := True;
+  end;
+end;
+
 function SplitWords(const S: String): TStringArray;
 var
   i, Start, N: Integer;
@@ -219,6 +231,7 @@ end;
 procedure LoadChapter;
 var
   v, n: Integer;
+  T: String;
 
   procedure AppendLine(const S: String; First: Boolean);
   begin
@@ -264,7 +277,9 @@ begin
   n := Bib^.GetVerseCount(CurBook, CurChap);
   for v := 1 to n do begin
     Bib^.SetRef(CurBook, CurChap, v);
-    WrapVerse(v, Bib^.GetVerseText);
+    T := Bib^.GetVerseText;
+    if TakePilcrow(T) and (v > 1) then AppendLine('', False);       { a new paragraph: a blank line }
+    WrapVerse(v, T);
   end;
 end;
 
@@ -444,7 +459,7 @@ end;
 
 procedure DoCopyChapter;
 var
-  S: String;
+  S, T: String;
   i: Integer;
 begin
   if Bib = nil then begin ShowMessage('', ['Nothing to copy - open a module first.'], @RedrawScreen); Exit; end;
@@ -452,7 +467,9 @@ begin
   for i := 1 to Bib^.GetVerseCount(CurBook, CurChap) do
     begin
     Bib^.SetRef(CurBook, CurChap, i);
-    S := S + IntToStr(i) + ' ' + Bib^.GetVerseText + LineEnding;
+    T := Bib^.GetVerseText;
+    if TakePilcrow(T) and (i > 1) then S := S + LineEnding;
+    S := S + IntToStr(i) + ' ' + T + LineEnding;
     end;
   StatusMsg := CopyToClipboard(S);
 end;
@@ -629,7 +646,7 @@ begin
           if HitCount >= MaxHits then Break;
           Bib^.SetRef(B, C, V);
           T := Bib^.GetVerseText;
-          if (T <> '') and Re.Exec(T) then AddHit(B, C, V, T);
+          if (T <> '') and Re.Exec(T) then begin TakePilcrow(T); AddHit(B, C, V, T); end;
           end;
     end
   else
@@ -643,7 +660,9 @@ begin
     Bib^.SearchFirst(Term, SearchCase);
     while Bib^.SearchFound and (HitCount < MaxHits) do
       begin
-      AddHit(Bib^.GetBook, Bib^.GetChapter, Bib^.GetVerse, Bib^.GetVerseText);
+      T := Bib^.GetVerseText;
+      TakePilcrow(T);
+      AddHit(Bib^.GetBook, Bib^.GetChapter, Bib^.GetVerse, T);
       Bib^.SearchNext;
       end;
     end;
