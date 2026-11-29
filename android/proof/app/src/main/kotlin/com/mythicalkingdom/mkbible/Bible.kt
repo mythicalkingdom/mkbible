@@ -76,7 +76,8 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
 
 
 /** Turns the events of one chapter (see MkpToEvents) into styled text, with a tappable marker for each note. */
-fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolean, look: Look, dark: Boolean, strongOn: Boolean = true): ChapterView {
+fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolean, look: Look, dark: Boolean, strongOn: Boolean = true,
+                  marks: Map<Int, Aid> = emptyMap()): ChapterView {
     val base = look.fontSize
     val jesusRed = if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E)
     val numColor = if (dark) Color(0xFFC8B88A) else Color(0xFF6B5B3E)
@@ -84,6 +85,8 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
     val footColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
     val notes = ArrayList<NoteItem>()
     val offsets = HashMap<Int, Int>()
+    val ends = HashMap<Int, Int>()          // where the text of each verse stops (for the highlights)
+    val markColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
     val text = buildAnnotatedString {
         var italic = 0; var bold = 0; var jesus = 0; var head = 0
         var inNote = false; var noteX = false; var nb = StringBuilder(); var nrefs = ArrayList<RefLink>()
@@ -148,11 +151,16 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                         pushStringAnnotation("verse", verse.toString())
                         withStyle(SpanStyle(fontSize = (base * 0.62f).sp, baselineShift = BaselineShift.Superscript,
                             color = numColor, fontWeight = FontWeight.Bold)) { append(pendingNum!!) }
+                        marks[verse]?.let { a ->
+                            val g = (if (a.bookmark > 0) "\u2605" else "") + (if (a.noteText.isNotEmpty()) "\u270E" else "")
+                            if (g.isNotEmpty()) withStyle(SpanStyle(fontSize = (base * 0.6f).sp, baselineShift = BaselineShift.Superscript, color = markColor)) { append(g) }
+                        }
                         pop()
                         append("\u2009")
                         pendingNum = null
                     }
                     withStyle(style()) { append(arg) }
+                    if (head == 0) ends[verse] = length
                     atStart = false
                 }
                 "P" -> if (!atStart) needGap = true
@@ -169,6 +177,11 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 "H+" -> { head++; if (!atStart) append("\n\n"); atStart = true }
                 "H-" -> { if (head > 0) head--; append("\n"); atStart = true; needGap = false }
             }
+        }
+        for ((v, a) in marks) {
+            val st = offsets[v] ?: continue
+            val en = ends[v] ?: continue
+            if (a.color > 0 && en > st) addStyle(SpanStyle(background = highlightColor(a.color, dark)), st, en)
         }
     }
     return ChapterView(text, notes, offsets)

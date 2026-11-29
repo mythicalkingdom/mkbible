@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
@@ -110,6 +110,8 @@ type
     Runs: array of TRun;
     ContentH, ScrollY: Integer;
     VerseY: array of Integer;
+    VerseColor: array of Integer;      { highlight colour of each verse of the chapter (0 none) }
+    VerseMark: array of String;        { ★ for a bookmark, ✎ for a note, after the verse number }
     SearchMode: Boolean;
     Hits: array of THit;
     HitTerm, HitInfo: String;     { what the shown hits were searched for, and how (scope, options) }
@@ -220,6 +222,12 @@ type
     procedure ShowPaneMenu(X, Y: Integer);
     procedure MenuNewTabHere(Sender: TObject);
     procedure MenuOtherVersion(Sender: TObject);
+    procedure MenuBookmark(Sender: TObject);
+    procedure MenuHighlight(Sender: TObject);
+    procedure MenuNote(Sender: TObject);
+    procedure LoadVerseAids;
+    procedure AidsChanged;
+    procedure DoAids;
     procedure RefOpen(B, C, V: Integer; InNewTab: Boolean);
     procedure SaveState;
     function MeasureText(const S: String; Size: Integer; Bold, Ital: Boolean; Serif: Boolean): Integer;
@@ -280,6 +288,7 @@ begin
   Bib := nil;
   Tabs := TList.Create; ActiveTab := -1; DragFrom := -1; TabDragging := False; TabHover := -1; CloseHover := -1; ModMode := 0;
   DictG := nil; DictH := nil; HoverRun := -1;
+  AidsLoad;
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
   SrchScope := Max(0, Min(3, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
@@ -375,6 +384,8 @@ begin
         'download': DoDownload;
         'dict': DoCommand(40);
         'modules': DoCommand(41);
+        'aids': DoCommand(42);
+        'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
         'keys': DoCommand(10);
       end;
     if ParamStr(B) = '--strong' then
@@ -1335,6 +1346,7 @@ begin
     AddVerseToks(Raw, V);
     end;
   SetLength(VerseY, N);
+  LoadVerseAids;
 end;
 
 function TMainForm.MeasureText(const S: String; Size: Integer; Bold, Ital: Boolean; Serif: Boolean): Integer;
@@ -1393,6 +1405,8 @@ begin
         CurVerse := T.Ref;
         if (CurVerse >= 1) and (CurVerse <= Length(VerseY)) and not SearchMode then VerseY[CurVerse - 1] := Y;
         W := MeasureText(T.Txt, NumSz, True, False, False);
+        if (not SearchMode) and (T.Ref >= 1) and (T.Ref <= Length(VerseMark)) and (VerseMark[T.Ref - 1] <> '') then
+          W := W + S_(2) + MeasureText(VerseMark[T.Ref - 1], NumSz, True, False, False);     { room for ★ ✎ after the number }
         if (X > 0) and (X + Sp + W > ColW) then NewLine(0);
         if X > 0 then X := X + Sp;
         R.X := Left0 + X; R.Y := Y; R.W := W;
@@ -1474,6 +1488,21 @@ end;
 
 { ------------------------------------------------------------------ drawing }
 
+const
+  AidColorNames: array[1..AidColors] of String = ('Yellow', 'Green', 'Blue', 'Pink', 'Orange');
+
+function HighlightPixel(Color: Integer; Dark: Boolean): TBGRAPixel;
+begin
+  case Color of
+    1: Result := BGRA(255, 235, 59, 0);
+    2: Result := BGRA(102, 220, 140, 0);
+    3: Result := BGRA(100, 170, 240, 0);
+    4: Result := BGRA(240, 120, 170, 0);
+    else Result := BGRA(255, 170, 60, 0);
+  end;
+  if Dark then Result.alpha := 90 else Result.alpha := 110;
+end;
+
 procedure TMainForm.PaneRedraw(Sender: TObject; Bitmap: TBGRABitmap);
 var
   i, NumSz, HeadSz, Y, H, X0, X1: Integer;
@@ -1521,6 +1550,22 @@ begin
       if X1 > X0 then Bitmap.FillRect(X0, Y + S_(2), X1, Y + H - S_(2), C, dmDrawWithTransparency);
       end;
     end;
+  { highlighted verses: a colour behind every word of the verse }
+  if not SearchMode then
+    for i := 0 to High(Runs) do
+      begin
+      R := Runs[i];
+      Y := R.Y - ScrollY;
+      if (Y > Pane.Height) or (Y + H < 0) or (R.T.Kind = tkHead) then Continue;
+      if (R.T.Ref < 1) or (R.T.Ref > Length(VerseColor)) or (VerseColor[R.T.Ref - 1] = 0) then Continue;
+      C := HighlightPixel(VerseColor[R.T.Ref - 1], Dark);
+      { each run covers from its own start to the start of the next one of the verse on the line, so the colours do not overlap }
+      X0 := R.X;
+      if (i = 0) or (Runs[i - 1].Y <> R.Y) or (Runs[i - 1].T.Ref <> R.T.Ref) then X0 := R.X - S_(2);
+      X1 := R.X + R.W + S_(2);
+      if (i < High(Runs)) and (Runs[i + 1].Y = R.Y) and (Runs[i + 1].T.Ref = R.T.Ref) then X1 := Runs[i + 1].X;
+      Bitmap.FillRect(X0, Y + S_(3), X1, Y + H - S_(3), C, dmDrawWithTransparency);
+      end;
   for i := 0 to High(Runs) do
     begin
     R := Runs[i];
@@ -1533,6 +1578,8 @@ begin
         Bitmap.FontHeight := NumSz;
         Bitmap.FontStyle := [fsBold];
         Bitmap.TextOut(R.X, Y + S_(4), R.T.Txt, Pix(Theme.Accent));
+        if (not SearchMode) and (R.T.Ref >= 1) and (R.T.Ref <= Length(VerseMark)) and (VerseMark[R.T.Ref - 1] <> '') then
+          Bitmap.TextOut(R.X + Bitmap.TextSize(R.T.Txt).cx + S_(2), Y + S_(4), VerseMark[R.T.Ref - 1], Pix(RGBToColor(214, 150, 20)));
         end;
       tkNote:
         begin
@@ -1623,8 +1670,9 @@ end;
 { right click in the text: where the click is decides the location the items work on }
 procedure TMainForm.ShowPaneMenu(X, Y: Integer);
 var
-  R, Ref: Integer;
-  Mi: TMenuItem;
+  R, Ref, k: Integer;
+  Mi, Sub: TMenuItem;
+  Osis: String;
   P: TPoint;
 begin
   if Bib = nil then Exit;
@@ -1653,6 +1701,30 @@ begin
   Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := '-';
   PaneMenu.Items.Add(Mi);
+  Osis := Bib^.GetBookOSIS(PendB);
+  Mi := TMenuItem.Create(PaneMenu);
+  if AidIsBookmarked(Osis, PendC, PendV) then Mi.Caption := '★ Remove the bookmark' else Mi.Caption := '☆ Bookmark this verse';
+  Mi.OnClick := @MenuBookmark;
+  PaneMenu.Items.Add(Mi);
+  Sub := TMenuItem.Create(PaneMenu);
+  Sub.Caption := 'Highlight';
+  PaneMenu.Items.Add(Sub);
+  for k := 0 to AidColors do
+    begin
+    Mi := TMenuItem.Create(PaneMenu);
+    if k = 0 then Mi.Caption := 'No highlight' else Mi.Caption := AidColorNames[k];
+    Mi.Tag := k;
+    Mi.Checked := AidColor(Osis, PendC, PendV) = k;
+    Mi.OnClick := @MenuHighlight;
+    Sub.Add(Mi);
+    end;
+  Mi := TMenuItem.Create(PaneMenu);
+  if AidNote(Osis, PendC, PendV) <> '' then Mi.Caption := '✎ Edit the note…' else Mi.Caption := '✎ Add a note…';
+  Mi.OnClick := @MenuNote;
+  PaneMenu.Items.Add(Mi);
+  Mi := TMenuItem.Create(PaneMenu);
+  Mi.Caption := '-';
+  PaneMenu.Items.Add(Mi);
   Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := 'Copy';
   Mi.OnClick := @CopyClick;
@@ -1670,6 +1742,65 @@ procedure TMainForm.MenuOtherVersion(Sender: TObject);
 begin
   ModMode := 1;
   ShowModList;
+end;
+
+{ ---- reading aids ---- }
+
+{ the colour and marker of every verse of the chapter on screen }
+procedure TMainForm.LoadVerseAids;
+var
+  V: Integer;
+  Osis: String;
+begin
+  SetLength(VerseColor, Length(VerseY));
+  SetLength(VerseMark, Length(VerseY));
+  if Bib = nil then Exit;
+  Osis := Bib^.GetBookOSIS(CurBook);
+  for V := 1 to Length(VerseY) do
+    begin
+    VerseColor[V - 1] := AidColor(Osis, CurChap, V);
+    VerseMark[V - 1] := '';
+    if AidIsBookmarked(Osis, CurChap, V) then VerseMark[V - 1] := '★';
+    if AidNote(Osis, CurChap, V) <> '' then VerseMark[V - 1] := VerseMark[V - 1] + '✎';
+    end;
+end;
+
+procedure TMainForm.AidsChanged;
+begin
+  LoadVerseAids;
+  if not SearchMode then begin ClearSel; LayoutRuns; ClampScroll; end;
+  Redraw;
+end;
+
+procedure TMainForm.MenuBookmark(Sender: TObject);
+begin
+  AidToggleBookmark(Bib^.GetBookOSIS(PendB), PendC, PendV);
+  AidsChanged;
+end;
+
+procedure TMainForm.MenuHighlight(Sender: TObject);
+begin
+  AidSetColor(Bib^.GetBookOSIS(PendB), PendC, PendV, (Sender as TMenuItem).Tag);
+  AidsChanged;
+end;
+
+procedure TMainForm.MenuNote(Sender: TObject);
+var
+  Osis, T: String;
+begin
+  Osis := Bib^.GetBookOSIS(PendB);
+  T := AidNote(Osis, PendC, PendV);
+  if NoteDialog(Self, Theme, 'Note on ' + Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV), T) then
+    begin
+    AidSetNote(Osis, PendC, PendV, T);
+    AidsChanged;
+    end;
+end;
+
+procedure TMainForm.DoAids;
+begin
+  AidsDialog(Self, Theme, Bib, @RefOpen);
+  AidsChanged;
 end;
 
 { a reference from a cross reference pop-up }
@@ -2144,7 +2275,7 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19;
-  cmDict = 40; cmModules = 41; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
@@ -2261,6 +2392,7 @@ begin
        if Dark then Add('Light theme', 'Ctrl+Shift+D', cmTheme) else Add('Dark theme', 'Ctrl+Shift+D', cmTheme);
        Add('', '', 0);
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
+       Add('Bookmarks and notes…', '', cmAids);
        Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
@@ -2395,6 +2527,7 @@ begin
     cmStrongs: DoStrongsDict;
     cmGoto: OpenLoc;
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
+    cmAids: DoAids;
     cmModules:
       begin
       SetLength(Open_, Tabs.Count);

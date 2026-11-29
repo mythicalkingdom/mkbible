@@ -26,7 +26,7 @@ font, Strong's dictionaries, copy with or without verse numbers), Help.  Text in
 Go to: the book button between the arrows (or Ctrl+G) opens a picker with every book as a grid and the chapters of the
 chosen book beside it.
 Keys: Left / Right chapter, Up / Down / PgUp / PgDn / Home / End scroll, Ctrl+F search, Ctrl+O modules, Ctrl+C copy.
-Options for trying it out: `--dark`, `--search WORD`, `--chapter BOOK CHAPTER`, `--menu N`, `--select`, `--dialog font|paths|keys|download|dict|modules`, `--strong`.
+Options for trying it out: `--dark`, `--search WORD`, `--chapter BOOK CHAPTER`, `--menu N`, `--select`, `--dialog font|paths|keys|download|dict|modules|aids|note`, `--strong`.
 
 Known limits: the module list is a native pop-up menu; searching stops at 400 verses, and whole words and regular expressions work on bytes, so accented letters count as non-word characters there.
 

@@ -105,6 +105,11 @@ folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 * **Commentaries:** a Sword commentary (the Download list has a *Commentary* kind: Matthew Henry, Barnes, Clarke ...) is opened like a
   Bible: its text for the current chapter, an entry that covers several verses shown once, and the chapter introduction first.
   Right-click a verse and "open it in another version" to see what a commentary says about it.
+* **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎); View,
+  Bookmarks and notes... lists them all in the order of the Bible, goes to one, removes one, and exports or imports them as a text
+  file. They belong to the verse (by the book's OSIS id), not to a module, so they show in every version. They are kept in
+  `readingaids.txt` next to `mkbible.cfg`, and the file format is the same as the Android app's, so an exported file imports on
+  either (see the top of `src/mkbibaids.pas`).
 * **Manage modules:** Settings, Manage modules... lists every Bible, commentary and dictionary in the module folders with its
   details (description, language, version, size on disk, copyright, where the files are, and the module's own About and terms
   text) and *Remove...*, which asks first and then deletes the module's files. A module that is open in a tab cannot be removed, and

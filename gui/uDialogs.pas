@@ -5,7 +5,7 @@ unit uDialogs;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme;
+  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme, MKBibAbs;
 
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
@@ -16,6 +16,8 @@ function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
+function NoteDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
+  { edit a note; True = Save (an empty text deletes the note) }
 procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
 procedure ModulesDialog(Owner: TForm; const Th: TTheme; const Paths, OpenSpecs: TStringArray; const CurrentSpec: String);
   { every installed module (Bibles, commentaries, dictionaries) with its details, and Remove; modules open in a tab cannot be removed }
@@ -31,10 +33,12 @@ type
 procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const Links: array of TRefLink; Pt: TPoint;
   OnOpen: TRefOpenEvent);
   { cross references: each one shows its verse text and two links, to go there in this tab or to open it in a new tab }
+procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
+  { all bookmarks, highlights and notes: go to one, remove it, export and import them }
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg, mkbiblescan, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny;
+uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny;
 
 type
   TDlg = class(TForm)
@@ -57,6 +61,10 @@ type
     Repos: TRepoArray;
     Items: TRepoItems;
     ModList: TListBox;
+    NoteMemo: TMemo;
+    AidIdx: array of Integer;          { Aids index behind each list item }
+    AidBib: AbsBibPtr;
+    AidGo: TRefOpenEvent;
     ModMemo: TMemo;
     ModEntries: TModEntries;
     ModKinds: array of Integer;       { 0 Bible, 1 commentary, 2 dictionary }
@@ -93,8 +101,13 @@ type
     procedure DlProgress(Done, Total: Int64);
     procedure DlSetBusy(B: Boolean);
     procedure DlAddPath(const P: String);
-    procedure MoPick(Sender: TObject);
-    procedure MoRemove(Sender: TObject);
+    procedure AiPick(Sender: TObject);
+    procedure AiFill;
+    procedure AiGo(Sender: TObject);
+    procedure AiRemove(Sender: TObject);
+    procedure AiExport(Sender: TObject);
+    procedure AiImport(Sender: TObject);
+    procedure MoPick(Sender: TObject);    procedure MoRemove(Sender: TObject);
     procedure MoFill(const Select: String);
     procedure DiOpen(Sender: TObject);
     procedure DiFill;
@@ -988,6 +1001,223 @@ begin
     MakeBtn(D, NoCap, 428, 248, 120, True, nil, mrCancel);
     D.KeyPreview := True;
     Result := D.ShowModal = mrOK;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- reading aids: the note editor and the list of all of them }
+
+function NoteDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
+var
+  D: TDlg;
+begin
+  D := NewDlg(Owner, Th, Title, 520, 300);
+  try
+    D.NoteMemo := TMemo.Create(D);
+    D.NoteMemo.Parent := D;
+    D.NoteMemo.SetBounds(S_(20), S_(20), S_(480), S_(212));
+    D.NoteMemo.WordWrap := True;
+    D.NoteMemo.ScrollBars := ssVertical;
+    D.NoteMemo.Color := Th.Panel;
+    D.NoteMemo.Font.Color := Th.Text;
+    D.NoteMemo.Font.Size := 11;
+    D.NoteMemo.Text := Text;
+    MakeBtn(D, 'Save', 276, 248, 110, True, nil, mrOK);
+    MakeBtn(D, 'Cancel', 396, 248, 104, False, nil, mrCancel);
+    D.ActiveControl := D.NoteMemo;
+    Result := D.ShowModal = mrOK;
+    if Result then Text := Trim(D.NoteMemo.Text);
+  finally
+    D.Free;
+  end;
+end;
+
+{ the order of the Bible: the book's place in Bib, 9999 when the module does not have it }
+function BookIndexOf(Bib: AbsBibPtr; const Osis: String): Integer;
+var
+  i: Integer;
+begin
+  Result := 9999;
+  for i := 1 to Bib^.GetBookCount do
+    if SameText(Bib^.GetBookOSIS(i), Osis) then begin Result := i; Exit; end;
+end;
+
+procedure TDlg.AiFill;
+var
+  i, j, K: Integer;
+  Keys: array of Int64;
+  T: Integer;
+  Cap, Nm: String;
+  A: TAid;
+begin
+  SetLength(AidIdx, Length(Aids));
+  SetLength(Keys, Length(Aids));
+  for i := 0 to High(Aids) do
+    begin
+    AidIdx[i] := i;
+    Keys[i] := Int64(BookIndexOf(AidBib, Aids[i].Osis)) * 100000000 + Int64(Aids[i].Chapter) * 10000 + Aids[i].Verse;
+    end;
+  { insertion sort by the order of the Bible }
+  for i := 1 to High(AidIdx) do
+    begin
+    j := i;
+    while (j > 0) and (Keys[AidIdx[j - 1]] > Keys[AidIdx[j]]) do
+      begin T := AidIdx[j - 1]; AidIdx[j - 1] := AidIdx[j]; AidIdx[j] := T; Dec(j); end;
+    end;
+  ModList.Items.BeginUpdate;
+  try
+    ModList.Items.Clear;
+    for K := 0 to High(AidIdx) do
+      begin
+      A := Aids[AidIdx[K]];
+      i := BookIndexOf(AidBib, A.Osis);
+      if i < 9999 then Nm := AidBib^.GetBookName(i) else Nm := A.Osis;
+      Cap := Nm + ' ' + IntToStr(A.Chapter) + ':' + IntToStr(A.Verse);
+      if A.Bookmark > 0 then Cap := Cap + '  ★';
+      if A.Color > 0 then Cap := Cap + '  ●';
+      if A.NoteText <> '' then Cap := Cap + '  ✎';
+      ModList.Items.Add(Cap);
+      end;
+  finally
+    ModList.Items.EndUpdate;
+  end;
+  if ModList.Items.Count > 0 then ModList.ItemIndex := 0;
+  AiPick(nil);
+end;
+
+procedure TDlg.AiPick(Sender: TObject);
+var
+  I, B: Integer;
+  A: TAid;
+  S: String;
+begin
+  if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then
+    begin
+    if Length(Aids) = 0 then NoteMemo.Text := 'Nothing yet. Right-click a verse to bookmark it, highlight it or add a note.' else NoteMemo.Clear;
+    Exit;
+    end;
+  A := Aids[AidIdx[ModList.ItemIndex]];
+  B := BookIndexOf(AidBib, A.Osis);
+  S := '';
+  if B < 9999 then
+    if AidBib^.SetRef(B, A.Chapter, A.Verse) then S := AidBib^.GetVerseText;
+  if S = '' then S := '(this module does not have that verse)';
+  if A.NoteText <> '' then S := S + LineEnding + LineEnding + '✎ ' + A.NoteText;
+  NoteMemo.Text := S;
+  I := 0;
+  if I = 0 then;
+end;
+
+procedure TDlg.AiGo(Sender: TObject);
+var
+  A: TAid;
+  B: Integer;
+begin
+  if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then Exit;
+  A := Aids[AidIdx[ModList.ItemIndex]];
+  B := BookIndexOf(AidBib, A.Osis);
+  if B >= 9999 then Exit;
+  ModalResult := mrOK;
+  if Assigned(AidGo) then AidGo(B, A.Chapter, A.Verse, False);
+end;
+
+procedure TDlg.AiRemove(Sender: TObject);
+begin
+  if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then Exit;
+  if not ConfirmDialog(Self, Th, 'Remove', 'Remove the bookmark, highlight and note on ' + ModList.Items[ModList.ItemIndex] + '?', 'Remove', 'Keep') then Exit;
+  AidRemoveAt(AidIdx[ModList.ItemIndex]);
+  AiFill;
+end;
+
+procedure TDlg.AiExport(Sender: TObject);
+var
+  Sd: TSaveDialog;
+  L: TStringList;
+begin
+  Sd := TSaveDialog.Create(Self);
+  try
+    Sd.Title := 'Export bookmarks and notes';
+    Sd.FileName := 'mkbible-notes.txt';
+    Sd.Options := Sd.Options + [ofOverwritePrompt];
+    if Sd.Execute then
+      begin
+      L := TStringList.Create;
+      try
+        L.Text := AidsExportText;
+        L.SaveToFile(Sd.FileName);
+      finally
+        L.Free;
+      end;
+      InfoDialog(Self, Th, 'Export', 'Exported ' + IntToStr(Length(Aids)) + ' verses to ' + Sd.FileName);
+      end;
+  finally
+    Sd.Free;
+  end;
+end;
+
+procedure TDlg.AiImport(Sender: TObject);
+var
+  Od: TOpenDialog;
+  L: TStringList;
+  N: Integer;
+begin
+  Od := TOpenDialog.Create(Self);
+  try
+    Od.Title := 'Import bookmarks and notes';
+    if Od.Execute then
+      begin
+      L := TStringList.Create;
+      try
+        L.LoadFromFile(Od.FileName);
+        N := AidsImportText(L.Text);
+      finally
+        L.Free;
+      end;
+      if N < 0 then InfoDialog(Self, Th, 'Import', 'That is not a mkbible bookmarks and notes file.')
+      else begin InfoDialog(Self, Th, 'Import', 'Imported ' + IntToStr(N) + ' verses.'); AiFill; end;
+      end;
+  finally
+    Od.Free;
+  end;
+end;
+
+procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
+var
+  D: TDlg;
+begin
+  if Bib = nil then Exit;
+  D := NewDlg(Owner, Th, 'Bookmarks and notes', 780, 560);
+  try
+    D.AidBib := Bib;
+    D.AidGo := OnGo;
+    MakeLabel(D, 'Bookmarks, highlights and notes', 20, 16, 13, True, Th.Text);
+    MakeLabel(D, '★ bookmark   ● highlight   ✎ note.  They belong to the verse, so they show in every module.', 20, 40, 10, False, Th.Muted);
+    D.ModList := TListBox.Create(D);
+    D.ModList.Parent := D;
+    D.ModList.SetBounds(S_(20), S_(68), S_(280), S_(380));
+    D.ModList.Color := Th.Panel;
+    D.ModList.Font.Color := Th.Text;
+    D.ModList.BorderStyle := bsNone;
+    D.ModList.OnClick := @D.AiPick;
+    D.ModList.OnDblClick := @D.AiGo;
+    D.NoteMemo := TMemo.Create(D);
+    D.NoteMemo.Parent := D;
+    D.NoteMemo.SetBounds(S_(312), S_(68), S_(448), S_(380));
+    D.NoteMemo.ReadOnly := True;
+    D.NoteMemo.WordWrap := True;
+    D.NoteMemo.ScrollBars := ssVertical;
+    D.NoteMemo.BorderStyle := bsNone;
+    D.NoteMemo.Color := Th.Panel;
+    D.NoteMemo.Font.Color := Th.Text;
+    D.NoteMemo.Font.Size := 11;
+    MakeBtn(D, 'Go to', 20, 504, 100, True, @D.AiGo, 0);
+    MakeBtn(D, 'Remove…', 130, 504, 110, False, @D.AiRemove, 0);
+    MakeBtn(D, 'Export…', 250, 504, 110, False, @D.AiExport, 0);
+    MakeBtn(D, 'Import…', 370, 504, 110, False, @D.AiImport, 0);
+    MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
+    D.AiFill;
+    D.ShowModal;
   finally
     D.Free;
   end;

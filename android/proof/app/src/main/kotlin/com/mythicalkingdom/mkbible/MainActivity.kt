@@ -13,6 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -157,6 +161,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var about by remember { mutableStateOf(false) }
     var firstRun by remember { mutableStateOf(prefs.getBoolean("firstRunPending", false)) }
     var infoFor by remember { mutableStateOf<ModInfo?>(null) }
+    val aids = remember { AidsStore(File(context.filesDir, "readingaids.txt")) }
+    var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
+    var aidsScreen by remember { mutableStateOf(false) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
@@ -294,8 +301,10 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
     val bible = bb
     val b = bible.books[book - 1]
-    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm, hitFlags) {
-        val v = renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn)
+    val aidsVersion = aids.version
+    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm, hitFlags, aidsVersion) {
+        val v = renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn,
+            if (bible.commentary) emptyMap() else aids.chapter(b.osis, chap))
         if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
     }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
@@ -408,6 +417,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 onClick = { strongOn = !strongOn; prefs.edit().putBoolean("strong", strongOn).apply() })
                             HorizontalDivider()
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Bookmarks and notes…") }, onClick = { viewMenu = false; aidsScreen = true })
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Settings…") }, onClick = { viewMenu = false; settings = true })
@@ -502,6 +513,24 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(bible.verseText(book, chap, v), fontSize = 15.sp, maxLines = 6)
+                    val aid = aids.get(b.osis, chap, v)
+                    val aidTick = aids.version
+                    if (aid != null && aid.noteText.isNotEmpty())
+                        Text(aid.noteText, Modifier.padding(top = 6.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ aids.toggleBookmark(b.osis, chap, v) }) { Text(if ((aid?.bookmark ?: 0L) > 0) "\u2605 Remove bookmark" else "\u2606 Bookmark") }
+                        TextButton({ noteFor = v; verseMenu = 0 }) { Text(if (aid != null && aid.noteText.isNotEmpty()) "Edit note\u2026" else "Add note\u2026") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Highlight", fontSize = 14.sp)
+                        for (c in 1..AIDS_COLORS) {
+                            val on = (aid?.color ?: 0) == c
+                            Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(highlightColor(c, dark))
+                                .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { aids.setColor(b.osis, chap, v, if (on) 0 else c) })
+                        }
+                    }
                     TextButton({
                         clipboard.setText(AnnotatedString("${b.name} $chap:$v (${bible.name})\n" + bible.verseText(book, chap, v)))
                         Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show(); verseMenu = 0
@@ -515,6 +544,22 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
+    if (noteFor > 0) {
+        val v = noteFor
+        var text by remember(v) { mutableStateOf(aids.get(b.osis, chap, v)?.noteText ?: "") }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { noteFor = 0 },
+            title = { Text("Note, ${b.name} $chap:$v", fontSize = 18.sp) },
+            text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 4, label = { Text("Your note") }) },
+            confirmButton = { TextButton({ aids.setNote(b.osis, chap, v, text); noteFor = 0 }) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    if (aids.get(b.osis, chap, v)?.noteText?.isNotEmpty() == true)
+                        TextButton({ aids.setNote(b.osis, chap, v, ""); noteFor = 0 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ noteFor = 0 }) { Text("Cancel") }
+                }
+            })
+    }
+    if (aidsScreen) AidsScreen(aids, bible, dark, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
     if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }

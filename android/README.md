@@ -35,6 +35,13 @@ with the same key.  Without it the build falls back to the debug key.
 
 Install on an emulator or phone: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
+## Bookmarks, highlights and notes
+
+Tap a verse number: bookmark the verse, highlight it in one of five colours, or add a note. The menu has *Bookmarks and notes...*, which
+lists them in the order of the Bible, goes to one, removes one, and exports or imports them as a text file (the same format as the
+desktop reader, see `src/mkbibaids.pas`, so the two can exchange them). They are kept in the app's private storage in
+`readingaids.txt` and belong to the verse, not to a module.
+
 ## Fonts
 
 The reader can use the system serif or sans fonts, or two bundled fonts: Charis SIL and Atkinson Hyperlegible. Both are
