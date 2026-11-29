@@ -373,6 +373,7 @@ begin
         'font': DoFont;
         'paths': DoPaths;
         'download': DoDownload;
+        'dict': DoCommand(40);
         'keys': DoCommand(10);
       end;
     if ParamStr(B) = '--strong' then
@@ -2142,7 +2143,7 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19;
-  cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmDict = 40; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
@@ -2259,6 +2260,7 @@ begin
        if Dark then Add('Light theme', 'Ctrl+Shift+D', cmTheme) else Add('Dark theme', 'Ctrl+Shift+D', cmTheme);
        Add('', '', 0);
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
+       Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
        end;
@@ -2389,6 +2391,7 @@ begin
     cmFont: DoFont;
     cmStrongs: DoStrongsDict;
     cmGoto: OpenLoc;
+    cmDict: DictionaryDialog(Self, Theme, LoadPaths);
     cmCopyNums:
       begin
       CopyNums := not CopyNums;

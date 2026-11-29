@@ -105,6 +105,9 @@ folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
 * **Commentaries:** a Sword commentary (the Download list has a *Commentary* kind: Matthew Henry, Barnes, Clarke ...) is opened like a
   Bible: its text for the current chapter, an entry that covers several verses shown once, and the chapter introduction first.
   Right-click a verse and "open it in another version" to see what a commentary says about it.
+* **Dictionaries:** View, Dictionaries... browses the dictionaries and lexicons in the module folders (Sword zLD / RawLD, MySword
+  `.dct.mybible`, theWord `.dct.twm`; the Strong's ones too): pick one, type the start of a word to jump to it, press *Search text*
+  to find a word in the keys and the definitions, and click a word to read its entry. Words are shown 400 at a time.
 * **Search** (Ctrl+F, or the Search menu) in the whole Bible, the Old or New Testament or the current book, with match case,
   whole words and regular expression options (kept between runs); the hits are highlighted (click one to go there); **text size** (A−, A+), a **reading font** chooser, **module
   folders** editing, HiDPI scaling, and a menu bar (File, View, Settings, Help).

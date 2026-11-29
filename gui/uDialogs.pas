@@ -5,7 +5,7 @@ unit uDialogs;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme;
+  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme;
 
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
@@ -14,6 +14,8 @@ function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
+procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
+  { browse the dictionaries found in the module paths: their words in pages, a go-to-word box and a text search }
 
 type
   TRefLink = record
@@ -28,7 +30,7 @@ procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const L
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg;
+uses mkbiblerepo, mkbiblecfg, mkbiblescan, MKBibMod, MKBibDic, MKDicAny;
 
 type
   TDlg = class(TForm)
@@ -50,6 +52,17 @@ type
     InstBtn: TBCButton;
     Repos: TRepoArray;
     Items: TRepoItems;
+    DictBox: TComboBox;
+    DictEdit: TEdit;
+    DictList: TListBox;
+    DictMemo: TMemo;
+    DictStatus: TLabel;
+    PrevBtn, NextBtn, BackBtn: TBCButton;
+    Dict: AbsDictPtr;
+    DictMods: TModEntries;
+    PageStart: LongInt;
+    ResultMode: Boolean;
+    ResultIdx: array of LongInt;
     Shown: array of Integer;
     RepoIdx: Integer;
     LangDone: Boolean;
@@ -68,6 +81,14 @@ type
     procedure DlProgress(Done, Total: Int64);
     procedure DlSetBusy(B: Boolean);
     procedure DlAddPath(const P: String);
+    procedure DiOpen(Sender: TObject);
+    procedure DiFill;
+    procedure DiPick(Sender: TObject);
+    procedure DiGo(Sender: TObject);
+    procedure DiSearch(Sender: TObject);
+    procedure DiBack(Sender: TObject);
+    procedure DiPage(Sender: TObject);
+    function DiIndex(Item: Integer): LongInt;
     procedure PopupActivate(Sender: TObject);
     procedure ListDraw(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
     procedure FilterChange(Sender: TObject);
@@ -743,6 +764,195 @@ begin
     Result := D.Installed;
   finally
     D.LangNames.Free;
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- the dictionary browser }
+
+const
+  DictPage = 400;
+
+{ the entry number behind an item of the key list }
+function TDlg.DiIndex(Item: Integer): LongInt;
+begin
+  if ResultMode then
+    begin
+    if (Item >= 0) and (Item <= High(ResultIdx)) then Result := ResultIdx[Item] else Result := 0;
+    end
+  else Result := PageStart + Item;
+end;
+
+procedure TDlg.DiFill;
+var
+  i, N, Last: LongInt;
+begin
+  DictList.Items.BeginUpdate;
+  try
+    DictList.Items.Clear;
+    if Dict = nil then Exit;
+    N := Dict^.GetEntryCount;
+    if ResultMode then
+      begin
+      for i := 0 to High(ResultIdx) do DictList.Items.Add(Dict^.GetKeyAt(ResultIdx[i]));
+      DictStatus.Caption := IntToStr(Length(ResultIdx)) + IfThen(Length(ResultIdx) = 1, ' entry found', ' entries found') + IfThen(Length(ResultIdx) >= DictPage, ' (the first ' + IntToStr(DictPage) + ')', '');
+      end
+    else
+      begin
+      Last := Min(N, PageStart + DictPage - 1);
+      for i := PageStart to Last do DictList.Items.Add(Dict^.GetKeyAt(i));
+      DictStatus.Caption := 'Entries ' + IntToStr(PageStart) + ' to ' + IntToStr(Last) + ' of ' + IntToStr(N);
+      end;
+  finally
+    DictList.Items.EndUpdate;
+  end;
+  BackBtn.Visible := ResultMode;
+  PrevBtn.Visible := not ResultMode;
+  NextBtn.Visible := not ResultMode;
+  DictMemo.Clear;
+end;
+
+procedure TDlg.DiOpen(Sender: TObject);
+begin
+  FreeDictObj(Dict);
+  ResultMode := False;
+  PageStart := 1;
+  if (DictBox.ItemIndex >= 0) and (DictBox.ItemIndex <= High(DictMods)) then
+    begin
+    Dict := NewDictObj(DictMods[DictBox.ItemIndex].Spec);
+    if Dict^.OpenBible <> bibOk then FreeDictObj(Dict);
+    end;
+  DiFill;
+end;
+
+procedure TDlg.DiPick(Sender: TObject);
+var
+  I: LongInt;
+begin
+  if (Dict = nil) or (DictList.ItemIndex < 0) then Exit;
+  I := DiIndex(DictList.ItemIndex);
+  if I > 0 then DictMemo.Text := Trim(Dict^.GetEntryTextAt(I));
+end;
+
+{ type the start of a word: the list shows the page that holds it, with the word selected }
+procedure TDlg.DiGo(Sender: TObject);
+var
+  I: LongInt;
+begin
+  if (Dict = nil) or (Trim(DictEdit.Text) = '') then Exit;
+  ResultMode := False;
+  I := Dict^.FindKeyPrefix(Trim(DictEdit.Text));
+  if I <= 0 then begin DictStatus.Caption := 'No word starts with that.'; Exit; end;
+  PageStart := Max(1, I - 5);
+  DiFill;
+  DictList.ItemIndex := I - PageStart;
+  DiPick(nil);
+end;
+
+procedure TDlg.DiSearch(Sender: TObject);
+var
+  N: Integer;
+begin
+  if (Dict = nil) or (Trim(DictEdit.Text) = '') then Exit;
+  Screen.Cursor := crHourGlass;
+  try
+    SetLength(ResultIdx, 0);
+    N := 0;
+    Dict^.SearchFirst(Trim(DictEdit.Text), False, dsBoth);
+    while Dict^.SearchFound and (N < DictPage) do
+      begin
+      SetLength(ResultIdx, N + 1);
+      ResultIdx[N] := Dict^.GetCurIndex;
+      Inc(N);
+      Dict^.SearchNext;
+      end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  ResultMode := True;
+  DiFill;
+end;
+
+procedure TDlg.DiBack(Sender: TObject);
+begin
+  ResultMode := False;
+  DiFill;
+end;
+
+procedure TDlg.DiPage(Sender: TObject);
+begin
+  if Dict = nil then Exit;
+  if (Sender as TControl).Tag = 0 then PageStart := Max(1, PageStart - DictPage)
+  else if PageStart + DictPage <= Dict^.GetEntryCount then PageStart := PageStart + DictPage;
+  DiFill;
+end;
+
+procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
+var
+  D: TDlg;
+  i: Integer;
+begin
+  D := NewDlg(Owner, Th, 'Dictionaries', 780, 580);
+  try
+    D.Dict := nil;
+    SetLength(D.DictMods, 0);
+    Screen.Cursor := crHourGlass;
+    try
+      for i := 0 to High(Paths) do ScanDictDir(Paths[i], D.DictMods);
+    finally
+      Screen.Cursor := crDefault;
+    end;
+    MakeLabel(D, 'Dictionaries', 20, 16, 13, True, Th.Text);
+    if Length(D.DictMods) = 0 then
+      begin
+      MakeLabel(D, 'No dictionary was found in the module folders. Settings, Download modules... lists dictionaries too.', 20, 48, 10, False, Th.Muted);
+      MakeBtn(D, 'Close', 656, 528, 104, False, nil, mrCancel);
+      D.ShowModal;
+      Exit;
+      end;
+    D.DictBox := TComboBox.Create(D);
+    D.DictBox.Parent := D;
+    D.DictBox.SetBounds(S_(20), S_(44), S_(740), S_(30));
+    D.DictBox.Style := csDropDownList;
+    for i := 0 to High(D.DictMods) do D.DictBox.Items.Add(D.DictMods[i].Disp);
+    D.DictBox.ItemIndex := 0;
+    D.DictBox.OnChange := @D.DiOpen;
+    D.DictEdit := TEdit.Create(D);
+    D.DictEdit.Parent := D;
+    D.DictEdit.SetBounds(S_(20), S_(84), S_(400), S_(30));
+    D.DictEdit.Color := Th.Panel;
+    D.DictEdit.Font.Color := Th.Text;
+    D.DictEdit.TextHint := 'Type the start of a word';
+    D.DictEdit.OnChange := @D.DiGo;
+    MakeBtn(D, 'Search text', 432, 82, 120, False, @D.DiSearch, 0);
+    D.BackBtn := MakeBtn(D, 'Back to the list', 560, 82, 150, False, @D.DiBack, 0);
+    D.DictList := TListBox.Create(D);
+    D.DictList.Parent := D;
+    D.DictList.SetBounds(S_(20), S_(124), S_(280), S_(350));
+    D.DictList.Color := Th.Panel;
+    D.DictList.Font.Color := Th.Text;
+    D.DictList.BorderStyle := bsNone;
+    D.DictList.OnClick := @D.DiPick;
+    D.DictMemo := TMemo.Create(D);
+    D.DictMemo.Parent := D;
+    D.DictMemo.SetBounds(S_(312), S_(124), S_(448), S_(350));
+    D.DictMemo.ReadOnly := True;
+    D.DictMemo.WordWrap := True;
+    D.DictMemo.ScrollBars := ssVertical;
+    D.DictMemo.BorderStyle := bsNone;
+    D.DictMemo.Color := Th.Panel;
+    D.DictMemo.Font.Color := Th.Text;
+    D.DictMemo.Font.Size := 11;
+    D.DictStatus := MakeLabel(D, '', 20, 486, 10, False, Th.Muted);
+    D.PrevBtn := MakeBtn(D, 'Previous page', 20, 528, 130, False, @D.DiPage, 0);
+    D.PrevBtn.Tag := 0;
+    D.NextBtn := MakeBtn(D, 'Next page', 160, 528, 130, False, @D.DiPage, 0);
+    D.NextBtn.Tag := 1;
+    MakeBtn(D, 'Close', 656, 528, 104, False, nil, mrCancel);
+    D.DiOpen(nil);
+    D.ShowModal;
+  finally
+    FreeDictObj(D.Dict);
     D.Free;
   end;
 end;

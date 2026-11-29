@@ -13,6 +13,7 @@ type
 
 procedure AddModEntry(var Arr: TModEntries; const Disp, Spec: String);
 procedure ScanDir(const Dir: String; var Arr: TModEntries);
+procedure ScanDictDir(const Dir: String; var Arr: TModEntries);   { the dictionaries in a module path: Sword zLD / RawLD, MySword .dct.mybible, theWord .dct.twm }
 
 { The order of the Open Module list: the modules the user pinned (config lines 'fav = <spec>', in the order they
   were pinned), then the most recently opened ones (lines 'recent = <spec>', newest first, at most MaxRecent),
@@ -27,7 +28,7 @@ function ToggleFavorite(const Spec: String): Boolean;   { True when the module i
 implementation
 
 uses
-  SysUtils, Classes, MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg;
+  SysUtils, Classes, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny, mkbiblecfg;
 
 procedure AddModEntry(var Arr: TModEntries; const Disp, Spec: String);
 begin
@@ -136,6 +137,56 @@ begin
 end;
 
 
+
+procedure ScanDictDir(const Dir: String; var Arr: TModEntries);
+var
+  D, Low: String;
+  SR: TSearchRec;
+  Cand: array of String;
+  i: Integer;
+  Dc: AbsDictPtr;
+  Desc: String;
+begin
+  D := IncludeTrailingPathDelimiter(Dir);
+  SetLength(Cand, 0);
+  if DirectoryExists(D + 'mods.d') then
+    begin
+    if FindFirst(D + 'mods.d/*.conf', faAnyFile, SR) = 0 then
+      begin
+      repeat
+        SetLength(Cand, Length(Cand) + 1);
+        Cand[High(Cand)] := D + 'mods.d/' + SR.Name;
+      until FindNext(SR) <> 0;
+      FindClose(SR);
+      end;
+    end
+  else if FindFirst(D + '*', faAnyFile, SR) = 0 then
+    begin
+    repeat
+      Low := LowerCase(SR.Name);
+      if ((SR.Attr and faDirectory) = 0) and
+         ((Pos('.dct.mybible', Low) > 0) or (Copy(Low, Length(Low) - 7, 8) = '.dct.twm')) then
+        begin
+        SetLength(Cand, Length(Cand) + 1);
+        Cand[High(Cand)] := D + SR.Name;
+        end;
+    until FindNext(SR) <> 0;
+    FindClose(SR);
+    end;
+  for i := 0 to High(Cand) do
+    begin
+    Dc := NewDictObj(Cand[i]);
+    if Dc^.OpenBible = bibOk then
+      begin
+      Desc := Dc^.GetDescription;
+      if Desc = '' then Desc := Dc^.GetName;
+      if Desc = '' then Desc := ExtractFileName(Cand[i]);
+      Dc^.CloseBible;
+      AddModEntry(Arr, Desc, Cand[i]);
+      end;
+    FreeDictObj(Dc);
+    end;
+end;
 
 function IndexOfSpec(const A: TStringArray; const Spec: String): Integer;
 var i: Integer;
