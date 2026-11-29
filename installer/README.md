@@ -18,6 +18,14 @@ Settings and downloaded modules (`%APPDATA%\mkbible`, `%APPDATA%\Sword`) are lef
 
 The installer is unsigned, so Windows SmartScreen may warn on first run ("More info", "Run anyway").
 
+## Building it on GitHub
+
+`.github/workflows/windows.yml` builds the installer on a GitHub Windows runner (64 bit Lazarus, BGRABitmap and BGRAControls at
+pinned commits, Inno Setup), so no Windows machine of your own is needed. It runs when the Pascal sources, the GUI or the installer
+change on `master`, and by hand (Actions, Windows installer, Run workflow); the installer is kept as a build artifact for 90 days.
+Pushing a tag such as `v0.4.4` also puts the installer on a draft release, which you look at and publish yourself.
+To move to newer BGRA versions, change the two commit ids in the workflow.
+
 ## Testing it
 
 Run it on a machine with none of the build tools, for example in Windows Sandbox: install, start mkbible, open
