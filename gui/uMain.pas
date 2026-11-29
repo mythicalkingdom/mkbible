@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
@@ -383,6 +383,7 @@ begin
         'paths': DoPaths;
         'download': DoDownload;
         'dict': DoCommand(40);
+        'about': DoCommand(11);
         'modules': DoCommand(41);
         'aids': DoCommand(42);
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
@@ -2585,11 +2586,7 @@ begin
       'Right click the text: open the verse in a new tab or in another version' + LineEnding +
       'Ctrl+Q: quit' + LineEnding + LineEnding +
       'Select text with the mouse (drag, or double-click a word).');
-    cmAbout: InfoDialog(Self, Theme, 'About mkbible',
-      'mkbible, a simple Bible reader.' + LineEnding + LineEnding +
-      'Reads Sword, theWord, MySword, STEP, OSIS, Zefania, USFX, USFM, USX, Beblia, Unbound and verse-per-line ' +
-      'modules with the same Bible objects as the text mode reader.' + LineEnding + LineEnding +
-      'Drawn with BGRABitmap and BGRAControls on Lazarus.');
+    cmAbout: AboutDialog(Self, Theme, MkVersion);
   end;
   i := 0;
 end;

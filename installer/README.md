@@ -13,7 +13,7 @@ Settings and downloaded modules (`%APPDATA%\mkbible`, `%APPDATA%\Sword`) are lef
 2. Inno Setup 6: `winget install JRSoftware.InnoSetup`.
 3. Nothing else: the module downloader uses Windows' own HTTPS, so no OpenSSL DLLs are carried. (A `sqlite3.dll` can
    be added in `installer\redist`, see its README; it is optional.)
-4. Run `installer\build-installer.bat`.  It reads the version from `src\mkbiblet.pas`, builds the programs with
+4. Run `installer\build-installer.bat`.  It reads the version from `src\mkbibversion.pas`, builds the programs with
    `build.bat gui`, and compiles `mkbible.iss` into `installer\Output\mkbible-<version>-setup.exe`.
 
 The installer is unsigned, so Windows SmartScreen may warn on first run ("More info", "Run anyway").

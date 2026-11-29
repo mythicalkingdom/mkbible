@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")/.."
 [ -x build/mkbiblet ] || { echo "build first: ./build.sh"; exit 1; }
-VERSION=$(sed -n "s/^ *VERSION = '\(.*\)';/\1/p" src/mkbiblet.pas | head -1)
+VERSION=$(sed -n "s/^ *MkVersion = '\(.*\)';/\1/p" src/mkbibversion.pas | head -1)
 ARCH=$(dpkg --print-architecture)
 STAGE=build/deb-stage
 OUT=build/mkbible_${VERSION}_${ARCH}.deb

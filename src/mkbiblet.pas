@@ -19,10 +19,10 @@ program mkbiblet;
 uses
   SysUtils, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
   Video, uScreen, uCP437, uKeys, uPick,
-  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan;
+  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion;
 
 const
-  VERSION = '0.4.4';
+  VERSION = MkVersion;
   cmNone        = 0;
   cmOpenModule  = 1;
   cmPaths       = 2;

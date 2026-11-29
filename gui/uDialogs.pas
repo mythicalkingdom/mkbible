@@ -10,6 +10,8 @@ uses
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
 procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String);
+procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
+  { the program name and version, the logo, the licence and the project address }
 function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
   { a question with two buttons; the second one (the safe one) is the highlighted one }
 function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String; const GreekNow, HebrewNow: String): Boolean;
@@ -38,7 +40,9 @@ procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefO
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny;
+uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, LCLIntf;
+
+{$I logo.inc}
 
 type
   TDlg = class(TForm)
@@ -101,6 +105,7 @@ type
     procedure DlProgress(Done, Total: Int64);
     procedure DlSetBusy(B: Boolean);
     procedure DlAddPath(const P: String);
+    procedure UrlClick(Sender: TObject);
     procedure AiPick(Sender: TObject);
     procedure AiFill;
     procedure AiGo(Sender: TObject);
@@ -981,6 +986,68 @@ begin
     D.ShowModal;
   finally
     FreeDictObj(D.Dict);
+    D.Free;
+  end;
+end;
+
+procedure TDlg.UrlClick(Sender: TObject);
+begin
+  OpenURL('https://github.com/mythicalkingdom/mkbible');
+end;
+
+procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
+var
+  D: TDlg;
+  Ms: TMemoryStream;
+  Src, Sc, Dst: TBGRABitmap;
+  Img: TImage;
+  Lbl: TLabel;
+  W, H: Integer;
+begin
+  D := NewDlg(Owner, Th, 'About mkbible', 500, 320);
+  try
+    MakeLabel(D, 'mkbible', 24, 26, 24, True, Th.Text);
+    MakeLabel(D, 'Version ' + Version, 24, 78, 13, False, Th.Text);
+    { the logo is pixel art: scaled without smoothing, on the colour of the window }
+    Ms := TMemoryStream.Create;
+    Src := TBGRABitmap.Create;
+    try
+      Ms.WriteBuffer(LogoPng[0], SizeOf(LogoPng));
+      Ms.Position := 0;
+      Src.LoadFromStream(Ms);
+      W := S_(150);
+      H := W * Src.Height div Src.Width;
+      Sc := Src.Resample(W, H, rmSimpleStretch) as TBGRABitmap;
+      try
+        Dst := TBGRABitmap.Create(W, H, ColorToBGRA(ColorToRGB(Th.Bg)));
+        try
+          Dst.PutImage(0, 0, Sc, dmDrawWithTransparency);
+          Img := TImage.Create(D);
+          Img.Parent := D;
+          Img.SetBounds(D.ClientWidth - S_(24) - W, S_(22), W, H);
+          Img.Picture.Bitmap.Assign(Dst.Bitmap);
+        finally
+          Dst.Free;
+        end;
+      finally
+        Sc.Free;
+      end;
+    finally
+      Src.Free;
+      Ms.Free;
+    end;
+    MakeLabel(D, 'Free software, GNU GPL version 3.', 24, 150, 11, False, Th.Text);
+    Lbl := MakeLabel(D, 'github.com/mythicalkingdom/mkbible', 24, 176, 11, False, Th.Accent);
+    Lbl.Cursor := crHandPoint;
+    Lbl.OnClick := @D.UrlClick;
+    Lbl := MakeLabel(D, 'Reads Sword, theWord, MySword, STEP, OSIS, Zefania, USFX, USFM, USX, Beblia, Unbound and verse-per-line modules. ' +
+      'Drawn with BGRABitmap and BGRAControls on Lazarus.', 24, 212, 10, False, Th.Muted);
+    Lbl.AutoSize := False;
+    Lbl.WordWrap := True;
+    Lbl.SetBounds(S_(24), S_(212), S_(452), S_(52));
+    MakeBtn(D, 'Close', 376, 270, 100, True, nil, mrCancel);
+    D.ShowModal;
+  finally
     D.Free;
   end;
 end;

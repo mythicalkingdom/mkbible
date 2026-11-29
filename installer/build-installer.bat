@@ -5,11 +5,11 @@ rem Run it from anywhere:  installer\build-installer.bat
 setlocal
 cd /d "%~dp0"
 
-rem the version comes from src\mkbiblet.pas  (  VERSION = '0.4.1';  )
+rem the version comes from src\mkbibversion.pas  (  MkVersion = '0.4.4';  )
 set VER=
-for /f "tokens=2 delims='" %%v in ('findstr /c:"VERSION = " ..\src\mkbiblet.pas') do if not defined VER set VER=%%v
+for /f "tokens=2 delims='" %%v in ('findstr /c:"MkVersion = " ..\src\mkbibversion.pas') do if not defined VER set VER=%%v
 if not defined VER (
-  echo could not read the version from src\mkbiblet.pas
+  echo could not read the version from src\mkbibversion.pas
   exit /b 1
 )
 
