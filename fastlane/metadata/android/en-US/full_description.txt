@@ -1,0 +1,34 @@
+mkbible is a Bible reader for your phone that works offline. It reads the common free Bible module formats, and everything stays on your device: no account, no ads, no tracking.
+
+<b>Reading</b>
+<ul>
+<li>Sword, MySword, theWord, OSIS, Zefania, USFX, USFM and USX modules (import a file or a whole folder)</li>
+<li>Several tabs at once, each with its own module and place; open any verse in another version in a new tab</li>
+<li>Swipe left and right for the next or previous chapter</li>
+<li>Footnotes and cross references, words of Jesus in red, paragraph and poetry layout</li>
+<li>Your choice of text size, line spacing, light or dark theme, and fonts (system fonts, Charis SIL, Atkinson Hyperlegible)</li>
+</ul>
+
+<b>Study</b>
+<ul>
+<li>Tap a word to see its Strong's entry (Greek and Hebrew dictionaries)</li>
+<li>Browse and search dictionaries and Sword commentaries</li>
+<li>Search the whole Bible, the Old or New Testament or one book, with match case, whole words and regular expressions; hits are highlighted and you can step through them</li>
+</ul>
+
+<b>Your notes</b>
+<ul>
+<li>Bookmark verses, highlight them in five colours and add notes</li>
+<li>They belong to the verse, so they show in every version you read</li>
+<li>Export and import them as a plain text file, which the desktop version of mkbible can read too</li>
+</ul>
+
+<b>Modules</b>
+<ul>
+<li>The World English Bible is built in, so the app works the first time you open it</li>
+<li>Download more Bibles, commentaries and dictionaries from the CrossWire and eBible.org repositories, or add a repository of your own</li>
+<li>The app only goes online when you ask it to download something; the first-run screen lets you skip downloading completely</li>
+<li>See each module's licence and terms of use, and remove modules you no longer want</li>
+</ul>
+
+mkbible is free software (GNU GPL version 3). The same Pascal code reads the modules in the Linux and Windows versions of mkbible, so they behave the same way.

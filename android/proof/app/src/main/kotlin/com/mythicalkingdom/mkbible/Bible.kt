@@ -51,7 +51,7 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
         if (out.startsWith("!")) throw IllegalArgumentException(out.substring(1).lines().first())
         return out.lines().filter { it.isNotBlank() }.map {
             val f = it.split('\t')
-            Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" })
+            Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" }.trimStart('\u00B6', ' '))   // a leading pilcrow only marks a paragraph
         }
     }
 

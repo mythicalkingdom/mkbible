@@ -1,0 +1,1 @@
+Offline Bible reader for Sword modules, with Strong's numbers, notes and search
