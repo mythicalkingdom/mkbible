@@ -40,7 +40,7 @@ procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefO
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, LCLIntf;
+uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf;
 
 {$I logo.inc}
 
@@ -65,6 +65,7 @@ type
     Repos: TRepoArray;
     Items: TRepoItems;
     ModList: TListBox;
+    LogoBmp: TBGRABitmap;
     NoteMemo: TMemo;
     AidIdx: array of Integer;          { Aids index behind each list item }
     AidBib: AbsBibPtr;
@@ -106,6 +107,7 @@ type
     procedure DlSetBusy(B: Boolean);
     procedure DlAddPath(const P: String);
     procedure UrlClick(Sender: TObject);
+    procedure LogoRedraw(Sender: TObject; Bitmap: TBGRABitmap);
     procedure AiPick(Sender: TObject);
     procedure AiFill;
     procedure AiGo(Sender: TObject);
@@ -660,6 +662,10 @@ var
   Err: String;
 begin
   if Busy or (RepoBox.ItemIndex < 0) then Exit;
+  { empty the list first: a repaint while the new list loads must not look up the old items in the new (empty) array }
+  SetLength(Shown, 0);
+  List.Items.Clear;
+  SetLength(Items, 0);
   DlSetBusy(True);
   try
     StatusLbl.Caption := 'Loading the list from ' + Repos[RepoBox.ItemIndex].Url + ' …';
@@ -686,6 +692,7 @@ begin
   if odSelected in State then C.Brush.Color := Th.AccentSoft else C.Brush.Color := Th.Panel;
   C.FillRect(ARect);
   if (Index < 0) or (Index > High(Shown)) then Exit;
+  if (Shown[Index] < 0) or (Shown[Index] > High(Items)) or (RepoIdx < 0) or (RepoIdx > High(Repos)) then Exit;
   It := Items[Shown[Index]];
   C.Font.Name := Th.SansName;
   C.Font.Size := 11;
@@ -990,6 +997,12 @@ begin
   end;
 end;
 
+procedure TDlg.LogoRedraw(Sender: TObject; Bitmap: TBGRABitmap);
+begin
+  Bitmap.Fill(ColorToBGRA(ColorToRGB(Th.Bg)));
+  if LogoBmp <> nil then Bitmap.PutImage(0, 0, LogoBmp, dmDrawWithTransparency);
+end;
+
 procedure TDlg.UrlClick(Sender: TObject);
 begin
   OpenURL('https://github.com/mythicalkingdom/mkbible');
@@ -999,8 +1012,8 @@ procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
 var
   D: TDlg;
   Ms: TMemoryStream;
-  Src, Sc, Dst: TBGRABitmap;
-  Img: TImage;
+  Src: TBGRABitmap;
+  Vs: TBGRAVirtualScreen;
   Lbl: TLabel;
   W, H: Integer;
 begin
@@ -1008,7 +1021,7 @@ begin
   try
     MakeLabel(D, 'mkbible', 24, 26, 24, True, Th.Text);
     MakeLabel(D, 'Version ' + Version, 24, 78, 13, False, Th.Text);
-    { the logo is pixel art: scaled without smoothing, on the colour of the window }
+    { the logo is pixel art: scaled without smoothing, and drawn like the reading pane is (a plain TImage showed black on Windows) }
     Ms := TMemoryStream.Create;
     Src := TBGRABitmap.Create;
     try
@@ -1017,25 +1030,15 @@ begin
       Src.LoadFromStream(Ms);
       W := S_(150);
       H := W * Src.Height div Src.Width;
-      Sc := Src.Resample(W, H, rmSimpleStretch) as TBGRABitmap;
-      try
-        Dst := TBGRABitmap.Create(W, H, ColorToBGRA(ColorToRGB(Th.Bg)));
-        try
-          Dst.PutImage(0, 0, Sc, dmDrawWithTransparency);
-          Img := TImage.Create(D);
-          Img.Parent := D;
-          Img.SetBounds(D.ClientWidth - S_(24) - W, S_(22), W, H);
-          Img.Picture.Bitmap.Assign(Dst.Bitmap);
-        finally
-          Dst.Free;
-        end;
-      finally
-        Sc.Free;
-      end;
+      D.LogoBmp := Src.Resample(W, H, rmSimpleStretch) as TBGRABitmap;
     finally
       Src.Free;
       Ms.Free;
     end;
+    Vs := TBGRAVirtualScreen.Create(D);
+    Vs.Parent := D;
+    Vs.SetBounds(D.ClientWidth - S_(24) - W, S_(22), W, H);
+    Vs.OnRedraw := @D.LogoRedraw;
     MakeLabel(D, 'Free software, GNU GPL version 3.', 24, 150, 11, False, Th.Text);
     Lbl := MakeLabel(D, 'github.com/mythicalkingdom/mkbible', 24, 176, 11, False, Th.Accent);
     Lbl.Cursor := crHandPoint;
@@ -1048,6 +1051,7 @@ begin
     MakeBtn(D, 'Close', 376, 270, 100, True, nil, mrCancel);
     D.ShowModal;
   finally
+    D.LogoBmp.Free;
     D.Free;
   end;
 end;
