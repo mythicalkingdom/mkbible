@@ -27,7 +27,7 @@ With `fdroidserver` installed and a checkout of fdroiddata that has these two fi
 
     fdroid readmeta
     fdroid lint com.mythicalkingdom.mkbible
-    fdroid build -v -l com.mythicalkingdom.mkbible:11
+    fdroid build -v -l com.mythicalkingdom.mkbible:12
 
 The build part needs F-Droid's build environment (see https://f-droid.org/docs/Build_Metadata_Reference/ and the buildserver
 instructions in the fdroidserver repository).  The native part alone can be tried in a Debian container:
