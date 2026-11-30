@@ -20,10 +20,10 @@ Needs, all free:
     ./build.sh                       # SQLite and the Pascal library for arm64 and x86_64, then ./gradlew assembleDebug
 
 `native/build-sqlite.sh` builds `libsqlite3.so` (MySword modules are SQLite files and Android does not let an app use its own
-copy) from SQLite's public domain source, downloaded and checked against a checksum on first use.
+copy) from SQLite's public domain amalgamation, which is kept in `proof/native/third_party/sqlite` so that nothing is downloaded
+while building.
 The paths in `native/build.sh` can be overridden with `FPC`, `ANDROID_CROSS_BIN` and `NDK_SYSROOT_LIB`.
-The first Gradle build downloads the one module the app ships with, the World English Bible Updated from eBible.org
-(public domain); it is not stored in git.  On a new install the app offers to download more (ASV, KJV with Strong's numbers,
+The one module the app ships with, the World English Bible Updated from eBible.org (public domain), is kept in the repository under `proof/app/src/main/assets/sword`, so the build downloads nothing.  On a new install the app offers to download more (ASV, KJV with Strong's numbers,
 NASB 1995, the Strong's dictionaries, and modules in the phone's language): nothing is downloaded unless the user ticks it
 and taps Download, and Skip leaves the app fully usable.  `local.properties` must point `sdk.dir` at your Android SDK.
 

@@ -1,6 +1,4 @@
-import java.net.URL
 import java.util.Properties
-import java.util.zip.ZipInputStream
 
 plugins {
     id("com.android.application")
@@ -68,35 +66,9 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
 }
 
-// The only module bundled with the app: the World English Bible Updated (eBible.org, public domain).  Everything else
-// (ASV, KJV, the Strong's dictionaries, NASB 1995 ...) is offered for download on the first run.  It is not kept in git:
-// this task downloads it into src/main/assets/sword when missing.
-val ebible = "https://ebible.org/sword/packages"
-val crosswire = "https://www.crosswire.org/ftpmirror/pub/sword/raw/packages"
-val bundledModules = listOf("engwebu2025eb" to ebible)
-val fetchBundledModules by tasks.registering {
-    val dest = layout.projectDirectory.dir("src/main/assets/sword").asFile
-    val cache = layout.buildDirectory.dir("bundled").get().asFile
-    outputs.dir(dest)
-    onlyIf { bundledModules.any { (id, _) -> !File(dest, "mods.d/${id.lowercase()}.conf").exists() } }
-    doLast {
-        cache.mkdirs()
-        for ((id, base) in bundledModules) {
-            if (File(dest, "mods.d/${id.lowercase()}.conf").exists()) continue
-            val zip = File(cache, "$id.zip")
-            URL("$base/$id.zip").openStream().use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
-            ZipInputStream(zip.inputStream()).use { z ->
-                while (true) {
-                    val e = z.nextEntry ?: break
-                    if (e.isDirectory) continue
-                    val f = File(dest, e.name)
-                    f.parentFile.mkdirs()
-                    f.outputStream().use { o -> z.copyTo(o) }
-                }
-            }
-        }
-    }
-}
+// The only module bundled with the app, the World English Bible Updated (eBible.org, public domain), is kept in the
+// repository (src/main/assets/sword): nothing is downloaded while building.  Everything else (ASV, KJV, the Strong's
+// dictionaries, NASB 1995 ...) is offered for download on the first run.
 
 // The Pascal core is cross-compiled outside Gradle (native/build.sh); stop early with a clear message if that was skipped.
 val checkNativeLibs by tasks.registering {
@@ -107,4 +79,4 @@ val checkNativeLibs by tasks.registering {
             throw GradleException("native libraries are missing for ${missing.joinToString()}: run ./build.sh (or native/build-sqlite.sh, native/build.sh a64 and native/build.sh x64) first, see android/README.md")
     }
 }
-tasks.named("preBuild") { dependsOn(fetchBundledModules, checkNativeLibs) }
+tasks.named("preBuild") { dependsOn(checkNativeLibs) }
