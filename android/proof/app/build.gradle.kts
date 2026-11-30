@@ -43,7 +43,8 @@ android {
     }
     splits {
         abi {
-            isEnable = true
+            // one APK per CPU plus a universal one; F-Droid builds a single APK (-PmkbibleSingleApk=true)
+            isEnable = !project.hasProperty("mkbibleSingleApk")
             reset()
             include("arm64-v8a", "x86_64")
             isUniversalApk = true

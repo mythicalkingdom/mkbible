@@ -1,0 +1,37 @@
+Categories:
+  - Reading
+License: GPL-3.0-only
+WebSite: https://github.com/mythicalkingdom/mkbible
+SourceCode: https://github.com/mythicalkingdom/mkbible
+IssueTracker: https://github.com/mythicalkingdom/mkbible/issues
+Changelog: https://github.com/mythicalkingdom/mkbible/releases
+
+AutoName: mkbible
+
+RepoType: git
+Repo: https://github.com/mythicalkingdom/mkbible.git
+
+Builds:
+  - versionName: 0.4.6
+    versionCode: 11
+    commit: v0.4.6
+    subdir: android/proof/app
+    sudo:
+      - apt-get update
+      - apt-get install -y fp-compiler make binutils-aarch64-linux-gnu binutils-x86-64-linux-gnu gcc libc6-dev git
+    output: build/outputs/apk/release/app-release-unsigned.apk
+    srclibs:
+      - FPC@release_3_2_2
+    ndk: r22b
+    prebuild:
+      - FPC_SOURCE=$$FPC$$ NDK_ROOT=$$NDK$$ ../native/build-all.sh
+    gradle:
+      - yes
+    gradleprops:
+      - mkbibleSingleApk=true
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: android/proof/app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
+CurrentVersion: 0.4.6
+CurrentVersionCode: 11

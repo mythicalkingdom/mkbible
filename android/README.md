@@ -35,6 +35,21 @@ with the same key.  Without it the build falls back to the debug key.
 
 Install on an emulator or phone: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
+## Building the native libraries from nothing (F-Droid)
+
+`proof/native/build-all.sh` builds everything native without fpcupdeluxe or anything downloaded: it makes the Free Pascal cross
+compilers for Android (`build-toolchain.sh`, from the Free Pascal 3.2.2 source and Debian's `fp-compiler` and
+`binutils-aarch64-linux-gnu` / `binutils-x86-64-linux-gnu`, with the NDK only for its C libraries), then SQLite and
+`libmkbibjni.so` for arm64-v8a and x86_64.  On Debian or Ubuntu:
+
+    apt-get install fp-compiler make binutils-aarch64-linux-gnu binutils-x86-64-linux-gnu gcc libc6-dev git
+    NDK_ROOT=~/Android/Sdk/ndk/22.1.7171670 FPC_SOURCE=/path/to/fpc-source-release_3_2_2 proof/native/build-all.sh
+    cd proof && ./gradlew assembleRelease -PmkbibleSingleApk=true      # one APK with both CPUs
+
+`FPC_SOURCE` is a checkout of the git tag `release_3_2_2` of https://gitlab.com/freepascal.org/fpc/source.git (left out, the script
+clones it).  This takes about three minutes with a few cores.  It was tried from nothing in a `debian:bookworm` container (like F-Droid's
+build machine), and the x86_64 result ran on the emulator.  `fdroid/` has the files for submitting the app to F-Droid.
+
 ## Bookmarks, highlights and notes
 
 Tap a verse number: bookmark the verse, highlight it in one of five colours, or add a note. The menu has *Bookmarks and notes...*, which

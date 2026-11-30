@@ -9,3 +9,4 @@ keystore.properties
 *.jks
 *.keystore
 native/sqlite/        # the old download folder
+native/toolchain/
