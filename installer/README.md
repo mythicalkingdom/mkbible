@@ -18,13 +18,30 @@ Settings and downloaded modules (`%APPDATA%\mkbible`, `%APPDATA%\Sword`) are lef
 
 The installer is unsigned, so Windows SmartScreen may warn on first run ("More info", "Run anyway").
 
+## Building it on Linux (cross compiler and wine)
+
+`make installer` (or `tools/cross-win64.sh installer`) cross-compiles `build/mkbible.exe` and the command line tools with a Free
+Pascal cross compiler (fpcupdeluxe) and runs Inno Setup under wine, giving `installer/Output/mkbible-<version>-setup.exe` in about
+ten seconds.  `make win` builds only the programs.  The text reader `mkbiblet` is Unix only and is not part of the Windows build.
+See the headers of `tools/cross-win64.sh` and `tools/lazbuild-win64.sh` for what they need (the cross compiler, mingw-w64
+binutils, Lazarus sources, the BGRA packages, wine with Inno Setup); the first run builds the Windows units into
+`~/.local/share/fpc-win64`, shared by all projects (the same set-up as mkedit and mklist).  The programs built this way start
+under wine, so a Windows-only problem can often be reproduced and fixed without a Windows machine.
+
 ## Building it on GitHub
 
-`.github/workflows/windows.yml` builds the installer on a GitHub Windows runner (64 bit Lazarus, BGRABitmap and BGRAControls at
-pinned commits, Inno Setup), so no Windows machine of your own is needed. It runs when the Pascal sources, the GUI or the installer
-change on `master`, and by hand (Actions, Windows installer, Run workflow); the installer is kept as a build artifact for 90 days.
-Pushing a tag such as `v0.4.4` also puts the installer on a draft release, which you look at and publish yourself.
-To move to newer BGRA versions, change the two commit ids in the workflow.
+`.github/workflows/windows.yml` builds the installer on a Windows runner (Lazarus from `setup-lazarus`, BGRABitmap and BGRAControls
+at pinned commits, Inno Setup from Chocolatey), on a push to master that touches the sources, the GUI or the installer, and from
+the Actions tab (*Run workflow*).  It is a check that the Windows build still works with the real Windows compiler; the installer is
+kept as a build artifact for 14 days.  Releases are made with `tools/release.sh` (below), not by the workflow.
+
+## Releasing
+
+Change `MkVersion` in `src/mkbibversion.pas` and `versionName` / `versionCode` in `android/proof/app/build.gradle.kts` (the same
+version for both), build the Android APKs by hand (`android/proof/build.sh release`, copied to `build/android/mkbible-<version>-<cpu>.apk`),
+commit and push, then `tools/release.sh -n` (build only) or `tools/release.sh`: it builds the `.deb` and the installer, tags
+`v<version>`, pushes the tag and creates the GitHub release with the `.deb`, the installer and the APKs attached.  The tag is also
+what F-Droid builds (see `fdroid/README.md`).
 
 ## Testing it
 

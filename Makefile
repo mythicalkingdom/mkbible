@@ -5,6 +5,8 @@
 #   make gui          build the GUI reader (needs Lazarus, BGRABitmap and BGRAControls, see gui/README.md)
 #   make deb          build a Debian package, build/mkbible_<version>_<arch>.deb (includes the GUI reader if built)
 #   make check        run the regression suite (needs Sword and sample files, see tools/regress.sh)
+#   make win          cross-compile mkbible.exe and the command line tools for 64 bit Windows on Linux (tools/cross-win64.sh)
+#   make installer    that, and the Inno Setup installer under wine: installer/Output/mkbible-<version>-setup.exe
 #   make clean
 PREFIX  ?= /usr/local
 BINDIR  ?= $(PREFIX)/bin
@@ -20,7 +22,7 @@ gui:
 	mkdir -p build/gui-units
 	lazbuild --ws=gtk2 gui/mkbible.lpi
 
-.PHONY: deb gui all install uninstall check clean
+.PHONY: deb gui all install uninstall check win installer clean
 
 all:
 	./build.sh
@@ -46,6 +48,13 @@ uninstall:
 
 check: build/mkbiblet
 	tools/regress.sh
+
+# Windows, cross-compiled on Linux (see tools/cross-win64.sh): the programs (win) and the installer built under wine (installer)
+win:
+	tools/cross-win64.sh
+
+installer:
+	tools/cross-win64.sh installer
 
 clean:
 	rm -rf build
