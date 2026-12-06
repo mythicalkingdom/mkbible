@@ -12,9 +12,9 @@ RepoType: git
 Repo: https://github.com/mythicalkingdom/mkbible.git
 
 Builds:
-  - versionName: 0.4.7
-    versionCode: 12
-    commit: v0.4.7
+  - versionName: 0.4.8
+    versionCode: 13
+    commit: v0.4.8
     subdir: android/proof/app
     sudo:
       - apt-get update
@@ -35,5 +35,5 @@ AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
 UpdateCheckData:
   android/proof/app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
-CurrentVersion: 0.4.7
-CurrentVersionCode: 12
+CurrentVersion: 0.4.8
+CurrentVersionCode: 13
