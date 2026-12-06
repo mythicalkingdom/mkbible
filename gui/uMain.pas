@@ -992,7 +992,7 @@ procedure TMainForm.AddVerseToks(const Raw: String; V: Integer);
 var
   S, W, Tg, Nm, Cur, TitleBuf, NoteBuf, NoteRefs: String;
   i, j, k, NoteDepth: Integer;
-  Red, Ital, Bold, InTitle, NumDone, Closing, SelfClose, Gap, WGlue, LastWord, NoteIsX: Boolean;
+  Red, Ital, Bold, InTitle, NumDone, Closing, SelfClose, Gap, WGlue, LastWord, NoteIsX, Lead: Boolean;
   QStack: array of Boolean;
   HStack: array of Char;
   T: TTok;
@@ -1100,6 +1100,11 @@ begin
   Cur := ''; W := ''; TitleBuf := ''; NoteBuf := ''; NoteRefs := ''; NoteIsX := False; Gap := True; WGlue := False; LastWord := False;
   SetLength(QStack, 0);
   SetLength(HStack, 0);
+  { KJV style modules mark a new paragraph with a pilcrow at the start of the verse: not shown, it starts a new line instead }
+  Lead := False;
+  while (Length(S) > 0) and (S[1] = ' ') do Delete(S, 1, 1);
+  if Copy(S, 1, 2) = #$C2#$B6 then begin Delete(S, 1, 2); Lead := True; end;
+  if Lead and (Length(Toks) > 0) and (V > 0) then Push(tkBreak, '');
   i := 1;
   while i <= Length(S) do
     begin
