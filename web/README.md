@@ -99,6 +99,8 @@ Headings are scanned too; add `data-skip-headings="1"` to leave them alone, or `
 
 Add `data-strongs="1"` and hovering (or tapping) a word that carries a Strong's number shows its dictionary entry from your own server, no outside site involved: install the dictionaries (`mkbible-modules install StrongsGreek StrongsHebrew`) and name them in the configuration. Leave out `strongs_url` unless you want the words to be links as well.
 
+Add `data-xrefs="1"` and a cross-reference mark (`†`, the `mkb-xref` class) opens a small popup when hovered, tapped, clicked or focused, listing the note's references as **real links** (middle-click or ctrl-click opens one in another tab). A reference without a book name, as in "Isaiah 57:15; 66:2", belongs to the book before it. Where the links lead is yours to say: `data-link="/bible/?ref=%r&v=%v"` (`%r` the reference, `%v` the version), or for a site with its own addresses a function `window.mkbLink = function (p, ref, version) { return "/bible/" + ...; }` where `p` is `{ book: 1..66, chapter: 3, verses: "16-18" }`. The same links are used for references found by `data-detect`, which are otherwise not links at all.
+
 ## Safety
 
 * The module name from a request is only compared with the configured list; it is never used as a path.

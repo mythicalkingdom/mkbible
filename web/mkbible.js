@@ -11,6 +11,11 @@
     data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, select)
     data-skip-headings  "1": also leave the headings (h1 to h6) alone; by default references in headings are found
     data-notes     "1": show footnote marks in the popup (default off)
+    data-xrefs     "1": a cross-reference mark (class mkb-xref, as mkbible-web writes it) opens a small popup on hover, tap, click or
+                   focus; every reference in it is a real link, so it can be opened in another tab
+    data-link      where such a link, and a reference found by data-detect, leads: a template with %r (the reference, URL-encoded) and
+                   %v (the version).  A page may instead define  window.mkbLink = function (p, ref, version) { return url; }  where
+                   p = { book: 1..66, chapter: 3, verses: "16-18" }  (verses may be empty).  Without either there are no links.
     data-strongs   "1": hovering over (or tapping) a word marked with a Strong's number (class mkb-strong, as mkbible-web
                    writes it when strongs is on) shows the dictionary entry; the server needs strongs_greek / strongs_hebrew
 
@@ -52,6 +57,74 @@
   var refRe = new RegExp('\\b(?:' + bookRe + ')\\.?\\s?' + num + '(?::' + num +
     '(?:\\s?[-–]\\s?' + num + '(?::' + num + ')?)?(?:\\s?,\\s?' + num + '(?:\\s?[-–]\\s?' + num + ')?)*)?' +
     '(?:\\s?\\(([A-Za-z][A-Za-z0-9]{1,14})\\))?', 'g');
+
+  // the number of a book (1 Genesis ... 66 Revelation) by any of its names
+  var nameKey = names.map(function (n) { return n.toLowerCase().replace(/[\s.]/g, ''); });
+  var nameBook = {};
+  BOOKS.forEach(function (b, i) { b.split('|').forEach(function (n) { nameBook[n.toLowerCase().replace(/[\s.]/g, '')] = i + 1; }); });
+
+  // "Is. 61:2, 3" -> { book: 23, chapter: 61, verses: "2,3" };  a range into the next chapter ("6:31-7:20") runs to the end of the chapter
+  function parseRef(text) {
+    var key = text.replace(/\s?\([^)]*\)$/, '').replace(/[\u2013\u2014]/g, '-').toLowerCase().replace(/[\s.]/g, '');
+    for (var i = 0; i < nameKey.length; i++) {
+      var nk = nameKey[i];
+      if (key.indexOf(nk) !== 0 || !/\d/.test(key.charAt(nk.length))) continue;
+      var m = /^(\d{1,3})(?::(.*))?$/.exec(key.slice(nk.length));
+      if (!m) return null;
+      var verses = [];
+      (m[2] || '').split(',').forEach(function (seg) {
+        seg = seg.replace(/^(\d+)-\d+:\d+$/, '$1-200');
+        if (/^\d+(-\d+)?$/.test(seg)) verses.push(seg);
+      });
+      return { book: nameBook[nk], chapter: parseInt(m[1], 10), verses: verses.join(',') };
+    }
+    return null;
+  }
+
+  function linkFor(ref, ver) {
+    var v = ver || defVersion;
+    if (typeof window.mkbLink === 'function') {
+      var p = parseRef(ref);
+      var u = p && window.mkbLink(p, ref, v);
+      if (u) return u;
+    }
+    var tpl = script.getAttribute('data-link');
+    return tpl ? tpl.replace('%r', encodeURIComponent(ref)).replace('%v', encodeURIComponent(v)) : '';
+  }
+
+  function escHtml(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  // the text of a cross-reference note with its references as links;  "Is. 57:15; 66:2": the second one is in Isaiah too
+  function xrefHtml(text) {
+    var items = [], m, i;
+    refRe.lastIndex = 0;
+    while ((m = refRe.exec(text))) {
+      var ver = m[1] || '';
+      items.push({ start: m.index, end: m.index + m[0].length, shown: m[0], ref: ver ? m[0].replace(/\s?\([^)]*\)$/, '') : m[0], ver: ver });
+    }
+    if (items.length) {
+      var full = items.slice();
+      bareRe.lastIndex = 0;
+      while ((m = bareRe.exec(text))) {
+        var at = m.index, prev = null;
+        for (i = 0; i < full.length; i++) {
+          if (at < full[i].end && at + m[0].length > full[i].start) { prev = false; break; }      // inside a full reference
+          if (full[i].end <= at) prev = full[i];
+        }
+        if (!prev) continue;
+        items.push({ start: at, end: at + m[0].length, shown: m[0], ref: prev.ref.replace(/\s*\d{1,3}(?::.*)?$/, '') + ' ' + m[0], ver: prev.ver });
+      }
+    }
+    items.sort(function (x, y) { return x.start - y.start; });
+    var out = '', last = 0;
+    items.forEach(function (it) {
+      var href = linkFor(it.ref.replace(/\s+/g, ' '), it.ver);
+      out += escHtml(text.slice(last, it.start));
+      out += href ? '<a class="mkb-xlink" href="' + escHtml(href) + '">' + escHtml(it.shown) + '</a>' : escHtml(it.shown);
+      last = it.end;
+    });
+    return out + escHtml(text.slice(last));
+  }
 
   function fetchHtml(key, url, cb) {
     if (cache[key]) { cb(cache[key]); return; }
@@ -138,6 +211,23 @@
     });
   }
 
+  function openXref(el) {
+    if (tipFor === el) return;
+    var text = el.getAttribute('data-note');
+    if (text === null) { text = el.getAttribute('title') || ''; el.setAttribute('data-note', text); el.removeAttribute('title'); }
+    if (!text) return;
+    closeTip();
+    tipFor = el;
+    tip = document.createElement('div');
+    tip.className = 'mkb-tip mkb-tip-xrefs';
+    tip.setAttribute('role', 'tooltip');
+    tip.innerHTML = '<div class="mkb-tip-title">Cross references</div><div class="mkb-xrefs">' + xrefHtml(text) + '</div>';
+    tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+    tip.addEventListener('mouseleave', scheduleHide);
+    document.body.appendChild(tip);
+    place(el);
+  }
+
   function scheduleHide() { clearTimeout(showTimer); hideTimer = setTimeout(closeTip, 250); }
 
   function hook(el) {
@@ -185,6 +275,8 @@
         a.className = 'mkb-link';
         a.setAttribute('data-ref', info.ref.replace(/\s+/g, ' '));
         if (info.ver) a.setAttribute('data-version', info.ver);
+        var href = linkFor(info.ref.replace(/\s+/g, ' '), info.ver);
+        if (href) a.setAttribute('href', href);
         a.textContent = m[0];
         frag.appendChild(a);
         last = m.index + m[0].length;
@@ -232,16 +324,36 @@
     });
   }
 
+  function hookXrefs(root) {
+    var inRoot = function (el) { return !root || root.contains(el); };
+    var find = function (e) { var el = e.target.closest && e.target.closest('.mkb-xref'); return el && inRoot(el) ? el : null; };
+    document.addEventListener('mouseover', function (e) {
+      var el = find(e);
+      if (!el) return;
+      clearTimeout(hideTimer); clearTimeout(showTimer);
+      showTimer = setTimeout(function () { openXref(el); }, 250);
+    });
+    document.addEventListener('mouseout', function (e) { if (find(e)) scheduleHide(); });
+    document.addEventListener('click', function (e) { var el = find(e); if (el) { e.preventDefault(); openXref(el); } });
+    document.addEventListener('focusin', function (e) { var el = find(e); if (el) openXref(el); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var el = find(e); if (el) openXref(el); } });
+  }
+
   function init() {
     var root = document.querySelector(script.getAttribute('data-root') || 'body') || document.body;
     if (script.getAttribute('data-detect') === '1') detectAll(root);
     if (script.getAttribute('data-strongs') === '1' && !window.__mkbStrongs) { window.__mkbStrongs = true; hookStrongs(root); }
+    if (script.getAttribute('data-xrefs') === '1') {
+      if (!window.__mkbXrefs) { window.__mkbXrefs = true; hookXrefs(root); }
+      var xs = root.querySelectorAll('.mkb-xref');
+      for (var k = 0; k < xs.length; k++) if (!xs[k].hasAttribute('tabindex')) xs[k].setAttribute('tabindex', '0');
+    }
     var els = document.querySelectorAll('[data-ref]');
     for (var i = 0; i < els.length; i++) hook(els[i]);
   }
 
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTip(); });
-  document.addEventListener('click', function (e) { if (tip && !tip.contains(e.target) && !(e.target.closest && e.target.closest('[data-ref], .mkb-strong'))) closeTip(); });
+  document.addEventListener('click', function (e) { if (tip && !tip.contains(e.target) && !(e.target.closest && e.target.closest('[data-ref], .mkb-strong, .mkb-xref'))) closeTip(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.mkbible = { rescan: init };
 })();

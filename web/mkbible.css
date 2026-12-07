@@ -34,3 +34,8 @@ a.mkb-link { text-decoration: none; border-bottom: 1px dotted #36c; color: inher
 .mkb-hit-ref { font-weight: bold; margin-right: .3em; }
 .mkb-mark { background: #fff3a0; color: inherit; border-radius: 2px; }
 @media (prefers-color-scheme: dark) { .mkb-mark { background: #5a4d00; } }
+
+/* cross-reference popup (data-xrefs="1") */
+.mkb-note.mkb-xref { cursor: pointer; }
+.mkb-xrefs { line-height: 1.5; }
+.mkb-xrefs a { text-decoration: underline; }
