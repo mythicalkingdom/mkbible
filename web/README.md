@@ -63,9 +63,9 @@ Limits (in the configuration) keep a request cheap: `max_verses` per answer (a l
 |---|---|
 | `q` | words, and `"quoted phrases"` (up to eight); `lov*` matches any word that starts with `lov` |
 | `mode` | `all` (default), `any` (at least one of the words) or `regex` (`q` is a regular expression; only when `search_regex = 1`) |
-| `scope`, `book` | `scope=ot` or `nt`; or `book=john` for one book; default the whole Bible |
+| `scope`, `book`, `booknr` | `scope=ot` or `nt`; or `book=john` for one book, or `booknr=43` (1 Genesis ... 66 Revelation, the same in every module); default the whole Bible |
 | `limit`, `offset` | a page of hits: `limit` (default 25, at most `max_results`) and where to start; `total` in the answer is the number of all hits |
-| `format` | `json` (default; each hit has `ref`, `book`, `chapter`, `verse`, `text` and `html` with the hits in `<mark class="mkb-mark">`), `html` (`<p class="mkb-hit">` per verse in a `mkb-results` element) or `text` |
+| `format` | `json` (default; each hit has `ref`, `book`, `bookNr`, `chapter`, `verse`, `text` and `html` with the hits in `<mark class="mkb-mark">`), `html` (`<p class="mkb-hit">` per verse in a `mkb-results` element) or `text` |
 
 A search reads a whole Bible, which takes up to a few seconds of processor time, so it is the one request worth
 protecting: `search_secs` (default 5) ends a search that takes too long (the answer then says `"complete": false`),

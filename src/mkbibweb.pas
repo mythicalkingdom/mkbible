@@ -1394,7 +1394,13 @@ begin
     if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
     try
       Book := 0;
-      if Params.Values['book'] <> '' then
+      if Params.Values['booknr'] <> '' then
+      begin
+        { the number of the book (1 Genesis ... 66 Revelation): the same in every module, whatever it calls the book }
+        Book := StrToIntDef(Params.Values['booknr'], 0);
+        if (Book < 1) or (Book > B^.GetBookCount) then begin Fail(R, 400, 'unknown book number'); Exit; end;
+      end
+      else if Params.Values['book'] <> '' then
       begin
         Book := B^.FindBook(Ordinal(Params.Values['book']));
         if Book = 0 then begin Fail(R, 400, 'unknown book'); Exit; end;
@@ -1441,7 +1447,7 @@ begin
         if Fmt = 'json' then
         begin
           if i > 0 then S := S + ',';
-          S := S + '{"ref":' + JsonStr(Ranges[0].Lbl) + ',"book":' + JsonStr(B^.GetBookName(Hits[i].Book)) +
+          S := S + '{"ref":' + JsonStr(Ranges[0].Lbl) + ',"book":' + JsonStr(B^.GetBookName(Hits[i].Book)) + ',"bookNr":' + IntToStr(Hits[i].Book) +
                ',"chapter":' + IntToStr(Hits[i].Chapter) + ',"verse":' + IntToStr(Hits[i].Verse) +
                ',"text":' + JsonStr(Plain) + ',"html":' + JsonStr(MarkedHtml(Plain, Hi)) + '}';
         end
