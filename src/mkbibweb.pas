@@ -29,6 +29,10 @@ type
     MaxRefs: Integer;          { most references in one request }
     Cors: String;              { Access-Control-Allow-Origin, '' = none }
     CacheSecs: Integer;        { Cache-Control max-age }
+    MaxResults: Integer;       { most hits in one /search answer }
+    SearchOn: Boolean;         { search = 1: the /search request is answered }
+    SearchRegex: Boolean;      { search_regex = 1: mode=regex is allowed (a regular expression can be slow) }
+    SearchSecs: Integer;       { search_secs: a search stops after this long and says so }
     StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
     GreekDict, HebrewDict: String;       { names of the Strong's dictionaries (strongs_greek, strongs_hebrew) }
     GreekConf, HebrewConf: String;       { their conf files, '' when not installed }
@@ -47,7 +51,7 @@ procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: S
 
 implementation
 
-uses MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
+uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
 
 { ================================================================ text helpers }
 
@@ -215,6 +219,10 @@ begin
   C.MaxRefs := 10;
   C.Cors := '*';
   C.CacheSecs := 86400;
+  C.MaxResults := 50;
+  C.SearchOn := True;
+  C.SearchRegex := False;
+  C.SearchSecs := 5;
   C.StrongsUrl := '';
   C.GreekDict := ''; C.HebrewDict := ''; C.GreekConf := ''; C.HebrewConf := '';
   L := TStringList.Create;
@@ -250,6 +258,10 @@ begin
       else if K = 'max_refs' then C.MaxRefs := StrToIntDef(V, C.MaxRefs)
       else if K = 'cors' then C.Cors := V
       else if K = 'cache' then C.CacheSecs := StrToIntDef(V, C.CacheSecs)
+      else if K = 'max_results' then C.MaxResults := StrToIntDef(V, C.MaxResults)
+      else if K = 'search' then C.SearchOn := Pos(LowerCase(V), '1 yes true on') > 0
+      else if K = 'search_regex' then C.SearchRegex := Pos(LowerCase(V), '1 yes true on') > 0
+      else if K = 'search_secs' then C.SearchSecs := StrToIntDef(V, C.SearchSecs)
       else if K = 'strongs_url' then C.StrongsUrl := V
       else if K = 'strongs_greek' then C.GreekDict := V
       else if K = 'strongs_hebrew' then C.HebrewDict := V
@@ -276,6 +288,8 @@ begin
   if C.Default = '' then C.Default := C.Mods[0].Name;
   if C.MaxVerses < 1 then C.MaxVerses := 1;
   if C.MaxRefs < 1 then C.MaxRefs := 1;
+  if C.MaxResults < 1 then C.MaxResults := 1;
+  if C.SearchSecs < 1 then C.SearchSecs := 1;
   Result := True;
 end;
 
@@ -465,6 +479,23 @@ begin
   else if (R.C1 = R.C2) and (R.V1 = R.V2) then Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1)
   else if R.C1 = R.C2 then Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1) + '-' + IntToStr(R.V2)
   else Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1) + '-' + IntToStr(R.C2) + ':' + IntToStr(R.V2);
+end;
+
+{ the chapter before the first and the one after the last chapter of a range, '' at the ends of the Bible }
+procedure NavLabels(B: AbsBibPtr; const R: TRange; out Prev, Next: String);
+var Bk, Ch: Integer;
+begin
+  Prev := ''; Next := '';
+  Bk := R.Book; Ch := R.C1 - 1;
+  if Ch < 1 then
+  begin
+    Dec(Bk);
+    if Bk >= 1 then Ch := B^.GetChapterCount(Bk);
+  end;
+  if (Bk >= 1) and (Ch >= 1) then Prev := B^.GetBookName(Bk) + ' ' + IntToStr(Ch);
+  Bk := R.Book; Ch := R.C2 + 1;
+  if Ch > B^.GetChapterCount(Bk) then begin Inc(Bk); Ch := 1; end;
+  if Bk <= B^.GetBookCount then Next := B^.GetBookName(Bk) + ' ' + IntToStr(Ch);
 end;
 
 { "First John" -> "1 John", "2nd Peter" -> "2 Peter" }
@@ -987,7 +1018,7 @@ var
   B: AbsBibPtr;
   Ranges: TRanges;
   Res: TRefResults;
-  Err, Fmt, Ref, S, Labels: String;
+  Err, Fmt, Ref, S, Labels, Prv, Nxt: String;
   Trunc: Boolean;
   O: THtmlOpts;
 begin
@@ -1036,7 +1067,9 @@ begin
       for i := 0 to High(Res) do
       begin
         if i > 0 then S := S + ',';
-        S := S + '{"ref":' + JsonStr(Res[i].Lbl) + ',"verses":[';
+        NavLabels(B, Ranges[i], Prv, Nxt);
+        S := S + '{"ref":' + JsonStr(Res[i].Lbl) + ',"book":' + JsonStr(B^.GetBookName(Ranges[i].Book)) +
+             ',"prev":' + JsonStr(Prv) + ',"next":' + JsonStr(Nxt) + ',"verses":[';
         for j := 0 to High(Res[i].Verses) do
         begin
           if j > 0 then S := S + ',';
@@ -1053,7 +1086,10 @@ begin
       if Trunc then S := S + ' data-truncated="1"';
       S := S + '>' + #10;
       for i := 0 to High(Res) do
-        S := S + '<div class="mkb-ref" data-ref="' + HtmlEsc(Res[i].Lbl) + '">' + #10 + VersesHtml(Res[i].Verses, O) + '</div>' + #10;
+      begin
+        NavLabels(B, Ranges[i], Prv, Nxt);
+        S := S + '<div class="mkb-ref" data-ref="' + HtmlEsc(Res[i].Lbl) + '" data-prev="' + HtmlEsc(Prv) + '" data-next="' + HtmlEsc(Nxt) + '">' + #10 + VersesHtml(Res[i].Verses, O) + '</div>' + #10;
+      end;
       Reply(R, 200, 'text/html; charset=utf-8', S + '</div>' + #10);
     end
     else
@@ -1187,6 +1223,258 @@ begin
   end;
 end;
 
+{ ================================================================ search }
+
+var
+  HitRes: array of TRegExpr;     { one expression per word or phrase (or one in all, for a regular expression) }
+  HitAny: Boolean;               { any of them is enough }
+  HitDeadline: QWord;
+  HitTimedOut: Boolean;
+
+function HitHook(const T: ShortString): Boolean;
+var i: Integer;
+begin
+  if GetTickCount64 > HitDeadline then
+  begin
+    HitTimedOut := True;
+    Result := True;              { ends the scan; the caller does not count this verse }
+    Exit;
+  end;
+  if HitAny then
+  begin
+    Result := False;
+    for i := 0 to High(HitRes) do
+      if HitRes[i].Exec(T) then begin Result := True; Exit; end;
+  end
+  else
+  begin
+    Result := True;
+    for i := 0 to High(HitRes) do
+      if not HitRes[i].Exec(T) then begin Result := False; Exit; end;
+  end;
+end;
+
+{ one word or phrase of the query as a regular expression: whole words, "lov*" ends in any letters }
+function WordRegex(const W: String): String;
+var Parts: TStringArray; i: Integer; Star: Boolean;
+begin
+  Star := (Length(W) > 1) and (W[Length(W)] = '*');
+  if Star then Parts := SplitWords(Copy(W, 1, Length(W) - 1)) else Parts := SplitWords(W);
+  Result := '';
+  for i := 0 to High(Parts) do
+  begin
+    if i > 0 then Result := Result + '\s+';
+    Result := Result + QuoteRegExprMetaChars(Parts[i]);
+  end;
+  if Star then Result := '\b' + Result + '\w*' else Result := '\b' + Result + '\b';
+end;
+
+{ the query as words and "quoted phrases" }
+function QueryWords(const Q: String; out Words: TStringArray): Boolean;
+var i, N: Integer; Cur: String; InQ: Boolean;
+  procedure Push;
+  begin
+    Cur := Trim(Cur);
+    if Cur <> '' then
+    begin
+      SetLength(Words, Length(Words) + 1);
+      Words[High(Words)] := Cur;
+    end;
+    Cur := '';
+  end;
+begin
+  SetLength(Words, 0);
+  Cur := '';
+  InQ := False;
+  for i := 1 to Length(Q) do
+    if Q[i] = '"' then begin Push; InQ := not InQ; end
+    else if (Q[i] <= ' ') and not InQ then Push
+    else Cur := Cur + Q[i];
+  Push;
+  N := Length(Words);
+  Result := (N >= 1) and (N <= 8);
+end;
+
+{ the plain text with the hits marked, as HTML }
+function MarkedHtml(const Txt: String; Re: TRegExpr): String;
+var Pos0, Len0, Last: Integer;
+begin
+  Result := '';
+  Last := 1;
+  if (Re <> nil) and Re.Exec(Txt) then
+    repeat
+      Pos0 := Re.MatchPos[0]; Len0 := Re.MatchLen[0];
+      if Len0 = 0 then Break;
+      Result := Result + HtmlEsc(Copy(Txt, Last, Pos0 - Last)) + '<mark class="mkb-mark">' + HtmlEsc(Copy(Txt, Pos0, Len0)) + '</mark>';
+      Last := Pos0 + Len0;
+    until not Re.ExecNext;
+  Result := Result + HtmlEsc(Copy(Txt, Last, MaxInt));
+end;
+
+type
+  THit = record Book, Chapter, Verse: Integer; end;
+
+{ /search?q=love+one+another&v=kjv[&mode=all|any|regex][&scope=ot|nt|all][&book=john][&limit=25][&offset=0][&format=json|html|text] }
+procedure DoSearch(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Idx, i, j, Limit, Offset, Total, Book: Integer;
+  B: AbsBibPtr;
+  Q, Mode, Scope, Fmt, S, Sc, Alt, Plain: String;
+  Words: TStringArray;
+  Hits: array of THit;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Trunc, Complete: Boolean;
+  Hi: TRegExpr;
+begin
+  if not C.SearchOn then begin Fail(R, 404, 'search is not enabled on this server'); Exit; end;
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  Q := Trim(Params.Values['q']);
+  if Q = '' then Q := Trim(Params.Values['search']);
+  if Q = '' then begin Fail(R, 400, 'no query: use q=love+one+another'); Exit; end;
+  if Length(Q) > 100 then begin Fail(R, 414, 'query too long'); Exit; end;
+  Mode := LowerCase(Params.Values['mode']);
+  if Mode = '' then Mode := 'all';
+  if (Mode <> 'all') and (Mode <> 'any') and (Mode <> 'regex') then begin Fail(R, 400, 'mode is all, any or regex'); Exit; end;
+  if (Mode = 'regex') and not C.SearchRegex then begin Fail(R, 403, 'regular expressions are not enabled on this server'); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'html') and (Fmt <> 'text') then begin Fail(R, 400, 'format is json, html or text'); Exit; end;
+  Limit := StrToIntDef(Params.Values['limit'], 25);
+  if Limit < 1 then Limit := 1;
+  if Limit > C.MaxResults then Limit := C.MaxResults;
+  Offset := StrToIntDef(Params.Values['offset'], 0);
+  if Offset < 0 then Offset := 0;
+  Scope := LowerCase(Params.Values['scope']);
+  if (Scope <> '') and (Scope <> 'all') and (Scope <> 'ot') and (Scope <> 'nt') then begin Fail(R, 400, 'scope is all, ot or nt (or give book=)'); Exit; end;
+  { the expressions }
+  SetLength(HitRes, 0);
+  HitAny := Mode = 'any';
+  if Mode = 'regex' then
+  begin
+    SetLength(HitRes, 1);
+    HitRes[0] := TRegExpr.Create;
+    HitRes[0].ModifierI := True;
+    try
+      HitRes[0].Expression := Q;
+      HitRes[0].Compile;
+    except
+      FreeAndNil(HitRes[0]); SetLength(HitRes, 0);
+      Fail(R, 400, 'not a valid regular expression');
+      Exit;
+    end;
+    Alt := Q;
+  end
+  else
+  begin
+    if not QueryWords(Q, Words) then begin Fail(R, 400, 'give one to eight words or "quoted phrases"'); Exit; end;
+    Alt := '';
+    SetLength(HitRes, Length(Words));
+    for i := 0 to High(Words) do
+    begin
+      HitRes[i] := TRegExpr.Create;
+      HitRes[i].ModifierI := True;
+      HitRes[i].Expression := WordRegex(Words[i]);
+      HitRes[i].Compile;
+      if i > 0 then Alt := Alt + '|';
+      Alt := Alt + '(?:' + WordRegex(Words[i]) + ')';
+    end;
+  end;
+  Hi := TRegExpr.Create;
+  Hi.ModifierI := True;
+  try
+    try
+      Hi.Expression := Alt;
+      Hi.Compile;
+    except
+      FreeAndNil(Hi);
+    end;
+    B := OpenServed(C, Idx);
+    if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+    try
+      Book := 0;
+      if Params.Values['book'] <> '' then
+      begin
+        Book := B^.FindBook(Ordinal(Params.Values['book']));
+        if Book = 0 then begin Fail(R, 400, 'unknown book'); Exit; end;
+      end;
+      if Book > 0 then begin B^.SetRef(Book, 1, 1); B^.SetSearchScope(bsBook); Sc := B^.GetBookName(Book); end
+      else if Scope = 'ot' then begin B^.SetSearchScope(bsOT); Sc := 'ot'; end
+      else if Scope = 'nt' then begin B^.SetSearchScope(bsNT); Sc := 'nt'; end
+      else begin B^.SetSearchScope(bsAll); Sc := 'all'; end;
+      { scan: count every hit, keep the references of the window asked for }
+      HitTimedOut := False;
+      HitDeadline := GetTickCount64 + QWord(C.SearchSecs) * 1000;
+      BibMatchHook := @HitHook;
+      Total := 0;
+      SetLength(Hits, 0);
+      try
+        B^.SearchFirst(Q, False);
+        while B^.SearchFound and not HitTimedOut do
+        begin
+          if (Total >= Offset) and (Total < Offset + Limit) then
+          begin
+            SetLength(Hits, Length(Hits) + 1);
+            Hits[High(Hits)].Book := B^.GetBook;
+            Hits[High(Hits)].Chapter := B^.GetChapter;
+            Hits[High(Hits)].Verse := B^.GetVerse;
+          end;
+          Inc(Total);
+          B^.SearchNext;
+        end;
+      finally
+        BibMatchHook := nil;
+      end;
+      Complete := not HitTimedOut;
+      { the text of each hit }
+      SetLength(Ranges, 1);
+      S := '';
+      Alt := '';
+      for i := 0 to High(Hits) do
+      begin
+        Ranges[0].Book := Hits[i].Book; Ranges[0].C1 := Hits[i].Chapter; Ranges[0].V1 := Hits[i].Verse;
+        Ranges[0].C2 := Hits[i].Chapter; Ranges[0].V2 := Hits[i].Verse;
+        Ranges[0].Lbl := RangeLabel(B, Ranges[0]);
+        CollectVerses(B, Ranges, 1, Res, Trunc);
+        if (Length(Res) = 0) or (Length(Res[0].Verses) = 0) then Plain := '' else Plain := PlainOf(Res[0].Verses[0].Runs);
+        if Fmt = 'json' then
+        begin
+          if i > 0 then S := S + ',';
+          S := S + '{"ref":' + JsonStr(Ranges[0].Lbl) + ',"book":' + JsonStr(B^.GetBookName(Hits[i].Book)) +
+               ',"chapter":' + IntToStr(Hits[i].Chapter) + ',"verse":' + IntToStr(Hits[i].Verse) +
+               ',"text":' + JsonStr(Plain) + ',"html":' + JsonStr(MarkedHtml(Plain, Hi)) + '}';
+        end
+        else if Fmt = 'html' then
+          S := S + '<p class="mkb-hit"><span class="mkb-hit-ref" data-ref="' + HtmlEsc(Ranges[0].Lbl) + '">' + HtmlEsc(Ranges[0].Lbl) +
+               '</span> ' + MarkedHtml(Plain, Hi) + '</p>' + #10
+        else
+          S := S + Ranges[0].Lbl + ' ' + Plain + #10;
+      end;
+      Alt := LowerCase(BoolToStr(Complete, True));
+      if Fmt = 'json' then
+        Reply(R, 200, 'application/json; charset=utf-8',
+          '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"query":' + JsonStr(Q) + ',"mode":' + JsonStr(Mode) + ',"scope":' + JsonStr(Sc) +
+          ',"total":' + IntToStr(Total) + ',"offset":' + IntToStr(Offset) + ',"limit":' + IntToStr(Limit) + ',"complete":' + Alt +
+          ',"results":[' + S + ']}' + #10)
+      else if Fmt = 'html' then
+        Reply(R, 200, 'text/html; charset=utf-8',
+          '<div class="mkb-results" data-module="' + HtmlEsc(C.Mods[Idx].Name) + '" data-query="' + HtmlEsc(Q) + '" data-total="' + IntToStr(Total) +
+          '" data-offset="' + IntToStr(Offset) + '" data-limit="' + IntToStr(Limit) + '" data-complete="' + Alt + '">' + #10 + S + '</div>' + #10)
+      else
+        Reply(R, 200, 'text/plain; charset=utf-8', S);
+      if (not Complete) and (Fmt = 'text') then R.Body := R.Body + '(the search ran out of time: more hits may exist)' + #10;
+    finally
+      B^.CloseBible;
+      FreeBibObj(B);
+    end;
+  finally
+    Hi.Free;
+    for j := 0 to High(HitRes) do HitRes[j].Free;
+    SetLength(HitRes, 0);
+  end;
+end;
+
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 var E: String;
 begin
@@ -1197,6 +1485,7 @@ begin
   else if E = 'books' then DoBooks(C, Params, R)
   else if E = 'get_chapter' then DoGetChapter(C, Params, R)
   else if E = 'strongs' then DoStrongs(C, Params, R)
+  else if E = 'search' then DoSearch(C, Params, R)
   else Fail(R, 404, 'unknown endpoint ' + E);
 end;
 

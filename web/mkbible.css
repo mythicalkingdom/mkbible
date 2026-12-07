@@ -28,3 +28,9 @@ a.mkb-link { text-decoration: none; border-bottom: 1px dotted #36c; color: inher
 .mkb-tip-strongs { max-width: 26em; max-height: 20em; overflow: auto; }
 .mkb-strongs-entry { margin-bottom: .5em; }
 .mkb-strongs-entry + .mkb-strongs-entry { border-top: 1px solid rgba(128, 128, 128, .35); padding-top: .4em; }
+
+/* search results (/search?format=html) */
+.mkb-hit { margin: .4em 0; }
+.mkb-hit-ref { font-weight: bold; margin-right: .3em; }
+.mkb-mark { background: #fff3a0; color: inherit; border-radius: 2px; }
+@media (prefers-color-scheme: dark) { .mkb-mark { background: #5a4d00; } }

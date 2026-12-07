@@ -39,6 +39,7 @@ Everything is a GET. The same request always gives the same answer, and the answ
 | `?ref=John+3:16-18&v=KJV` | the passage as JSON (`format=json`, the default): plain `text` and styled `runs` for each verse |
 | `...&format=html` | the passage as HTML with `mkb-` classes (below) |
 | `...&format=text` | plain text, a line per verse |
+| `/search?q=love+one+another&v=KJV` | the verses that contain all the words (see Search, below) |
 | `/modules` | the modules that may be served, with description, language and copyright |
 | `/strongs?n=G3107,H8064` | the Strong's dictionary entries (JSON, or `&format=html`); needs `strongs_greek` / `strongs_hebrew` in the configuration |
 | `/books?v=KJV` | the books of a module with chapter and verse counts |
@@ -49,8 +50,28 @@ Everything is a GET. The same request always gives the same answer, and the answ
 you gave it in the configuration (`version` and `module` also work); without it the `default` is used.
 For HTML, `numbers=0`, `notes=0`, `strongs=0`, `headings=0` and `woj=0` (words of Jesus not marked) leave those out, and `lines=verse` starts every verse on a new line instead of running them together in paragraphs.
 
+Every reference in a JSON answer also carries `book`, and `prev` and `next`: the chapter before its first and after its last chapter (`""` at the ends of the Bible), spelled so that they can be passed straight back as `ref`. In HTML they are `data-prev` and `data-next` on the `mkb-ref` element, for "previous / next chapter" links.
+
 Limits (in the configuration) keep a request cheap: `max_verses` per answer (a longer answer is cut short and says
 `"truncated": true`), `max_refs` per request, and a request line is at most 2000 bytes.
+
+### Search
+
+`/search?q=love+one+another&v=KJV` answers with the verses that contain **all** the words, as whole words, ignoring case.
+
+| parameter | |
+|---|---|
+| `q` | words, and `"quoted phrases"` (up to eight); `lov*` matches any word that starts with `lov` |
+| `mode` | `all` (default), `any` (at least one of the words) or `regex` (`q` is a regular expression; only when `search_regex = 1`) |
+| `scope`, `book` | `scope=ot` or `nt`; or `book=john` for one book; default the whole Bible |
+| `limit`, `offset` | a page of hits: `limit` (default 25, at most `max_results`) and where to start; `total` in the answer is the number of all hits |
+| `format` | `json` (default; each hit has `ref`, `book`, `chapter`, `verse`, `text` and `html` with the hits in `<mark class="mkb-mark">`), `html` (`<p class="mkb-hit">` per verse in a `mkb-results` element) or `text` |
+
+A search reads a whole Bible, which takes up to a few seconds of processor time, so it is the one request worth
+protecting: `search_secs` (default 5) ends a search that takes too long (the answer then says `"complete": false`),
+`search = 0` turns it off, and a rate limit in the web server is wise on a public site, for example in Apache
+`mod_ratelimit`/`mod_evasive`, or in nginx `limit_req_zone` for `/cgi-bin/mkbible-web`. Identical requests are cached
+by browsers and proxies for the `cache` time.
 
 ### The HTML
 

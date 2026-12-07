@@ -19,6 +19,13 @@ default = KJV
 max_verses = 200
 max_refs = 10
 
+# Search (/search).  max_results: most hits in one answer; search_secs: a search stops after this long;
+# search = 0 turns it off; search_regex = 1 allows mode=regex (a regular expression can be slow, so it is off by default).
+max_results = 50
+search_secs = 5
+search = 1
+search_regex = 0
+
 # Browsers on other sites may call this (Access-Control-Allow-Origin); empty = only your own site.
 cors = *
 
