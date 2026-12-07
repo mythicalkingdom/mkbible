@@ -938,7 +938,7 @@ end;
 
 procedure DoPassage(const C: TWebConfig; Params: TStrings; out R: TWebReply);
 var
-  Idx, i, j: Integer;
+  Idx, i, j, Book, Ch: Integer;
   B: AbsBibPtr;
   Ranges: TRanges;
   Res: TRefResults;
@@ -950,7 +950,7 @@ begin
   if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
   Ref := Params.Values['ref'];
   if Ref = '' then Ref := Params.Values['q'];
-  if Trim(Ref) = '' then begin Fail(R, 400, 'no reference: use ref=John+3:16'); Exit; end;
+  if (Trim(Ref) = '') and (Params.Values['book'] = '') then begin Fail(R, 400, 'no reference: use ref=John+3:16 or book=john&chapter=3'); Exit; end;
   if Length(Ref) > 300 then begin Fail(R, 414, 'reference too long'); Exit; end;
   Fmt := LowerCase(Params.Values['format']);
   if Fmt = '' then Fmt := 'json';
@@ -958,7 +958,18 @@ begin
   B := OpenServed(C, Idx);
   if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
   try
-    if not ParseRefs(B, Ref, C.MaxRefs, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
+    if Trim(Ref) = '' then
+    begin
+      { book=lev&chapter=6: a whole chapter (a ref "Jude 1" would mean verse 1 of a one chapter book) }
+      Book := B^.FindBook(Ordinal(Params.Values['book']));
+      Ch := StrToIntDef(Params.Values['chapter'], 0);
+      if Book = 0 then begin Fail(R, 400, 'unknown book'); Exit; end;
+      if (Ch < 1) or (Ch > B^.GetChapterCount(Book)) then begin Fail(R, 400, 'no such chapter'); Exit; end;
+      SetLength(Ranges, 1);
+      Ranges[0].Book := Book; Ranges[0].C1 := Ch; Ranges[0].V1 := 0; Ranges[0].C2 := Ch; Ranges[0].V2 := 0;
+      Ranges[0].Lbl := B^.GetBookName(Book) + ' ' + IntToStr(Ch);
+    end
+    else if not ParseRefs(B, Ref, C.MaxRefs, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
     CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
     O.Numbers := Flag(Params, 'numbers', True);
     O.Notes := Flag(Params, 'notes', True);
