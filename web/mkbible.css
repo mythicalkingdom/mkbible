@@ -6,6 +6,9 @@
 .mkb-woj { color: #b22222; }
 .mkb-head { margin: .8em 0 .3em 0; font-size: 1em; font-style: italic; }
 .mkb-note { color: #777; cursor: help; font-size: .75em; }
+/* What copying leaves out: footnote marks are not copied.  Verse numbers are (as shipped); to leave them out as well,
+   add  .mkb-vn { user-select: none; -webkit-user-select: none; }  or to copy the marks, remove the .mkb-note line below. */
+.mkb-note { user-select: none; -webkit-user-select: none; }
 .mkb-strong { color: inherit; text-decoration: none; }
 .mkb-strong:hover { background: rgba(120, 120, 200, .15); border-radius: 2px; }
 a.mkb-link { text-decoration: none; border-bottom: 1px dotted #36c; color: inherit; cursor: help; }

@@ -63,6 +63,8 @@ Limits (in the configuration) keep a request cheap: `max_verses` per answer (a l
 `mkb-note` footnote marks (the note is the `title`), `mkb-strong` words with a Strong's number (`data-strong`, and a
 link when `strongs_url` is set). `mkbible.css` has defaults; style them as you like. All text is escaped.
 
+What a reader gets when copying text is also a matter of CSS. As shipped, footnote marks are not copied (`.mkb-note { user-select: none }`) and verse numbers are; put the same rule on `.mkb-vn` to leave the numbers out too, or remove it from `.mkb-note` to copy the marks.
+
 ## Hover verses
 
     <link rel="stylesheet" href="/mkbible.css">
