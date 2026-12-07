@@ -40,6 +40,7 @@ Everything is a GET. The same request always gives the same answer, and the answ
 | `...&format=html` | the passage as HTML with `mkb-` classes (below) |
 | `...&format=text` | plain text, a line per verse |
 | `/modules` | the modules that may be served, with description, language and copyright |
+| `/strongs?n=G3107,H8064` | the Strong's dictionary entries (JSON, or `&format=html`); needs `strongs_greek` / `strongs_hebrew` in the configuration |
 | `/books?v=KJV` | the books of a module with chapter and verse counts |
 | `/get_chapter.html?version=ASV&book=lev&chapter=6` | the answer of the old Node `bible-server`, for pages written for it |
 
@@ -70,6 +71,8 @@ link when `strongs_url` is set). `mkbible.css` has defaults; style them as you l
 With `data-detect="1"` the script finds references in the page text (`John 3:16`, `Rom 8:28-30 (ASV)`: a module in
 parentheses after the reference is used for that reference) and makes them hoverable. Headings are scanned too; add `data-skip-headings="1"` to leave them alone, or `data-skip="..."` (a CSS selector) to choose exactly what is skipped. Or mark your own:
 `<span data-ref="John 3:16" data-version="ASV">...</span>`. It works on hover, focus and touch; `Escape` closes it.
+
+Add `data-strongs="1"` and hovering (or tapping) a word that carries a Strong's number shows its dictionary entry from your own server, no outside site involved: install the dictionaries (`mkbible-modules install StrongsGreek StrongsHebrew`) and name them in the configuration. Leave out `strongs_url` unless you want the words to be links as well.
 
 ## Safety
 

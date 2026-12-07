@@ -25,5 +25,12 @@ cors = *
 # How long browsers and proxies may keep an answer, in seconds (chapter text never changes).
 cache = 86400
 
+# Strong's dictionaries, for the /strongs request and the popup of mkbible.js (data-strongs="1").  Install them with
+#   mkbible-modules --root /var/lib/mkbible/mods install StrongsGreek StrongsHebrew
+# Without these lines /strongs answers "not configured" and everything else works as before.
+strongs_greek = StrongsGreek
+strongs_hebrew = StrongsHebrew
+
 # Link for Strong's numbers in html output; %s is the number (H1234 or G26).  Empty = no links.
-strongs_url = https://www.blueletterbible.org/lexicon/%s/kjv/tr/0-1/
+# (with the popup you do not need this; with it the words become links to that address instead)
+# strongs_url = https://www.blueletterbible.org/lexicon/%s/kjv/tr/0-1/

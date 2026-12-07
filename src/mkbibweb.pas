@@ -30,6 +30,8 @@ type
     Cors: String;              { Access-Control-Allow-Origin, '' = none }
     CacheSecs: Integer;        { Cache-Control max-age }
     StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
+    GreekDict, HebrewDict: String;       { names of the Strong's dictionaries (strongs_greek, strongs_hebrew) }
+    GreekConf, HebrewConf: String;       { their conf files, '' when not installed }
   end;
 
   TWebReply = record
@@ -45,7 +47,7 @@ procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: S
 
 implementation
 
-uses MKBibMod, MKBibAbs, MKBibAny, MKBibMkp;
+uses MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
 
 { ================================================================ text helpers }
 
@@ -214,6 +216,7 @@ begin
   C.Cors := '*';
   C.CacheSecs := 86400;
   C.StrongsUrl := '';
+  C.GreekDict := ''; C.HebrewDict := ''; C.GreekConf := ''; C.HebrewConf := '';
   L := TStringList.Create;
   try
     try
@@ -248,6 +251,8 @@ begin
       else if K = 'cors' then C.Cors := V
       else if K = 'cache' then C.CacheSecs := StrToIntDef(V, C.CacheSecs)
       else if K = 'strongs_url' then C.StrongsUrl := V
+      else if K = 'strongs_greek' then C.GreekDict := V
+      else if K = 'strongs_hebrew' then C.HebrewDict := V
       else begin Err := 'line ' + IntToStr(i + 1) + ': unknown setting ' + K; Exit; end;
     end;
   finally
@@ -262,6 +267,11 @@ begin
   for N := 0 to High(C.Mods) do
     for i := 0 to High(C.Paths) do
       if C.Mods[N].Conf = '' then C.Mods[N].Conf := FindConf(C.Paths[i], C.Mods[N].Name);
+  for i := 0 to High(C.Paths) do
+  begin
+    if (C.GreekConf = '') and (C.GreekDict <> '') then C.GreekConf := FindConf(C.Paths[i], C.GreekDict);
+    if (C.HebrewConf = '') and (C.HebrewDict <> '') then C.HebrewConf := FindConf(C.Paths[i], C.HebrewDict);
+  end;
   if Length(C.Mods) = 0 then begin Err := 'no module lines: nothing to serve'; Exit; end;
   if C.Default = '' then C.Default := C.Mods[0].Name;
   if C.MaxVerses < 1 then C.MaxVerses := 1;
@@ -295,6 +305,12 @@ begin
       end;
       FreeBibObj(B);
     end;
+  if C.GreekDict <> '' then
+    if C.GreekConf = '' then begin Report.Add('MISSING  Strong''s Greek dictionary ' + C.GreekDict); Result := False; end
+    else Report.Add('ok       Strong''s Greek: ' + C.GreekDict);
+  if C.HebrewDict <> '' then
+    if C.HebrewConf = '' then begin Report.Add('MISSING  Strong''s Hebrew dictionary ' + C.HebrewDict); Result := False; end
+    else Report.Add('ok       Strong''s Hebrew: ' + C.HebrewDict);
   Report.Add('default module: ' + C.Default);
 end;
 
@@ -1100,6 +1116,77 @@ begin
   end;
 end;
 
+{ /strongs?n=G3107,H8064 : the entries of the Strong's dictionaries named in the configuration }
+procedure DoStrongs(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Nums: TStringList;
+  i, j, Idx, K: Integer;
+  Dc: AbsDictPtr;
+  Conf, Num, Fmt, S, H, Raw: String;
+  Runs: TRuns;
+  V: TVerses;
+  O: THtmlOpts;
+  Ok: Boolean;
+begin
+  if (C.GreekConf = '') and (C.HebrewConf = '') then begin Fail(R, 404, 'no Strong''s dictionary is configured'); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'html') then begin Fail(R, 400, 'format is json or html'); Exit; end;
+  Nums := TStringList.Create;
+  try
+    Nums.Delimiter := ',';
+    Nums.StrictDelimiter := True;
+    Nums.DelimitedText := StringReplace(Trim(Params.Values['n']), ' ', ',', [rfReplaceAll]);
+    for i := Nums.Count - 1 downto 0 do if Trim(Nums[i]) = '' then Nums.Delete(i);
+    if Nums.Count = 0 then begin Fail(R, 400, 'no number: use n=G3107'); Exit; end;
+    if Nums.Count > 6 then begin Fail(R, 400, 'at most 6 numbers'); Exit; end;
+    O.Numbers := False; O.Notes := False; O.Strongs := False; O.Headings := True; O.Woj := False;
+    O.VerseLines := False; O.StrongsUrl := '';
+    S := '';
+    H := '';
+    for i := 0 to Nums.Count - 1 do
+    begin
+      Num := UpperCase(Trim(Nums[i]));
+      { G or H and 1 to 5 digits, nothing else: the number is used as a lookup key only }
+      Ok := (Length(Num) in [2..6]) and (Num[1] in ['G', 'H']);
+      for j := 2 to Length(Num) do if not (Num[j] in ['0'..'9']) then Ok := False;
+      if not Ok then begin Fail(R, 400, 'not a Strong''s number: ' + Nums[i]); Exit; end;
+      if Num[1] = 'G' then Conf := C.GreekConf else Conf := C.HebrewConf;
+      Raw := '';
+      SetLength(Runs, 0);
+      if Conf <> '' then
+      begin
+        Dc := NewDictObj(Conf);
+        if Dc^.OpenBible = bibOk then
+        begin
+          Idx := Dc^.FindKey(Num);
+          if Idx > 0 then
+          begin
+            Raw := Dc^.GetEntryAt(Idx);
+            EventsToRuns(MkpToEvents(Raw, Dc^.GetMkpFormat), Runs);
+            TidyRuns(Runs);
+          end;
+          Dc^.CloseBible;
+        end;
+        FreeDictObj(Dc);
+      end;
+      if i > 0 then S := S + ',';
+      S := S + '{"number":' + JsonStr(Num) + ',"found":' + LowerCase(BoolToStr(Length(Runs) > 0, True)) +
+           ',"text":' + JsonStr(PlainOf(Runs)) + ',"runs":' + RunsJson(Runs) + '}';
+      SetLength(V, 1);
+      V[0].Chapter := 0; V[0].Verse := 0; V[0].Runs := Runs;
+      if Length(Runs) > 0 then
+        H := H + '<div class="mkb-strongs-entry" data-strong="' + HtmlEsc(Num) + '">' + #10 + VersesHtml(V, O) + '</div>' + #10
+      else
+        H := H + '<div class="mkb-strongs-entry" data-strong="' + HtmlEsc(Num) + '"><p class="mkb-p">No entry for ' + HtmlEsc(Num) + '.</p></div>' + #10;
+    end;
+    if Fmt = 'html' then Reply(R, 200, 'text/html; charset=utf-8', H)
+    else Reply(R, 200, 'application/json; charset=utf-8', '{"strongs":[' + S + ']}' + #10);
+  finally
+    Nums.Free;
+  end;
+end;
+
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 var E: String;
 begin
@@ -1109,6 +1196,7 @@ begin
   else if E = 'modules' then DoModules(C, R)
   else if E = 'books' then DoBooks(C, Params, R)
   else if E = 'get_chapter' then DoGetChapter(C, Params, R)
+  else if E = 'strongs' then DoStrongs(C, Params, R)
   else Fail(R, 404, 'unknown endpoint ' + E);
 end;
 

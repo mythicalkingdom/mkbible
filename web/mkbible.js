@@ -9,6 +9,8 @@
     data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, select)
     data-skip-headings  "1": also leave the headings (h1 to h6) alone; by default references in headings are found
     data-notes     "1": show footnote marks in the popup (default off)
+    data-strongs   "1": hovering over (or tapping) a word marked with a Strong's number (class mkb-strong, as mkbible-web
+                   writes it when strongs is on) shows the dictionary entry; the server needs strongs_greek / strongs_hebrew
 
     A reference of your own: <span data-ref="John 3:16" data-version="ASV">...</span> (any element, or a link).
     Hover (or tap, or focus) shows the passage; Escape or a click elsewhere closes it.  Plain JavaScript, no libraries. */
@@ -49,11 +51,8 @@
     '(?:\\s?[-–]\\s?' + num + '(?::' + num + ')?)?(?:\\s?,\\s?' + num + '(?:\\s?[-–]\\s?' + num + ')?)*)?' +
     '(?:\\s?\\(([A-Za-z][A-Za-z0-9]{1,14})\\))?', 'g');
 
-  function request(ref, ver, cb) {
-    var key = ver + '|' + ref;
+  function fetchHtml(key, url, cb) {
     if (cache[key]) { cb(cache[key]); return; }
-    var url = server + (server.indexOf('?') < 0 ? '?' : '&') + 'ref=' + encodeURIComponent(ref) +
-      (ver ? '&v=' + encodeURIComponent(ver) : '') + '&format=html&strongs=0&headings=0' + (showNotes ? '' : '&notes=0');
     var x = new XMLHttpRequest();
     x.open('GET', url);
     x.onload = function () {
@@ -69,6 +68,17 @@
     };
     x.onerror = function () { cb({ ok: false, html: '<span class="mkb-tip-err">could not reach the Bible server</span>' }); };
     x.send();
+  }
+
+  function request(ref, ver, cb) {
+    var url = server + (server.indexOf('?') < 0 ? '?' : '&') + 'ref=' + encodeURIComponent(ref) +
+      (ver ? '&v=' + encodeURIComponent(ver) : '') + '&format=html&strongs=0&headings=0' + (showNotes ? '' : '&notes=0');
+    fetchHtml(ver + '|' + ref, url, cb);
+  }
+
+  function requestStrongs(nums, cb) {
+    var url = server + (server.indexOf('?') < 0 ? '?' : '&') + 'do=strongs&format=html&n=' + encodeURIComponent(nums);
+    fetchHtml('S|' + nums, url, cb);
   }
 
   function closeTip() {
@@ -101,6 +111,24 @@
       tip.className = 'mkb-tip';
       tip.setAttribute('role', 'tooltip');
       tip.innerHTML = '<div class="mkb-tip-title">' + ref.replace(/</g, '&lt;') + '</div>' + r.html;
+      tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+      tip.addEventListener('mouseleave', scheduleHide);
+      document.body.appendChild(tip);
+      place(el);
+    });
+  }
+
+  function openStrong(el) {
+    var nums = (el.getAttribute('data-strong') || '').replace(/\s+/g, ',');
+    if (!nums || tipFor === el) return;
+    closeTip();
+    tipFor = el;
+    requestStrongs(nums, function (r) {
+      if (tipFor !== el) return;
+      tip = document.createElement('div');
+      tip.className = 'mkb-tip mkb-tip-strongs';
+      tip.setAttribute('role', 'tooltip');
+      tip.innerHTML = '<div class="mkb-tip-title">Strong\'s ' + nums.replace(/,/g, ', ').replace(/</g, '&lt;') + '</div>' + r.html;
       tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
       tip.addEventListener('mouseleave', scheduleHide);
       document.body.appendChild(tip);
@@ -160,15 +188,38 @@
     });
   }
 
+  function hookStrongs(root) {
+    var inRoot = function (el) { return !root || root.contains(el); };
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target.closest && e.target.closest('.mkb-strong');
+      if (!el || !inRoot(el)) return;
+      clearTimeout(hideTimer);
+      clearTimeout(showTimer);
+      showTimer = setTimeout(function () { openStrong(el); }, 300);
+    });
+    document.addEventListener('mouseout', function (e) {
+      var el = e.target.closest && e.target.closest('.mkb-strong');
+      if (el && inRoot(el)) scheduleHide();
+    });
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest && e.target.closest('.mkb-strong');
+      if (!el || !inRoot(el)) return;
+      if (el.tagName === 'A' && el.getAttribute('href')) return;     // a real link keeps working
+      e.preventDefault();
+      openStrong(el);
+    });
+  }
+
   function init() {
     var root = document.querySelector(script.getAttribute('data-root') || 'body') || document.body;
     if (script.getAttribute('data-detect') === '1') detect(root);
+    if (script.getAttribute('data-strongs') === '1' && !window.__mkbStrongs) { window.__mkbStrongs = true; hookStrongs(root); }
     var els = document.querySelectorAll('[data-ref]');
     for (var i = 0; i < els.length; i++) hook(els[i]);
   }
 
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTip(); });
-  document.addEventListener('click', function (e) { if (tip && !tip.contains(e.target) && !(e.target.closest && e.target.closest('[data-ref]'))) closeTip(); });
+  document.addEventListener('click', function (e) { if (tip && !tip.contains(e.target) && !(e.target.closest && e.target.closest('[data-ref], .mkb-strong'))) closeTip(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.mkbible = { rescan: init };
 })();
