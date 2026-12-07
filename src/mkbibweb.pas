@@ -572,7 +572,7 @@ begin
       else begin Code := Copy(Lines[i], 1, P - 1); Arg := Copy(Lines[i], P + 1, MaxInt); end;
       if Code = 'T' then
       begin
-        if InNote then begin if not InXref then NoteTxt := NoteTxt + Arg end
+        if InNote then begin if (not InXref) or XNote then NoteTxt := NoteTxt + Arg end
         else if InHead then HeadTxt := HeadTxt + Arg
         else if Arg <> '' then
         begin
@@ -641,12 +641,22 @@ begin
 end;
 
 function PlainOf(const A: TRuns): String;
-var i: Integer;
+var i: Integer; Gap: Boolean; T: String;
 begin
   Result := '';
+  Gap := False;      { a note came between two pieces of text that touch: words must not run together }
   for i := 0 to High(A) do
     case A[i].Kind of
-      rkText: Result := Result + A[i].Txt;
+      rkText:
+        begin
+          T := A[i].Txt;
+          if Gap and (Result <> '') and (Result[Length(Result)] <> ' ') and (T <> '') and
+             not (T[1] in [' ', ',', '.', ';', ':', '!', '?', ')', ']']) and (Copy(T, 1, 3) <> #$E2#$80#$9D) and
+             (Copy(T, 1, 3) <> #$E2#$80#$99) and (Copy(T, 1, 2) <> #$C2#$BB) then Result := Result + ' ';
+          Gap := False;
+          Result := Result + T;
+        end;
+      rkNote: Gap := True;
       rkLine, rkPara: if (Result <> '') and (Result[Length(Result)] <> ' ') then Result := Result + ' ';
     end;
   Result := Trim(Squeeze(Result));
@@ -795,6 +805,8 @@ var
   r, c, v, V1, V2, N, Total: Integer;
   Raw, Hd: String;
   Item: TVerse;
+  HRuns: TRuns;
+  h: Integer;
 begin
   SetLength(Res, 0);
   Trunc := False;
@@ -822,7 +834,14 @@ begin
         if v = 1 then
         begin
           Hd := B^.GetHeading;
-          if Hd <> '' then EventsToRuns(MkpToEvents(Hd, B^.GetMkpFormat), Item.Runs);
+          if Hd <> '' then
+          begin
+            { only the headings of the chapter introduction; the rest (speaker labels ...) is not verse text }
+            SetLength(HRuns, 0);
+            EventsToRuns(MkpToEvents(Hd, B^.GetMkpFormat), HRuns);
+            for h := 0 to High(HRuns) do
+              if HRuns[h].Kind = rkHead then PushRun(Item.Runs, HRuns[h]);
+          end;
         end;
         EventsToRuns(MkpToEvents(Raw, B^.GetMkpFormat), Item.Runs);
         TidyRuns(Item.Runs);
@@ -1016,7 +1035,9 @@ begin
     Ch := StrToIntDef(Params.Values['chapter'], 0);
     if Book = 0 then begin Fail(R, 400, 'unknown book'); Exit; end;
     if (Ch < 1) or (Ch > B^.GetChapterCount(Book)) then begin Fail(R, 400, 'no such chapter'); Exit; end;
-    if not ParseRefs(B, B^.GetBookOSIS(Book) + ' ' + IntToStr(Ch), 1, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
+    SetLength(Ranges, 1);       { the whole chapter (a ref "Jude 1" would mean verse 1 of a one chapter book) }
+    Ranges[0].Book := Book; Ranges[0].C1 := Ch; Ranges[0].V1 := 0; Ranges[0].C2 := Ch; Ranges[0].V2 := 0;
+    Ranges[0].Lbl := B^.GetBookName(Book) + ' ' + IntToStr(Ch);
     CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
     S := '[';
     N := 0;
