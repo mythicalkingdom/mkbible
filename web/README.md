@@ -71,7 +71,9 @@ What a reader gets when copying text is also a matter of CSS. As shipped, footno
     <script src="/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer></script>
 
 With `data-detect="1"` the script finds references in the page text (`John 3:16`, `Rom 8:28-30 (ASV)`: a module in
-parentheses after the reference is used for that reference) and makes them hoverable. Headings are scanned too; add `data-skip-headings="1"` to leave them alone, or `data-skip="..."` (a CSS selector) to choose exactly what is skipped. Or mark your own:
+parentheses after the reference is used for that reference) and makes them hoverable. For a page about one book, `data-book="1 Timothy"` also finds references that leave the book out (`1:3-7`, `3:16`), and with `data-chapter="1"` as well, verse references like `v3`, `vv. 9,10` or `verse 12` (the book and chapter of the page). Times like `10:30 am` are ignored.
+
+Headings are scanned too; add `data-skip-headings="1"` to leave them alone, or `data-skip="..."` (a CSS selector) to choose exactly what is skipped. Or mark your own:
 `<span data-ref="John 3:16" data-version="ASV">...</span>`. It works on hover, focus and touch; `Escape` closes it.
 
 Add `data-strongs="1"` and hovering (or tapping) a word that carries a Strong's number shows its dictionary entry from your own server, no outside site involved: install the dictionaries (`mkbible-modules install StrongsGreek StrongsHebrew`) and name them in the configuration. Leave out `strongs_url` unless you want the words to be links as well.

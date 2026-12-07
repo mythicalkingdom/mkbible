@@ -6,6 +6,8 @@
     data-version   the module used when a reference names none (default: the server's default)
     data-detect    "1": find references such as "John 3:16" or "Rom 8:28-30 (ASV)" in the page text and make them hoverable
     data-root      CSS selector of the part of the page to scan (default: body)
+    data-book      the book the page is about, e.g. "1 Timothy": then 1:3-7 and 3:16 (without a book name) are found too
+    data-chapter   with data-book: the chapter the page is about, so that v3, vv. 9,10 and verses 4-6 are found as well
     data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, select)
     data-skip-headings  "1": also leave the headings (h1 to h6) alone; by default references in headings are found
     data-notes     "1": show footnote marks in the popup (default off)
@@ -152,7 +154,14 @@
     }, { passive: false });
   }
 
-  function detect(root) {
+  // References that leave out the book (1:3-7, v3, vv. 9,10) mean the book and chapter of the page, when it says so
+  var defBook = script.getAttribute('data-book') || '';
+  var defChapter = script.getAttribute('data-chapter') || '';
+  var rest = '(?:\\s?[-\u2013]\\s?\\d{1,3})?(?:\\s?,\\s?\\d{1,3}(?:\\s?[-\u2013]\\s?\\d{1,3})?)*';
+  var bareRe = new RegExp('\\b(\\d{1,3}):(\\d{1,3})(?:\\s?[-\u2013]\\s?\\d{1,3}(?::\\d{1,3})?)?(?:\\s?,\\s?\\d{1,3}(?:\\s?[-\u2013]\\s?\\d{1,3})?)*(?!\\s?[AaPp]\\.?[Mm]\\b)', 'g');   // not a time of day
+  var verseRe = new RegExp('\\b(?:[Vv]{1,2}|[Vv]ss?|[Vv]erses?)\\.?\\s?(\\d{1,3})' + rest, 'g');
+
+  function detect(root, re, build) {
     var skip = script.getAttribute('data-skip') || 'a, code, pre, script, style, textarea, input, select, .mkb-tip, [data-ref]';
     if (script.getAttribute('data-skip-headings') === '1') skip += ', h1, h2, h3, h4, h5, h6';
     var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -166,18 +175,17 @@
     while ((n = w.nextNode())) nodes.push(n);
     nodes.forEach(function (t) {
       var text = t.nodeValue, m, last = 0, frag = null;
-      refRe.lastIndex = 0;
-      while ((m = refRe.exec(text))) {
+      re.lastIndex = 0;
+      while ((m = re.exec(text))) {
+        var info = build(m);
+        if (!info) continue;
         if (!frag) frag = document.createDocumentFragment();
         if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
         var a = document.createElement('a');
-        var ver = m[1] || '';
-        var shown = m[0];
-        var ref = ver ? shown.replace(/\s?\([^)]*\)$/, '') : shown;
         a.className = 'mkb-link';
-        a.setAttribute('data-ref', ref.replace(/\s+/g, ' '));
-        if (ver) a.setAttribute('data-version', ver);
-        a.textContent = shown;
+        a.setAttribute('data-ref', info.ref.replace(/\s+/g, ' '));
+        if (info.ver) a.setAttribute('data-version', info.ver);
+        a.textContent = m[0];
         frag.appendChild(a);
         last = m.index + m[0].length;
       }
@@ -185,6 +193,20 @@
         if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
         t.parentNode.replaceChild(frag, t);
       }
+    });
+  }
+
+  function detectAll(root) {
+    // 1. full references: John 3:16, Rom 8:28-30 (ASV)
+    detect(root, refRe, function (m) {
+      var ver = m[1] || '';
+      return { ref: ver ? m[0].replace(/\s?\([^)]*\)$/, '') : m[0], ver: ver };
+    });
+    // 2. 1:3-7 and 3:16 in a page about one book
+    if (defBook) detect(root, bareRe, function (m) { return { ref: defBook + ' ' + m[0] }; });
+    // 3. v3, vv. 9,10 in a page about one chapter
+    if (defBook && defChapter) detect(root, verseRe, function (m) {
+      return { ref: defBook + ' ' + defChapter + ':' + m[0].replace(/^[A-Za-z]+\.?\s?/, '') };
     });
   }
 
@@ -212,7 +234,7 @@
 
   function init() {
     var root = document.querySelector(script.getAttribute('data-root') || 'body') || document.body;
-    if (script.getAttribute('data-detect') === '1') detect(root);
+    if (script.getAttribute('data-detect') === '1') detectAll(root);
     if (script.getAttribute('data-strongs') === '1' && !window.__mkbStrongs) { window.__mkbStrongs = true; hookStrongs(root); }
     var els = document.querySelectorAll('[data-ref]');
     for (var i = 0; i < els.length; i++) hook(els[i]);
