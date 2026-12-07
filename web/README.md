@@ -46,7 +46,7 @@ Everything is a GET. The same request always gives the same answer, and the answ
 `ref` takes what people write: `John 3:16`, `1 Cor 13`, `Rom 8:28-30`, `Gen 1:1-2:3`, `Jude 5`, `Ps 23.1-6`,
 `Matt 5:3,5-7`, `First John 4:8`, several of them separated by `;`. `v` is the module name or one of the aliases
 you gave it in the configuration (`version` and `module` also work); without it the `default` is used.
-For HTML, `numbers=0`, `notes=0`, `strongs=0` and `headings=0` leave those out.
+For HTML, `numbers=0`, `notes=0`, `strongs=0`, `headings=0` and `woj=0` (words of Jesus not marked) leave those out, and `lines=verse` starts every verse on a new line instead of running them together in paragraphs.
 
 Limits (in the configuration) keep a request cheap: `max_verses` per answer (a longer answer is cut short and says
 `"truncated": true`), `max_refs` per request, and a request line is at most 2000 bytes.

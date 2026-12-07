@@ -716,7 +716,7 @@ end;
 
 type
   THtmlOpts = record
-    Numbers, Notes, Strongs, Headings: Boolean;
+    Numbers, Notes, Strongs, Headings, Woj, VerseLines: Boolean;
     StrongsUrl: String;
   end;
 
@@ -776,6 +776,7 @@ begin
   begin
     if (V[i].Verse = 1) and (i > 0) then Num := IntToStr(V[i].Chapter) + ':1' else Num := IntToStr(V[i].Verse);
     NumPending := True;
+    if O.VerseLines then CloseP;
     for j := 0 to High(V[i].Runs) do
     begin
       R := V[i].Runs[j];
@@ -803,6 +804,7 @@ begin
             T := HtmlEsc(R.Txt);
             if R.Ital then T := '<i class="mkb-add">' + T + '</i>';
             if R.Bold then T := '<b>' + T + '</b>';
+            if R.Jesus and not O.Woj then R.Jesus := False;
             if R.Jesus and not WojOpen then begin Result := Result + '<span class="mkb-woj">'; WojOpen := True; end
             else if (not R.Jesus) and WojOpen then CloseWoj;
             if (R.Strong <> '') and O.Strongs then T := StrongLink(O, R.Strong, T);
@@ -1002,6 +1004,8 @@ begin
     O.Notes := Flag(Params, 'notes', True);
     O.Strongs := Flag(Params, 'strongs', True);
     O.Headings := Flag(Params, 'headings', True);
+    O.Woj := Flag(Params, 'woj', True);
+    O.VerseLines := LowerCase(Params.Values['lines']) = 'verse';
     O.StrongsUrl := C.StrongsUrl;
     Labels := '';
     for i := 0 to High(Res) do
