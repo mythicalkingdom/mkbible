@@ -37,6 +37,12 @@ and its menu entry when it was built), `make check` runs the regression suite.
 Needs Free Pascal 3.2 and `libsqlite3` at run time (MySword, theWord).  `NOTES` on formats that were looked at and
 left alone (vendor-protected libraries) are not part of this repository.
 
+## Bible text for web sites: mkbible-web
+
+`mkbible-web` is a small CGI program that serves verses, passages and chapters from a configurable list of modules as
+JSON, HTML or text; `mkbible.js` shows verses when a reader hovers over a reference on any page; and
+`mkbible-modules` installs and updates Sword modules from a terminal (made for servers). See [web/README.md](web/README.md).
+
 ## The mkbiblet reader
 
 ![mkbiblet showing Genesis 1](docs/mkbiblet.png)

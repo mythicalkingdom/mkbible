@@ -1,0 +1,120 @@
+program mkbibleweb;
+{$mode objfpc}{$H+}
+{ mkbible-web: Bible passages for web pages, as a CGI program (Apache, nginx with fcgiwrap, ...).
+
+    mkbible-web.cgi?ref=John+3:16-18&v=KJV&format=html           (CGI: the query comes from the server)
+    mkbible-web --conf FILE --query 'ref=John+3:16&v=KJV'        (command line: try a request)
+    mkbible-web --conf FILE --check                              (check the configuration and the modules)
+
+  The configuration file is --conf FILE, else $MKBIBLE_WEB_CONF, else mkbible-web.conf next to the program,
+  else /etc/mkbible-web.conf.  See docs/mkbible-web.md. }
+
+uses SysUtils, Classes, mkbibweb;
+
+function FindConfFile(const Given: String): String;
+var Dir: String;
+begin
+  Result := Given;
+  if Result <> '' then Exit;
+  Result := GetEnvironmentVariable('MKBIBLE_WEB_CONF');
+  if Result <> '' then Exit;
+  Dir := ExtractFilePath(ParamStr(0));
+  Result := Dir + 'mkbible-web.conf';
+  if FileExists(Result) then Exit;
+  Result := '/etc/mkbible-web.conf';
+end;
+
+procedure Emit(const Status: Integer; const CT, Body: String; const C: TWebConfig; Head: Boolean);
+var Reason: String;
+begin
+  case Status of
+    200: Reason := 'OK';
+    400: Reason := 'Bad Request';
+    404: Reason := 'Not Found';
+    405: Reason := 'Method Not Allowed';
+    413: Reason := 'Payload Too Large';
+    414: Reason := 'URI Too Long';
+  else Reason := 'Error';
+  end;
+  Write('Status: ', Status, ' ', Reason, #13#10);
+  Write('Content-Type: ', CT, #13#10);
+  if C.Cors <> '' then Write('Access-Control-Allow-Origin: ', C.Cors, #13#10);
+  if (Status = 200) and (C.CacheSecs > 0) then Write('Cache-Control: public, max-age=', C.CacheSecs, #13#10)
+  else Write('Cache-Control: no-store', #13#10);
+  Write('X-Content-Type-Options: nosniff', #13#10);
+  Write(#13#10);
+  if not Head then Write(Body);
+end;
+
+var
+  ConfName, Query, Endpoint, Err, Method, PathInfo: String;
+  Conf: TWebConfig;
+  Params, Report: TStringList;
+  Reply: TWebReply;
+  i, P: Integer;
+  CheckOnly, Cli: Boolean;
+begin
+  ConfName := ''; Query := ''; CheckOnly := False; Cli := False; Endpoint := '';
+  i := 1;
+  while i <= ParamCount do
+  begin
+    if (ParamStr(i) = '--conf') and (i < ParamCount) then begin Inc(i); ConfName := ParamStr(i); end
+    else if (ParamStr(i) = '--query') and (i < ParamCount) then begin Inc(i); Query := ParamStr(i); Cli := True; end
+    else if (ParamStr(i) = '--endpoint') and (i < ParamCount) then begin Inc(i); Endpoint := ParamStr(i); end
+    else if ParamStr(i) = '--check' then CheckOnly := True
+    else begin WriteLn('usage: mkbible-web [--conf FILE] (--check | --query "ref=John+3:16&v=KJV" [--endpoint modules|books|get_chapter])'); Halt(2); end;
+    Inc(i);
+  end;
+  ConfName := FindConfFile(ConfName);
+  if not LoadWebConfig(ConfName, Conf, Err) then
+  begin
+    if CheckOnly or Cli then begin WriteLn(ConfName, ': ', Err); Halt(1); end;
+    Emit(500, 'application/json; charset=utf-8', '{"error":"server is not configured"}' + #10, Conf, False);
+    Halt(0);
+  end;
+  if CheckOnly then
+  begin
+    Report := TStringList.Create;
+    try
+      if CheckWebConfig(Conf, Report) then Report.Add('all modules are ready') else Report.Add('there are problems');
+      Write(Report.Text);
+      if Pos('problems', Report.Text) > 0 then Halt(1);
+    finally
+      Report.Free;
+    end;
+    Halt(0);
+  end;
+  Method := GetEnvironmentVariable('REQUEST_METHOD');
+  if not Cli then
+  begin
+    Query := GetEnvironmentVariable('QUERY_STRING');
+    if Method = '' then Method := 'GET';
+    if (Method <> 'GET') and (Method <> 'HEAD') and (Method <> 'OPTIONS') then
+    begin
+      Emit(405, 'application/json; charset=utf-8', '{"error":"GET only"}' + #10, Conf, False);
+      Halt(0);
+    end;
+    if Method = 'OPTIONS' then begin Emit(200, 'text/plain', '', Conf, True); Halt(0); end;
+    if Endpoint = '' then
+    begin
+      PathInfo := GetEnvironmentVariable('PATH_INFO');
+      P := Length(PathInfo);
+      while (P > 0) and (PathInfo[P] <> '/') do Dec(P);
+      Endpoint := Copy(PathInfo, P + 1, MaxInt);
+    end;
+  end;
+  if Length(Query) > 2000 then
+  begin
+    Emit(414, 'application/json; charset=utf-8', '{"error":"request too long"}' + #10, Conf, False);
+    Halt(0);
+  end;
+  Params := TStringList.Create;
+  try
+    ParseQuery(Query, Params);
+    if (Endpoint = '') then Endpoint := Params.Values['do'];
+    HandleRequest(Conf, Params, Endpoint, Reply);
+  finally
+    Params.Free;
+  end;
+  Emit(Reply.Status, Reply.ContentType, Reply.Body, Conf, Method = 'HEAD');
+end.

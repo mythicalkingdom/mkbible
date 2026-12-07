@@ -1,0 +1,29 @@
+# mkbible-web configuration.  Copy to /etc/mkbible-web.conf (or next to the program as mkbible-web.conf, or point
+# MKBIBLE_WEB_CONF at it) and edit.  Lines are  key = value ; # starts a comment.
+#
+# Where the modules are: folders that hold mods.d/ and modules/ (what mkbible-modules --root installs into).
+# Several path lines are searched in order.  Without any, ~/.sword and /usr/share/sword.
+path = /var/lib/mkbible/mods
+
+# The modules that may be served.  Only these: whatever else is installed (say a copyrighted NKJV for your
+# own reading) is never reachable from the web.  First the module's name, then any other names a request may use.
+module = ASV
+module = engKJV2006eb KJV
+module = engWEB2015peb WEB
+module = engwebu2025eb WEBU
+
+# The module used when a request names none.
+default = KJV
+
+# Limits that keep a request cheap.
+max_verses = 200
+max_refs = 10
+
+# Browsers on other sites may call this (Access-Control-Allow-Origin); empty = only your own site.
+cors = *
+
+# How long browsers and proxies may keep an answer, in seconds (chapter text never changes).
+cache = 86400
+
+# Link for Strong's numbers in html output; %s is the number (H1234 or G26).  Empty = no links.
+strongs_url = https://www.blueletterbible.org/lexicon/%s/kjv/tr/0-1/

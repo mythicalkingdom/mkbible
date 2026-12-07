@@ -1,6 +1,6 @@
 # mkbible - Bible module tools, a GUI reader and a text mode reader, mkbiblet (Free Pascal)
 #   make              build everything into ./build (runs build.sh)
-#   make install      install the programs and documents (and the GUI reader, mkbible, if `make gui` built it)   (PREFIX=/usr/local, DESTDIR for packaging)
+#   make install      install the programs (also mkbible-web, the CGI program, and mkbible-modules, the module installer) and documents (and the GUI reader, mkbible, if `make gui` built it)   (PREFIX=/usr/local, DESTDIR for packaging)
 #   make uninstall    remove them again
 #   make gui          build the GUI reader (needs Lazarus, BGRABitmap and BGRAControls, see gui/README.md)
 #   make deb          build a Debian package, build/mkbible_<version>_<arch>.deb (includes the GUI reader if built)
@@ -33,6 +33,10 @@ build/mkbiblet:
 install: build/mkbiblet
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DOCDIR)
 	for p in $(PROGRAMS); do install -m 755 build/$$p $(DESTDIR)$(BINDIR)/$$p; done
+	install -m 755 build/mkbibleweb $(DESTDIR)$(BINDIR)/mkbible-web
+	install -m 755 build/mkbiblemodules $(DESTDIR)$(BINDIR)/mkbible-modules
+	install -d $(DESTDIR)$(DOCDIR)/web
+	install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md $(DESTDIR)$(DOCDIR)/web/
 	@if [ -x build/mkbible ]; then install -m 755 build/mkbible $(DESTDIR)$(BINDIR)/mkbible; echo installed mkbible; \
 	install -d $(DESTDIR)$(PREFIX)/share/applications; install -m 644 tools/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop; \
 	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps; install -m 644 icons/mkbible.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkbible.svg; \
@@ -41,7 +45,7 @@ install: build/mkbiblet
 	install -m 644 README.md LICENSE $(DESTDIR)$(DOCDIR)/
 
 uninstall:
-	for p in $(PROGRAMS) mkbible mkbibleg mkbiblegui; do rm -f $(DESTDIR)$(BINDIR)/$$p; done
+	for p in $(PROGRAMS) mkbible mkbibleg mkbiblegui mkbible-web mkbible-modules; do rm -f $(DESTDIR)$(BINDIR)/$$p; done
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbibleg.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbiblegui.desktop $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkbible.svg
 	for n in 16 32 48 64 128 256; do rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/mkbible.png; done
 	rm -rf $(DESTDIR)$(DOCDIR)

@@ -29,6 +29,7 @@ type
     Title, Lang, Version, Kind: String;
     SizeKB: LongInt;     { 0 when the repository does not say }
     Extra: String;       { the eBible 'swordName' etc., for display only }
+    License: String;     { Sword: the DistributionLicense of the conf (Public Domain, GPL, Copyrighted ...); eBible: 'Public Domain or freely redistributable' (it lists only those) }
   end;
   TRepoItems = array of TRepoItem;
 
@@ -39,6 +40,9 @@ var
 
 procedure GetRepos(out Repos: TRepoArray);
   { the built in list, then any 'repo.1' ... 'repo.9' = Name | sword|ebible | url lines of the config file }
+var
+  SwordRootOverride: String = '';    { when set, Sword modules install here instead of the user's Sword folder (mkbible-modules --root) }
+
 function SwordInstallDir: String;
 function LocalModuleDir: String;
 function ListRepo(const R: TRepo; out Items: TRepoItems; out Err: String): Boolean;
@@ -162,6 +166,7 @@ end;
 
 function SwordInstallDir: String;
 begin
+  if SwordRootOverride <> '' then begin Result := SwordRootOverride; Exit; end;
 {$IFDEF WINDOWS}
   Result := IncludeTrailingPathDelimiter(GetEnvironmentVariable('APPDATA')) + 'Sword';
 {$ELSE}
@@ -377,6 +382,7 @@ begin
     It.Kind := Kind;
     It.SizeKB := StrToIntDef(ConfValue(L, 'InstallSize'), 0) div 1024;
     It.Extra := '';
+    It.License := ConfValue(L, 'DistributionLicense');
     SetLength(Items, Length(Items) + 1);
     Items[High(Items)] := It;
   finally
@@ -474,6 +480,7 @@ begin
       if (cUpd >= 0) and (cUpd < F.Count) then It.Version := F[cUpd] else It.Version := '';
       if (cSword >= 0) and (cSword < F.Count) then It.Extra := F[cSword] else It.Extra := '';
       It.Kind := 'USFM';
+      It.License := 'Redistributable';
       It.SizeKB := 0;
       SetLength(Items, Length(Items) + 1);
       Items[High(Items)] := It;

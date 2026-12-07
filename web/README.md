@@ -1,0 +1,81 @@
+# mkbible-web
+
+Bible passages for web pages, built on the same module code as the readers. It is a small CGI program, so there is
+no daemon to keep running, no port to open and no certificate for it to handle: Apache (or nginx with fcgiwrap) runs it
+for each request and the web server does the TLS.
+
+* `mkbible-web` - the CGI program
+* `mkbible-modules` - installs the Sword modules it serves, in text mode (no GUI needed on a server)
+* `mkbible.js` and `mkbible.css` - verses on hover for any page, with reference detection
+
+## Set up
+
+1. Build and install (`make && sudo make install`), or copy `mkbible-web` and `mkbible-modules`.
+2. Install the modules into a folder of the server's own, and look at what is free to use:
+
+       mkbible-modules available --lang en --open
+       mkbible-modules --root /var/lib/mkbible/mods install ASV KJV WEB
+
+   `--open` lists the modules whose conf says they are freely distributable (public domain, GPL, Creative Commons).
+   Check each module's licence yourself (`mkbible-modules info NAME`) before you publish it.
+3. Copy `mkbible-web.conf.example` to `/etc/mkbible-web.conf` and edit it. Only the modules named on `module =`
+   lines can be reached from the web, whatever else is installed.
+4. Check it: `mkbible-web --conf /etc/mkbible-web.conf --check`
+5. Apache:
+
+       ScriptAlias /cgi-bin/ /usr/lib/cgi-bin/
+       # then:  sudo a2enmod cgi  (or cgid) and copy mkbible-web to /usr/lib/cgi-bin/
+
+   The program is then at `/cgi-bin/mkbible-web`. Try it:
+
+       curl 'https://example.org/cgi-bin/mkbible-web?ref=John+3:16-18&v=KJV&format=text'
+
+## Requests
+
+Everything is a GET. The same request always gives the same answer, and the answers carry `Cache-Control`.
+
+| request | answer |
+|---|---|
+| `?ref=John+3:16-18&v=KJV` | the passage as JSON (`format=json`, the default): plain `text` and styled `runs` for each verse |
+| `...&format=html` | the passage as HTML with `mkb-` classes (below) |
+| `...&format=text` | plain text, a line per verse |
+| `/modules` | the modules that may be served, with description, language and copyright |
+| `/books?v=KJV` | the books of a module with chapter and verse counts |
+| `/get_chapter.html?version=ASV&book=lev&chapter=6` | the answer of the old Node `bible-server`, for pages written for it |
+
+`ref` takes what people write: `John 3:16`, `1 Cor 13`, `Rom 8:28-30`, `Gen 1:1-2:3`, `Jude 5`, `Ps 23.1-6`,
+`Matt 5:3,5-7`, `First John 4:8`, several of them separated by `;`. `v` is the module name or one of the aliases
+you gave it in the configuration (`version` and `module` also work); without it the `default` is used.
+For HTML, `numbers=0`, `notes=0`, `strongs=0` and `headings=0` leave those out.
+
+Limits (in the configuration) keep a request cheap: `max_verses` per answer (a longer answer is cut short and says
+`"truncated": true`), `max_refs` per request, and a request line is at most 2000 bytes.
+
+### The HTML
+
+    <div class="mkb-passage" data-module="KJV" data-ref="John 3:16-17">
+    <div class="mkb-ref" data-ref="John 3:16-17">
+    <p class="mkb-p"><sup class="mkb-vn">16</sup> For God so loved ... <i class="mkb-add">that</i> ...</p>
+    </div></div>
+
+`mkb-vn` verse numbers, `mkb-add` the words a translation added (italics), `mkb-woj` words of Jesus, `mkb-head` headings,
+`mkb-note` footnote marks (the note is the `title`), `mkb-strong` words with a Strong's number (`data-strong`, and a
+link when `strongs_url` is set). `mkbible.css` has defaults; style them as you like. All text is escaped.
+
+## Hover verses
+
+    <link rel="stylesheet" href="/mkbible.css">
+    <script src="/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer></script>
+
+With `data-detect="1"` the script finds references in the page text (`John 3:16`, `Rom 8:28-30 (ASV)`: a module in
+parentheses after the reference is used for that reference) and makes them hoverable. Or mark your own:
+`<span data-ref="John 3:16" data-version="ASV">...</span>`. It works on hover, focus and touch; `Escape` closes it.
+
+## Safety
+
+* The module name from a request is only compared with the configured list; it is never used as a path.
+* A request can only read verses: nothing is written, no other file is opened, no command is run.
+* Serve only modules you are allowed to publish. Many modern translations (NKJV, ESV, NASB, CSB ...) limit how much
+  may be quoted and published; leave them out of the configuration.
+* Let the web server limit the rate of requests from one address (Apache `mod_evasive`, `mod_security`, nginx
+  `limit_req`, or a CDN in front). The cache headers let a cache answer most of them.

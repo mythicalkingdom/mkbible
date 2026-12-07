@@ -1,0 +1,172 @@
+/*  mkbible.js - verses on hover for any web page, served by mkbible-web.
+
+    <script src="/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer></script>
+
+    data-server    URL of the mkbible-web CGI program (required)
+    data-version   the module used when a reference names none (default: the server's default)
+    data-detect    "1": find references such as "John 3:16" or "Rom 8:28-30 (ASV)" in the page text and make them hoverable
+    data-root      CSS selector of the part of the page to scan (default: body)
+    data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, h1-h6)
+    data-notes     "1": show footnote marks in the popup (default off)
+
+    A reference of your own: <span data-ref="John 3:16" data-version="ASV">...</span> (any element, or a link).
+    Hover (or tap, or focus) shows the passage; Escape or a click elsewhere closes it.  Plain JavaScript, no libraries. */
+(function () {
+  'use strict';
+  var script = document.currentScript || (function () { var s = document.getElementsByTagName('script'); return s[s.length - 1]; })();
+  var server = script.getAttribute('data-server');
+  if (!server) { console.warn('mkbible.js: data-server is missing'); return; }
+  var defVersion = script.getAttribute('data-version') || '';
+  var showNotes = script.getAttribute('data-notes') === '1';
+  var cache = {};
+  var tip = null, tipFor = null, showTimer = null, hideTimer = null;
+
+  var BOOKS = [
+    'Genesis|Gen|Ge|Gn', 'Exodus|Exod|Exo|Ex', 'Leviticus|Lev|Le|Lv', 'Numbers|Num|Nu|Nm', 'Deuteronomy|Deut|Dt|De',
+    'Joshua|Josh|Jos', 'Judges|Judg|Jdg', 'Ruth|Ru', '1 Samuel|1 Sam|1 Sa|1Sam|I Samuel|First Samuel', '2 Samuel|2 Sam|2 Sa|2Sam|II Samuel|Second Samuel',
+    '1 Kings|1 Kgs|1 Ki|1Kgs|I Kings|First Kings', '2 Kings|2 Kgs|2 Ki|2Kgs|II Kings|Second Kings',
+    '1 Chronicles|1 Chron|1 Chr|1Chr|I Chronicles|First Chronicles', '2 Chronicles|2 Chron|2 Chr|2Chr|II Chronicles|Second Chronicles',
+    'Ezra', 'Nehemiah|Neh', 'Esther|Esth|Est', 'Job', 'Psalms|Psalm|Psa|Ps|Pss', 'Proverbs|Prov|Pro|Pr', 'Ecclesiastes|Eccl|Ecc|Eccles',
+    'Song of Solomon|Song of Songs|Song|SOS|Canticles', 'Isaiah|Isa', 'Jeremiah|Jer', 'Lamentations|Lam', 'Ezekiel|Ezek|Eze',
+    'Daniel|Dan', 'Hosea|Hos', 'Joel', 'Amos', 'Obadiah|Obad|Ob', 'Jonah|Jon', 'Micah|Mic', 'Nahum|Nah', 'Habakkuk|Hab', 'Zephaniah|Zeph|Zep',
+    'Haggai|Hag', 'Zechariah|Zech|Zec', 'Malachi|Mal', 'Matthew|Matt|Mt', 'Mark|Mk', 'Luke|Lk', 'John|Jn', 'Acts|Ac', 'Romans|Rom|Ro',
+    '1 Corinthians|1 Cor|1 Co|1Cor|I Corinthians|First Corinthians', '2 Corinthians|2 Cor|2 Co|2Cor|II Corinthians|Second Corinthians',
+    'Galatians|Gal', 'Ephesians|Eph', 'Philippians|Phil|Php', 'Colossians|Col', '1 Thessalonians|1 Thess|1 Th|1Thess|I Thessalonians|First Thessalonians',
+    '2 Thessalonians|2 Thess|2 Th|2Thess|II Thessalonians|Second Thessalonians', '1 Timothy|1 Tim|1 Ti|1Tim|I Timothy|First Timothy',
+    '2 Timothy|2 Tim|2 Ti|2Tim|II Timothy|Second Timothy', 'Titus|Tit', 'Philemon|Phlm|Phm', 'Hebrews|Heb', 'James|Jas|Jm',
+    '1 Peter|1 Pet|1 Pe|1Pet|I Peter|First Peter', '2 Peter|2 Pet|2 Pe|2Pet|II Peter|Second Peter',
+    '1 John|1 Jn|1Jn|I John|First John', '2 John|2 Jn|2Jn|II John|Second John', '3 John|3 Jn|3Jn|III John|Third John', 'Jude', 'Revelation|Rev|Re|Revelations'
+  ];
+
+  function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  var names = [];
+  BOOKS.forEach(function (b) { b.split('|').forEach(function (n) { names.push(n); }); });
+  names.sort(function (a, b) { return b.length - a.length; });
+  var bookRe = names.map(function (n) { return esc(n).replace(/ /g, '\\s?'); }).join('|');
+  var num = '\\d{1,3}';
+  var refRe = new RegExp('\\b(?:' + bookRe + ')\\.?\\s?' + num + '(?::' + num +
+    '(?:\\s?[-–]\\s?' + num + '(?::' + num + ')?)?(?:\\s?,\\s?' + num + '(?:\\s?[-–]\\s?' + num + ')?)*)?' +
+    '(?:\\s?\\(([A-Za-z][A-Za-z0-9]{1,14})\\))?', 'g');
+
+  function request(ref, ver, cb) {
+    var key = ver + '|' + ref;
+    if (cache[key]) { cb(cache[key]); return; }
+    var url = server + (server.indexOf('?') < 0 ? '?' : '&') + 'ref=' + encodeURIComponent(ref) +
+      (ver ? '&v=' + encodeURIComponent(ver) : '') + '&format=html&strongs=0&headings=0' + (showNotes ? '' : '&notes=0');
+    var x = new XMLHttpRequest();
+    x.open('GET', url);
+    x.onload = function () {
+      var r;
+      if (x.status === 200) r = { ok: true, html: x.responseText };
+      else {
+        var msg = 'not available';
+        try { msg = JSON.parse(x.responseText).error || msg; } catch (e) { }
+        r = { ok: false, html: '<span class="mkb-tip-err">' + msg.replace(/</g, '&lt;') + '</span>' };
+      }
+      cache[key] = r;
+      cb(r);
+    };
+    x.onerror = function () { cb({ ok: false, html: '<span class="mkb-tip-err">could not reach the Bible server</span>' }); };
+    x.send();
+  }
+
+  function closeTip() {
+    clearTimeout(showTimer); clearTimeout(hideTimer);
+    if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
+    tip = null; tipFor = null;
+  }
+
+  function place(el) {
+    var r = el.getBoundingClientRect();
+    var sx = window.pageXOffset, sy = window.pageYOffset;
+    var left = r.left + sx, top = r.bottom + sy + 4;
+    tip.style.left = '0px'; tip.style.top = '0px';
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    if (left + w > sx + document.documentElement.clientWidth - 8) left = Math.max(sx + 8, sx + document.documentElement.clientWidth - w - 8);
+    if (r.bottom + h + 8 > window.innerHeight && r.top > h + 8) top = r.top + sy - h - 4;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  }
+
+  function open(el) {
+    var ref = el.getAttribute('data-ref');
+    if (!ref) return;
+    var ver = el.getAttribute('data-version') || defVersion;
+    if (tipFor === el) return;
+    closeTip();
+    tipFor = el;
+    request(ref, ver, function (r) {
+      if (tipFor !== el) return;
+      tip = document.createElement('div');
+      tip.className = 'mkb-tip';
+      tip.setAttribute('role', 'tooltip');
+      tip.innerHTML = '<div class="mkb-tip-title">' + ref.replace(/</g, '&lt;') + '</div>' + r.html;
+      tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+      tip.addEventListener('mouseleave', scheduleHide);
+      document.body.appendChild(tip);
+      place(el);
+    });
+  }
+
+  function scheduleHide() { clearTimeout(showTimer); hideTimer = setTimeout(closeTip, 250); }
+
+  function hook(el) {
+    if (el.__mkb) return;
+    el.__mkb = true;
+    if (!el.hasAttribute('tabindex') && el.tagName !== 'A') el.setAttribute('tabindex', '0');
+    el.addEventListener('mouseenter', function () { clearTimeout(hideTimer); showTimer = setTimeout(function () { open(el); }, 250); });
+    el.addEventListener('mouseleave', scheduleHide);
+    el.addEventListener('focus', function () { open(el); });
+    el.addEventListener('blur', scheduleHide);
+    el.addEventListener('touchstart', function (e) {
+      if (tipFor === el) return;
+      e.preventDefault(); open(el);
+    }, { passive: false });
+  }
+
+  function detect(root) {
+    var skip = script.getAttribute('data-skip') || 'a, code, pre, script, style, textarea, input, select, h1, h2, h3, h4, h5, h6, .mkb-tip, [data-ref]';
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (!n.nodeValue || n.nodeValue.length < 3) return NodeFilter.FILTER_REJECT;
+        var p = n.parentNode;
+        return (p.closest && p.closest(skip)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var nodes = [], n;
+    while ((n = w.nextNode())) nodes.push(n);
+    nodes.forEach(function (t) {
+      var text = t.nodeValue, m, last = 0, frag = null;
+      refRe.lastIndex = 0;
+      while ((m = refRe.exec(text))) {
+        if (!frag) frag = document.createDocumentFragment();
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var a = document.createElement('a');
+        var ver = m[1] || '';
+        var shown = m[0];
+        var ref = ver ? shown.replace(/\s?\([^)]*\)$/, '') : shown;
+        a.className = 'mkb-link';
+        a.setAttribute('data-ref', ref.replace(/\s+/g, ' '));
+        if (ver) a.setAttribute('data-version', ver);
+        a.textContent = shown;
+        frag.appendChild(a);
+        last = m.index + m[0].length;
+      }
+      if (frag) {
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        t.parentNode.replaceChild(frag, t);
+      }
+    });
+  }
+
+  function init() {
+    var root = document.querySelector(script.getAttribute('data-root') || 'body') || document.body;
+    if (script.getAttribute('data-detect') === '1') detect(root);
+    var els = document.querySelectorAll('[data-ref]');
+    for (var i = 0; i < els.length; i++) hook(els[i]);
+  }
+
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTip(); });
+  document.addEventListener('click', function (e) { if (tip && !tip.contains(e.target) && !(e.target.closest && e.target.closest('[data-ref]'))) closeTip(); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  window.mkbible = { rescan: init };
+})();

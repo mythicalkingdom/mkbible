@@ -1,0 +1,1052 @@
+unit mkbibweb;
+{$mode objfpc}{$H+}
+{ The engine of mkbible-web: Bible passages for web pages.
+
+  A configuration (which modules may be served, limits), a reference parser that accepts what people type
+  ("John 3:16-18; Rom 8", "1 Cor 13", "Jude 5", "Ps 23.1-6"), and renderers that turn the verses of a
+  module into JSON (plain text plus styled runs), HTML (stable mkb- class names) or plain text.  The
+  CGI program (mkbibleweb.pas) is a thin shell around HandleRequest.
+
+  Only modules listed in the configuration are ever opened, whatever else is installed.  The module name
+  comes from the request and is matched against that list, never used as a path. }
+
+interface
+
+uses SysUtils, Classes;
+
+type
+  TWebMod = record
+    Name: String;              { the module's name, as its conf file }
+    Aliases: TStringArray;     { other names the request may use }
+    Conf: String;              { path of the conf file, '' when it is not installed }
+  end;
+
+  TWebConfig = record
+    Paths: TStringArray;       { module roots (each has mods.d and modules) }
+    Mods: array of TWebMod;    { the modules that may be served }
+    Default: String;           { module used when a request names none }
+    MaxVerses: Integer;        { most verses in one answer }
+    MaxRefs: Integer;          { most references in one request }
+    Cors: String;              { Access-Control-Allow-Origin, '' = none }
+    CacheSecs: Integer;        { Cache-Control max-age }
+    StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
+  end;
+
+  TWebReply = record
+    Status: Integer;
+    ContentType: String;
+    Body: String;
+  end;
+
+function LoadWebConfig(const FileName: String; out C: TWebConfig; out Err: String): Boolean;
+function CheckWebConfig(const C: TWebConfig; Report: TStrings): Boolean;
+procedure ParseQuery(const Q: String; Params: TStrings);
+procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
+
+implementation
+
+uses MKBibMod, MKBibAbs, MKBibAny, MKBibMkp;
+
+{ ================================================================ text helpers }
+
+function JsonStr(const S: String): String;
+var i: Integer; Ch: Char;
+begin
+  Result := '"';
+  for i := 1 to Length(S) do
+  begin
+    Ch := S[i];
+    case Ch of
+      '"': Result := Result + '\"';
+      '\': Result := Result + '\\';
+      #8: Result := Result + '\b';
+      #9: Result := Result + '\t';
+      #10: Result := Result + '\n';
+      #13: Result := Result + '\r';
+      #12: Result := Result + '\f';
+      #0..#7, #11, #14..#31: Result := Result + '\u00' + IntToHex(Ord(Ch), 2);
+    else Result := Result + Ch;
+    end;
+  end;
+  Result := Result + '"';
+end;
+
+function HtmlEsc(const S: String): String;
+var i: Integer;
+begin
+  Result := '';
+  for i := 1 to Length(S) do
+    case S[i] of
+      '&': Result := Result + '&amp;';
+      '<': Result := Result + '&lt;';
+      '>': Result := Result + '&gt;';
+      '"': Result := Result + '&quot;';
+    else Result := Result + S[i];
+    end;
+end;
+
+{ runs of blanks become one blank }
+function Squeeze(const S: String): String;
+var i: Integer; Blank: Boolean;
+begin
+  Result := '';
+  Blank := False;
+  for i := 1 to Length(S) do
+    if S[i] in [' ', #9, #10, #13] then Blank := True
+    else
+    begin
+      if Blank then Result := Result + ' ';
+      Blank := False;
+      Result := Result + S[i];
+    end;
+  if Blank then Result := Result + ' ';
+end;
+
+function Flag(Params: TStrings; const Name: String; Def: Boolean): Boolean;
+var V: String;
+begin
+  V := LowerCase(Params.Values[Name]);
+  if V = '' then Result := Def
+  else Result := not ((V = '0') or (V = 'no') or (V = 'false') or (V = 'off'));
+end;
+
+procedure ParseQuery(const Q: String; Params: TStrings);
+var
+  i: Integer;
+  Key, Val, Cur: String;
+  InVal: Boolean;
+
+  procedure Push;
+  begin
+    if Key <> '' then Params.Add(LowerCase(Key) + '=' + Val);
+    Key := ''; Val := '';
+  end;
+
+begin
+  Key := ''; Val := ''; InVal := False;
+  i := 1;
+  while i <= Length(Q) do
+  begin
+    case Q[i] of
+      '&':
+        begin Push; InVal := False; end;
+      '=':
+        if InVal then Val := Val + '=' else InVal := True;
+      '+':
+        if InVal then Val := Val + ' ' else Key := Key + ' ';
+      '%':
+        begin
+          if (i + 2 <= Length(Q)) and (StrToIntDef('$' + Copy(Q, i + 1, 2), -1) >= 0) then
+          begin
+            Cur := Chr(StrToInt('$' + Copy(Q, i + 1, 2)));
+            Inc(i, 2);
+          end
+          else Cur := '%';
+          if InVal then Val := Val + Cur else Key := Key + Cur;
+        end;
+    else
+      if InVal then Val := Val + Q[i] else Key := Key + Q[i];
+    end;
+    Inc(i);
+  end;
+  Push;
+end;
+
+{ ================================================================ configuration }
+
+function SplitWords(const S: String): TStringArray;
+var L: TStringList; i: Integer;
+begin
+  L := TStringList.Create;
+  try
+    L.Delimiter := ' ';
+    L.StrictDelimiter := True;
+    L.DelimitedText := Trim(StringReplace(S, #9, ' ', [rfReplaceAll]));
+    SetLength(Result, 0);
+    for i := 0 to L.Count - 1 do
+      if L[i] <> '' then
+      begin
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)] := L[i];
+      end;
+  finally
+    L.Free;
+  end;
+end;
+
+{ the conf file of a module in a module root, found by name without regard to case; '' if there is none }
+function FindConf(const Root, Name: String): String;
+var SR: TSearchRec; Dir: String;
+begin
+  Result := '';
+  Dir := IncludeTrailingPathDelimiter(Root) + 'mods.d' + PathDelim;
+  if FindFirst(Dir + '*.conf', faAnyFile, SR) = 0 then
+  begin
+    repeat
+      if LowerCase(ChangeFileExt(SR.Name, '')) = LowerCase(Name) then Result := Dir + SR.Name;
+    until (Result <> '') or (FindNext(SR) <> 0);
+    FindClose(SR);
+  end;
+end;
+
+function LoadWebConfig(const FileName: String; out C: TWebConfig; out Err: String): Boolean;
+var
+  L: TStringList;
+  i, P, N: Integer;
+  Line, K, V: String;
+  W: TStringArray;
+  Home: String;
+
+  procedure AddPath(const S: String);
+  begin
+    SetLength(C.Paths, Length(C.Paths) + 1);
+    C.Paths[High(C.Paths)] := S;
+  end;
+
+begin
+  Result := False;
+  Err := '';
+  SetLength(C.Paths, 0);
+  SetLength(C.Mods, 0);
+  C.Default := '';
+  C.MaxVerses := 200;
+  C.MaxRefs := 10;
+  C.Cors := '*';
+  C.CacheSecs := 86400;
+  C.StrongsUrl := '';
+  L := TStringList.Create;
+  try
+    try
+      L.LoadFromFile(FileName);
+    except
+      Err := 'cannot read ' + FileName;
+      Exit;
+    end;
+    for i := 0 to L.Count - 1 do
+    begin
+      Line := Trim(L[i]);
+      if (Line = '') or (Line[1] = '#') or (Line[1] = ';') then Continue;
+      P := Pos('=', Line);
+      if P = 0 then begin Err := 'line ' + IntToStr(i + 1) + ': expected key = value'; Exit; end;
+      K := LowerCase(Trim(Copy(Line, 1, P - 1)));
+      V := Trim(Copy(Line, P + 1, MaxInt));
+      if K = 'path' then AddPath(V)
+      else if K = 'module' then
+      begin
+        W := SplitWords(V);
+        if Length(W) = 0 then begin Err := 'line ' + IntToStr(i + 1) + ': module needs a name'; Exit; end;
+        N := Length(C.Mods);
+        SetLength(C.Mods, N + 1);
+        C.Mods[N].Name := W[0];
+        C.Mods[N].Conf := '';
+        SetLength(C.Mods[N].Aliases, Length(W) - 1);
+        for P := 1 to High(W) do C.Mods[N].Aliases[P - 1] := W[P];
+      end
+      else if K = 'default' then C.Default := V
+      else if K = 'max_verses' then C.MaxVerses := StrToIntDef(V, C.MaxVerses)
+      else if K = 'max_refs' then C.MaxRefs := StrToIntDef(V, C.MaxRefs)
+      else if K = 'cors' then C.Cors := V
+      else if K = 'cache' then C.CacheSecs := StrToIntDef(V, C.CacheSecs)
+      else if K = 'strongs_url' then C.StrongsUrl := V
+      else begin Err := 'line ' + IntToStr(i + 1) + ': unknown setting ' + K; Exit; end;
+    end;
+  finally
+    L.Free;
+  end;
+  if Length(C.Paths) = 0 then
+  begin
+    Home := GetEnvironmentVariable('HOME');
+    if Home <> '' then AddPath(IncludeTrailingPathDelimiter(Home) + '.sword');
+    AddPath('/usr/share/sword');
+  end;
+  for N := 0 to High(C.Mods) do
+    for i := 0 to High(C.Paths) do
+      if C.Mods[N].Conf = '' then C.Mods[N].Conf := FindConf(C.Paths[i], C.Mods[N].Name);
+  if Length(C.Mods) = 0 then begin Err := 'no module lines: nothing to serve'; Exit; end;
+  if C.Default = '' then C.Default := C.Mods[0].Name;
+  if C.MaxVerses < 1 then C.MaxVerses := 1;
+  if C.MaxRefs < 1 then C.MaxRefs := 1;
+  Result := True;
+end;
+
+function CheckWebConfig(const C: TWebConfig; Report: TStrings): Boolean;
+var i: Integer; B: AbsBibPtr; Ok: Boolean;
+begin
+  Result := True;
+  for i := 0 to High(C.Mods) do
+    if C.Mods[i].Conf = '' then
+    begin
+      Report.Add('MISSING  ' + C.Mods[i].Name + ': no conf file in any path');
+      Result := False;
+    end
+    else
+    begin
+      B := NewBibObj(C.Mods[i].Conf);
+      Ok := B^.OpenBible = bibOk;
+      if Ok then
+      begin
+        Report.Add('ok       ' + C.Mods[i].Name + '  ' + B^.GetDescription + '  [' + B^.GetCopyright + ']');
+        B^.CloseBible;
+      end
+      else
+      begin
+        Report.Add('CANNOT OPEN  ' + C.Mods[i].Name + ' (' + C.Mods[i].Conf + ')');
+        Result := False;
+      end;
+      FreeBibObj(B);
+    end;
+  Report.Add('default module: ' + C.Default);
+end;
+
+{ index of the served module a request name means, -1 if none (an unknown or not installed module) }
+function FindServed(const C: TWebConfig; const Name: String): Integer;
+var i, j: Integer; N: String;
+begin
+  Result := -1;
+  N := LowerCase(Trim(Name));
+  if N = '' then Exit;
+  for i := 0 to High(C.Mods) do
+  begin
+    if C.Mods[i].Conf = '' then Continue;
+    if LowerCase(C.Mods[i].Name) = N then begin Result := i; Exit; end;
+    for j := 0 to High(C.Mods[i].Aliases) do
+      if LowerCase(C.Mods[i].Aliases[j]) = N then begin Result := i; Exit; end;
+  end;
+end;
+
+{ ================================================================ references }
+
+type
+  TRange = record
+    Book, C1, V1, C2, V2: Integer;     { V1 = 0: from the start of C1;  V2 = 0: to the end of C2 }
+    Lbl: String;
+  end;
+  TRanges = array of TRange;
+
+procedure FixDashes(var S: String);
+begin
+  S := StringReplace(S, #$E2#$80#$93, '-', [rfReplaceAll]);    { en dash }
+  S := StringReplace(S, #$E2#$80#$94, '-', [rfReplaceAll]);    { em dash }
+end;
+
+{ "3", "3:16", "3:16-18", "3:16-4:2", "3-5", then ",18", ",20-22": the numbers after the book name }
+function ParseTail(B: AbsBibPtr; Book: Integer; const Tail: String; var Out: TRanges; out Err: String): Boolean;
+var
+  Segs: TStringList;
+  i, P, A, Bn, Cc, Dd, CurCh: Integer;
+  S, Left, Right: String;
+  OneCh, ChapterMode: Boolean;
+
+  procedure Add(c1, v1, c2, v2: Integer);
+  begin
+    SetLength(Out, Length(Out) + 1);
+    Out[High(Out)].Book := Book;
+    Out[High(Out)].C1 := c1; Out[High(Out)].V1 := v1;
+    Out[High(Out)].C2 := c2; Out[High(Out)].V2 := v2;
+    Out[High(Out)].Lbl := '';
+  end;
+
+  function Num(const T: String): Integer;
+  begin
+    Result := StrToIntDef(Trim(T), -1);
+  end;
+
+  { "c:v" -> c, v ;  "v" alone -> c = -1 }
+  procedure Split(const T: String; out c, v: Integer);
+  var Q: Integer;
+  begin
+    Q := Pos(':', T);
+    if Q = 0 then begin c := -1; v := Num(T); end
+    else begin c := Num(Copy(T, 1, Q - 1)); v := Num(Copy(T, Q + 1, MaxInt)); end;
+  end;
+
+begin
+  Result := False;
+  Err := '';
+  OneCh := B^.GetChapterCount(Book) = 1;
+  if Trim(Tail) = '' then
+  begin
+    Add(1, 0, B^.GetChapterCount(Book), 0);
+    Result := True;
+    Exit;
+  end;
+  Segs := TStringList.Create;
+  try
+    Segs.Delimiter := ',';
+    Segs.StrictDelimiter := True;
+    Segs.DelimitedText := Tail;
+    CurCh := -1;
+    ChapterMode := False;
+    for i := 0 to Segs.Count - 1 do
+    begin
+      S := StringReplace(Trim(Segs[i]), ' ', '', [rfReplaceAll]);
+      if S = '' then Continue;
+      P := Pos('-', S);
+      if P = 0 then begin Left := S; Right := ''; end
+      else begin Left := Copy(S, 1, P - 1); Right := Copy(S, P + 1, MaxInt); end;
+      if (Left = '') or ((P > 0) and (Right = '')) then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+      Split(Left, A, Bn);          { A = chapter or -1;  Bn = verse (or the chapter when A = -1) }
+      if (Bn < 0) or ((A < 0) and (Pos(':', Left) > 0)) then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+      if A >= 0 then
+      begin
+        { c:v ... }
+        CurCh := A; ChapterMode := False;
+        if Right = '' then Add(A, Bn, A, Bn)
+        else
+        begin
+          Split(Right, Cc, Dd);
+          if Dd < 0 then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+          if Cc < 0 then Add(A, Bn, A, Dd) else Add(A, Bn, Cc, Dd);
+        end;
+      end
+      else if (i = 0) and not OneCh then
+      begin
+        { a chapter, or chapters a-b }
+        CurCh := Bn; ChapterMode := True;
+        if Right = '' then Add(Bn, 0, Bn, 0)
+        else
+        begin
+          Cc := Num(Right);
+          if Cc < 0 then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+          Add(Bn, 0, Cc, 0);
+        end;
+      end
+      else
+      begin
+        { a verse (or verses) of the chapter in force; a chapter again after "3,5" }
+        if OneCh then CurCh := 1;
+        if CurCh < 0 then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+        if ChapterMode then
+        begin
+          if Right = '' then Add(Bn, 0, Bn, 0) else Add(Bn, 0, Num(Right), 0);
+        end
+        else if Right = '' then Add(CurCh, Bn, CurCh, Bn)
+        else
+        begin
+          Cc := Num(Right);
+          if Cc < 0 then begin Err := 'cannot read "' + Tail + '"'; Exit; end;
+          Add(CurCh, Bn, CurCh, Cc);
+        end;
+      end;
+    end;
+  finally
+    Segs.Free;
+  end;
+  Result := Length(Out) > 0;
+  if not Result then Err := 'cannot read "' + Tail + '"';
+end;
+
+function RangeLabel(B: AbsBibPtr; const R: TRange): String;
+var N: String;
+begin
+  N := B^.GetBookName(R.Book);
+  if R.V1 = 0 then
+  begin
+    if (R.C1 = 1) and (R.C2 = B^.GetChapterCount(R.Book)) and (R.C1 <> R.C2) then Result := N
+    else if R.C1 = R.C2 then Result := N + ' ' + IntToStr(R.C1)
+    else Result := N + ' ' + IntToStr(R.C1) + '-' + IntToStr(R.C2);
+  end
+  else if (R.C1 = R.C2) and (R.V1 = R.V2) then Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1)
+  else if R.C1 = R.C2 then Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1) + '-' + IntToStr(R.V2)
+  else Result := N + ' ' + IntToStr(R.C1) + ':' + IntToStr(R.V1) + '-' + IntToStr(R.C2) + ':' + IntToStr(R.V2);
+end;
+
+{ "First John" -> "1 John", "2nd Peter" -> "2 Peter" }
+function Ordinal(const N: String): String;
+const
+  Words: array[1..6] of String = ('first ', 'second ', 'third ', '1st ', '2nd ', '3rd ');
+var i: Integer; L: String;
+begin
+  Result := N;
+  L := LowerCase(N);
+  for i := 1 to 6 do
+    if Copy(L, 1, Length(Words[i])) = Words[i] then
+    begin
+      Result := IntToStr(((i - 1) mod 3) + 1) + ' ' + Copy(N, Length(Words[i]) + 1, MaxInt);
+      Exit;
+    end;
+end;
+
+{ "John 3:16-18; Rom 8" -> ranges }
+function ParseRefs(B: AbsBibPtr; const Text: String; MaxRefs: Integer; out Out: TRanges; out Err: String): Boolean;
+var
+  Parts: TStringList;
+  i, P, Book, N0: Integer;
+  S, Name, Tail: String;
+  Cnt: Integer;
+begin
+  Result := False;
+  Err := '';
+  SetLength(Out, 0);
+  S := Text;
+  FixDashes(S);
+  { "Ps 23.1": a dot between digits is a colon }
+  for i := 2 to Length(S) - 1 do
+    if (S[i] = '.') and (S[i - 1] in ['0'..'9']) and (S[i + 1] in ['0'..'9']) then S[i] := ':';
+  Parts := TStringList.Create;
+  try
+    Parts.Delimiter := ';';
+    Parts.StrictDelimiter := True;
+    Parts.DelimitedText := S;
+    Cnt := 0;
+    for i := 0 to Parts.Count - 1 do
+    begin
+      S := Trim(Parts[i]);
+      if S = '' then Continue;
+      Inc(Cnt);
+      if Cnt > MaxRefs then begin Err := 'too many references (at most ' + IntToStr(MaxRefs) + ')'; Exit; end;
+      P := Length(S);
+      while (P > 0) and (S[P] in ['0'..'9', ':', ',', '-', ' ']) do Dec(P);
+      Name := Trim(Copy(S, 1, P));
+      Tail := Trim(Copy(S, P + 1, MaxInt));
+      if Name = '' then begin Err := 'no book name in "' + S + '"'; Exit; end;
+      Book := B^.FindBook(Ordinal(Name));
+      if Book = 0 then begin Err := 'unknown book "' + Name + '"'; Exit; end;
+      N0 := Length(Out);
+      if not ParseTail(B, Book, Tail, Out, Err) then Exit;
+      while N0 <= High(Out) do
+      begin
+        if (Out[N0].C1 < 1) or (Out[N0].C1 > B^.GetChapterCount(Book)) or
+           (Out[N0].C2 < Out[N0].C1) or (Out[N0].C2 > B^.GetChapterCount(Book)) then
+        begin
+          Err := B^.GetBookName(Book) + ' has no such chapter';
+          Exit;
+        end;
+        Out[N0].Lbl := RangeLabel(B, Out[N0]);
+        Inc(N0);
+      end;
+    end;
+  finally
+    Parts.Free;
+  end;
+  Result := Length(Out) > 0;
+  if not Result then Err := 'no reference given';
+end;
+
+{ ================================================================ verse runs }
+
+type
+  TRunKind = (rkText, rkPara, rkLine, rkNote, rkHead);
+  TRun = record
+    Kind: TRunKind;
+    Txt: String;
+    Ital, Bold, Jesus: Boolean;
+    Strong: String;
+    XNote: Boolean;          { rkNote: a cross reference note }
+    Level: Integer;          { rkHead }
+  end;
+  TRuns = array of TRun;
+
+  TVerse = record
+    Chapter, Verse: Integer;
+    Runs: TRuns;
+  end;
+  TVerses = array of TVerse;
+
+procedure PushRun(var A: TRuns; const R: TRun);
+begin
+  SetLength(A, Length(A) + 1);
+  A[High(A)] := R;
+end;
+
+{ the events of MkpToEvents as runs: text with its styling, notes and headings as runs of their own }
+procedure EventsToRuns(const Ev: String; var A: TRuns);
+var
+  Lines: TStringList;
+  i, P: Integer;
+  Code, Arg: String;
+  Ital, Bold, Jes, InNote, InHead, XNote, InXref: Boolean;
+  Strong, NoteTxt, HeadTxt: String;
+  HeadLevel, Last: Integer;
+  R: TRun;
+begin
+  Ital := False; Bold := False; Jes := False; InNote := False; InHead := False; XNote := False; InXref := False;
+  Strong := ''; NoteTxt := ''; HeadTxt := ''; HeadLevel := 0;
+  Lines := TStringList.Create;
+  try
+    Lines.Text := Ev;
+    for i := 0 to Lines.Count - 1 do
+    begin
+      P := Pos(#9, Lines[i]);
+      if P = 0 then begin Code := Lines[i]; Arg := ''; end
+      else begin Code := Copy(Lines[i], 1, P - 1); Arg := Copy(Lines[i], P + 1, MaxInt); end;
+      if Code = 'T' then
+      begin
+        if InNote then begin if not InXref then NoteTxt := NoteTxt + Arg end
+        else if InHead then HeadTxt := HeadTxt + Arg
+        else if Arg <> '' then
+        begin
+          Last := High(A);
+          if (Last >= 0) and (A[Last].Kind = rkText) and (A[Last].Ital = Ital) and (A[Last].Bold = Bold) and
+             (A[Last].Jesus = Jes) and (A[Last].Strong = Strong) then
+            A[Last].Txt := A[Last].Txt + Arg
+          else
+          begin
+            R.Kind := rkText; R.Txt := Arg; R.Ital := Ital; R.Bold := Bold; R.Jesus := Jes;
+            R.Strong := Strong; R.XNote := False; R.Level := 0;
+            PushRun(A, R);
+          end;
+        end;
+      end
+      else if Code = 'P' then begin R.Kind := rkPara; R.Txt := ''; R.Ital := False; R.Bold := False; R.Jesus := False; R.Strong := ''; R.XNote := False; R.Level := 0; PushRun(A, R); end
+      else if Code = 'L' then begin R.Kind := rkLine; R.Txt := ''; R.Ital := False; R.Bold := False; R.Jesus := False; R.Strong := ''; R.XNote := False; R.Level := 0; PushRun(A, R); end
+      else if Code = 'I+' then Ital := True
+      else if Code = 'I-' then Ital := False
+      else if Code = 'B+' then Bold := True
+      else if Code = 'B-' then Bold := False
+      else if Code = 'J+' then Jes := True
+      else if Code = 'J-' then Jes := False
+      else if Code = 'X+' then InXref := True
+      else if Code = 'X-' then InXref := False
+      else if Code = 'W+' then Strong := Arg
+      else if Code = 'W-' then Strong := ''
+      else if Code = 'N+' then begin InNote := True; NoteTxt := ''; XNote := Arg = '1'; end
+      else if Code = 'N-' then
+      begin
+        InNote := False;
+        NoteTxt := Trim(Squeeze(NoteTxt));
+        if NoteTxt <> '' then
+        begin
+          R.Kind := rkNote; R.Txt := NoteTxt; R.Ital := False; R.Bold := False; R.Jesus := False;
+          R.Strong := ''; R.XNote := XNote; R.Level := 0;
+          PushRun(A, R);
+        end;
+      end
+      else if Code = 'H+' then begin InHead := True; HeadTxt := ''; HeadLevel := StrToIntDef(Arg, 1); end
+      else if Code = 'H-' then
+      begin
+        InHead := False;
+        HeadTxt := Trim(Squeeze(HeadTxt));
+        if HeadTxt <> '' then
+        begin
+          R.Kind := rkHead; R.Txt := HeadTxt; R.Ital := False; R.Bold := False; R.Jesus := False;
+          R.Strong := ''; R.XNote := False; R.Level := HeadLevel;
+          PushRun(A, R);
+        end;
+      end;
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+{ trims the verse's text: leading blank of the first and trailing blank of the last text run }
+procedure TidyRuns(var A: TRuns);
+var i: Integer;
+begin
+  for i := 0 to High(A) do
+    if A[i].Kind = rkText then begin A[i].Txt := TrimLeft(A[i].Txt); if A[i].Txt <> '' then Break; end;
+  for i := High(A) downto 0 do
+    if A[i].Kind = rkText then begin A[i].Txt := TrimRight(A[i].Txt); if A[i].Txt <> '' then Break; end;
+end;
+
+function PlainOf(const A: TRuns): String;
+var i: Integer;
+begin
+  Result := '';
+  for i := 0 to High(A) do
+    case A[i].Kind of
+      rkText: Result := Result + A[i].Txt;
+      rkLine, rkPara: if (Result <> '') and (Result[Length(Result)] <> ' ') then Result := Result + ' ';
+    end;
+  Result := Trim(Squeeze(Result));
+end;
+
+{ ================================================================ renderers }
+
+function RunsJson(const A: TRuns): String;
+var i: Integer; S: String;
+begin
+  Result := '[';
+  for i := 0 to High(A) do
+  begin
+    if i > 0 then Result := Result + ',';
+    case A[i].Kind of
+      rkText:
+        begin
+          S := '{"t":' + JsonStr(A[i].Txt);
+          if A[i].Ital then S := S + ',"i":1';
+          if A[i].Bold then S := S + ',"b":1';
+          if A[i].Jesus then S := S + ',"j":1';
+          if A[i].Strong <> '' then S := S + ',"s":' + JsonStr(A[i].Strong);
+          Result := Result + S + '}';
+        end;
+      rkPara: Result := Result + '{"p":1}';
+      rkLine: Result := Result + '{"l":1}';
+      rkNote: Result := Result + '{"note":' + JsonStr(A[i].Txt) + ',"x":' + IntToStr(Ord(A[i].XNote)) + '}';
+      rkHead: Result := Result + '{"h":' + JsonStr(A[i].Txt) + ',"level":' + IntToStr(A[i].Level) + '}';
+    end;
+  end;
+  Result := Result + ']';
+end;
+
+type
+  THtmlOpts = record
+    Numbers, Notes, Strongs, Headings: Boolean;
+    StrongsUrl: String;
+  end;
+
+function StrongLink(const O: THtmlOpts; const Nums, Inner: String): String;
+var W: TStringArray; Href: String;
+begin
+  Href := '';
+  if O.StrongsUrl <> '' then
+  begin
+    W := SplitWords(Nums);
+    if Length(W) > 0 then Href := ' href="' + HtmlEsc(StringReplace(O.StrongsUrl, '%s', W[0], [])) + '"';
+  end;
+  Result := '<a class="mkb-strong" data-strong="' + HtmlEsc(Nums) + '"' + Href + '>' + Inner + '</a>';
+end;
+
+
+{ the verses as HTML: paragraphs of verses with numbers, headings between them; every tag is closed inside the run that opened it }
+function VersesHtml(const V: TVerses; const O: THtmlOpts): String;
+var
+  i, j: Integer;
+  T, Num: String;
+  R: TRun;
+  POpen, HasText, NumPending, WojOpen: Boolean;
+
+  procedure CloseWoj;
+  begin
+    if WojOpen then begin Result := Result + '</span>'; WojOpen := False; end;
+  end;
+
+  procedure OpenP;
+  begin
+    if not POpen then begin Result := Result + '<p class="mkb-p">'; POpen := True; HasText := False; end;
+  end;
+
+  procedure CloseP;
+  begin
+    CloseWoj;
+    if POpen then begin Result := Result + '</p>' + #10; POpen := False; end;
+  end;
+
+  procedure PutNumber;
+  begin
+    if not NumPending then Exit;
+    NumPending := False;
+    if not O.Numbers then Exit;
+    CloseWoj;
+    if HasText then Result := Result + ' ';
+    Result := Result + '<sup class="mkb-vn">' + Num + '</sup> ';
+  end;
+
+begin
+  Result := '';
+  POpen := False; HasText := False; WojOpen := False;
+  for i := 0 to High(V) do
+  begin
+    if (V[i].Verse = 1) and (i > 0) then Num := IntToStr(V[i].Chapter) + ':1' else Num := IntToStr(V[i].Verse);
+    NumPending := True;
+    for j := 0 to High(V[i].Runs) do
+    begin
+      R := V[i].Runs[j];
+      case R.Kind of
+        rkHead:
+          if O.Headings then
+          begin
+            CloseP;
+            Result := Result + '<h4 class="mkb-head">' + HtmlEsc(R.Txt) + '</h4>' + #10;
+          end;
+        rkPara: CloseP;
+        rkLine: if POpen then Result := Result + '<br>';
+        rkNote:
+          if O.Notes then
+          begin
+            OpenP;
+            PutNumber;
+            if R.XNote then Result := Result + '<sup class="mkb-note mkb-xref" title="' + HtmlEsc(R.Txt) + '">&#8224;</sup>'
+            else Result := Result + '<sup class="mkb-note" title="' + HtmlEsc(R.Txt) + '">*</sup>';
+          end;
+        rkText:
+          begin
+            OpenP;
+            PutNumber;
+            T := HtmlEsc(R.Txt);
+            if R.Ital then T := '<i class="mkb-add">' + T + '</i>';
+            if R.Bold then T := '<b>' + T + '</b>';
+            if R.Jesus and not WojOpen then begin Result := Result + '<span class="mkb-woj">'; WojOpen := True; end
+            else if (not R.Jesus) and WojOpen then CloseWoj;
+            if (R.Strong <> '') and O.Strongs then T := StrongLink(O, R.Strong, T);
+            Result := Result + T;
+            HasText := True;
+          end;
+      end;
+    end;
+    if NumPending and (Length(V[i].Runs) = 0) then ;     { a verse with no text shows nothing }
+  end;
+  CloseP;
+end;
+
+{ ================================================================ the verses of a reference }
+
+type
+  TRefResult = record
+    Lbl: String;
+    Verses: TVerses;
+  end;
+  TRefResults = array of TRefResult;
+
+{ fetches the verses of the ranges, up to Limit in all; Trunc is set when there were more }
+procedure CollectVerses(B: AbsBibPtr; const Ranges: TRanges; Limit: Integer; out Res: TRefResults; out Trunc: Boolean);
+var
+  r, c, v, V1, V2, N, Total: Integer;
+  Raw, Hd: String;
+  Item: TVerse;
+begin
+  SetLength(Res, 0);
+  Trunc := False;
+  Total := 0;
+  for r := 0 to High(Ranges) do
+  begin
+    SetLength(Res, Length(Res) + 1);
+    Res[High(Res)].Lbl := Ranges[r].Lbl;
+    SetLength(Res[High(Res)].Verses, 0);
+    for c := Ranges[r].C1 to Ranges[r].C2 do
+    begin
+      if (c = Ranges[r].C1) and (Ranges[r].V1 > 0) then V1 := Ranges[r].V1 else V1 := 1;
+      N := B^.GetVerseCount(Ranges[r].Book, c);
+      if (c = Ranges[r].C2) and (Ranges[r].V2 > 0) and (Ranges[r].V2 < N) then V2 := Ranges[r].V2 else V2 := N;
+      for v := V1 to V2 do
+      begin
+        if not B^.SetRef(Ranges[r].Book, c, v) then Continue;
+        if not B^.VerseExists then Continue;
+        Raw := B^.GetRawVerse;
+        if Raw = '' then Continue;
+        if Total >= Limit then begin Trunc := True; Exit; end;
+        Item.Chapter := c;
+        Item.Verse := v;
+        SetLength(Item.Runs, 0);
+        if v = 1 then
+        begin
+          Hd := B^.GetHeading;
+          if Hd <> '' then EventsToRuns(MkpToEvents(Hd, B^.GetMkpFormat), Item.Runs);
+        end;
+        EventsToRuns(MkpToEvents(Raw, B^.GetMkpFormat), Item.Runs);
+        TidyRuns(Item.Runs);
+        SetLength(Res[High(Res)].Verses, Length(Res[High(Res)].Verses) + 1);
+        Res[High(Res)].Verses[High(Res[High(Res)].Verses)] := Item;
+        Inc(Total);
+      end;
+    end;
+  end;
+end;
+
+{ ================================================================ requests }
+
+procedure Reply(out R: TWebReply; Status: Integer; const CT, Body: String);
+begin
+  R.Status := Status;
+  R.ContentType := CT;
+  R.Body := Body;
+end;
+
+procedure Fail(out R: TWebReply; Status: Integer; const Msg: String);
+begin
+  Reply(R, Status, 'application/json; charset=utf-8', '{"error":' + JsonStr(Msg) + '}' + #10);
+end;
+
+function OpenServed(const C: TWebConfig; Idx: Integer): AbsBibPtr;
+var B: AbsBibPtr;
+begin
+  Result := nil;
+  B := NewBibObj(C.Mods[Idx].Conf);
+  if B^.OpenBible = bibOk then Result := B
+  else FreeBibObj(B);
+end;
+
+function ModuleIndex(const C: TWebConfig; Params: TStrings): Integer;
+var N: String;
+begin
+  N := Params.Values['v'];
+  if N = '' then N := Params.Values['version'];
+  if N = '' then N := Params.Values['module'];
+  if N = '' then N := C.Default;
+  Result := FindServed(C, N);
+end;
+
+procedure DoModules(const C: TWebConfig; out R: TWebReply);
+var i, j: Integer; B: AbsBibPtr; S, A: String;
+begin
+  S := '{"default":' + JsonStr(C.Default) + ',"modules":[';
+  for i := 0 to High(C.Mods) do
+  begin
+    if C.Mods[i].Conf = '' then Continue;
+    B := OpenServed(C, i);
+    if B = nil then Continue;
+    A := '';
+    for j := 0 to High(C.Mods[i].Aliases) do
+    begin
+      if j > 0 then A := A + ',';
+      A := A + JsonStr(C.Mods[i].Aliases[j]);
+    end;
+    if S[Length(S)] <> '[' then S := S + ',';
+    S := S + '{"name":' + JsonStr(C.Mods[i].Name) + ',"aliases":[' + A + '],"description":' + JsonStr(B^.GetDescription) +
+         ',"lang":' + JsonStr(B^.GetLang) + ',"version":' + JsonStr(B^.GetVersion) +
+         ',"copyright":' + JsonStr(B^.GetCopyright) + '}';
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+  Reply(R, 200, 'application/json; charset=utf-8', S + ']}' + #10);
+end;
+
+procedure DoBooks(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var Idx, bk, cc: Integer; B: AbsBibPtr; S, Vs: String;
+begin
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  S := '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"books":[';
+  for bk := 1 to B^.GetBookCount do
+  begin
+    Vs := '';
+    for cc := 1 to B^.GetChapterCount(bk) do
+    begin
+      if cc > 1 then Vs := Vs + ',';
+      Vs := Vs + IntToStr(B^.GetVerseCount(bk, cc));
+    end;
+    if bk > 1 then S := S + ',';
+    S := S + '{"id":' + JsonStr(B^.GetBookOSIS(bk)) + ',"name":' + JsonStr(B^.GetBookName(bk)) + ',"abbr":' +
+         JsonStr(B^.GetBookAbbrev(bk)) + ',"chapters":' + IntToStr(B^.GetChapterCount(bk)) + ',"verses":[' + Vs + ']}';
+  end;
+  B^.CloseBible;
+  FreeBibObj(B);
+  Reply(R, 200, 'application/json; charset=utf-8', S + ']}' + #10);
+end;
+
+procedure DoPassage(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Idx, i, j: Integer;
+  B: AbsBibPtr;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Err, Fmt, Ref, S, Labels: String;
+  Trunc: Boolean;
+  O: THtmlOpts;
+begin
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  Ref := Params.Values['ref'];
+  if Ref = '' then Ref := Params.Values['q'];
+  if Trim(Ref) = '' then begin Fail(R, 400, 'no reference: use ref=John+3:16'); Exit; end;
+  if Length(Ref) > 300 then begin Fail(R, 414, 'reference too long'); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'html') and (Fmt <> 'text') then begin Fail(R, 400, 'format is json, html or text'); Exit; end;
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  try
+    if not ParseRefs(B, Ref, C.MaxRefs, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
+    CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
+    O.Numbers := Flag(Params, 'numbers', True);
+    O.Notes := Flag(Params, 'notes', True);
+    O.Strongs := Flag(Params, 'strongs', True);
+    O.Headings := Flag(Params, 'headings', True);
+    O.StrongsUrl := C.StrongsUrl;
+    Labels := '';
+    for i := 0 to High(Res) do
+    begin
+      if i > 0 then Labels := Labels + '; ';
+      Labels := Labels + Res[i].Lbl;
+    end;
+    if Fmt = 'json' then
+    begin
+      S := '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"description":' + JsonStr(B^.GetDescription) +
+           ',"copyright":' + JsonStr(B^.GetCopyright) + ',"truncated":' + LowerCase(BoolToStr(Trunc, True)) + ',"refs":[';
+      for i := 0 to High(Res) do
+      begin
+        if i > 0 then S := S + ',';
+        S := S + '{"ref":' + JsonStr(Res[i].Lbl) + ',"verses":[';
+        for j := 0 to High(Res[i].Verses) do
+        begin
+          if j > 0 then S := S + ',';
+          S := S + '{"chapter":' + IntToStr(Res[i].Verses[j].Chapter) + ',"verse":' + IntToStr(Res[i].Verses[j].Verse) +
+               ',"text":' + JsonStr(PlainOf(Res[i].Verses[j].Runs)) + ',"runs":' + RunsJson(Res[i].Verses[j].Runs) + '}';
+        end;
+        S := S + ']}';
+      end;
+      Reply(R, 200, 'application/json; charset=utf-8', S + ']}' + #10);
+    end
+    else if Fmt = 'html' then
+    begin
+      S := '<div class="mkb-passage" data-module="' + HtmlEsc(C.Mods[Idx].Name) + '" data-ref="' + HtmlEsc(Labels) + '"';
+      if Trunc then S := S + ' data-truncated="1"';
+      S := S + '>' + #10;
+      for i := 0 to High(Res) do
+        S := S + '<div class="mkb-ref" data-ref="' + HtmlEsc(Res[i].Lbl) + '">' + #10 + VersesHtml(Res[i].Verses, O) + '</div>' + #10;
+      Reply(R, 200, 'text/html; charset=utf-8', S + '</div>' + #10);
+    end
+    else
+    begin
+      S := '';
+      for i := 0 to High(Res) do
+      begin
+        if i > 0 then S := S + #10;
+        S := S + Res[i].Lbl + #10;
+        for j := 0 to High(Res[i].Verses) do
+          S := S + IntToStr(Res[i].Verses[j].Verse) + ' ' + PlainOf(Res[i].Verses[j].Runs) + #10;
+      end;
+      Reply(R, 200, 'text/plain; charset=utf-8', S);
+    end;
+  finally
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+end;
+
+{ the answer of the old Node bible-server: /get_chapter.html?version=ASV&book=lev&chapter=6 }
+procedure DoGetChapter(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Idx, Book, Ch, v, N: Integer;
+  B: AbsBibPtr;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Err, S: String;
+  Trunc: Boolean;
+begin
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  try
+    Book := B^.FindBook(Params.Values['book']);
+    Ch := StrToIntDef(Params.Values['chapter'], 0);
+    if Book = 0 then begin Fail(R, 400, 'unknown book'); Exit; end;
+    if (Ch < 1) or (Ch > B^.GetChapterCount(Book)) then begin Fail(R, 400, 'no such chapter'); Exit; end;
+    if not ParseRefs(B, B^.GetBookOSIS(Book) + ' ' + IntToStr(Ch), 1, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
+    CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
+    S := '[';
+    N := 0;
+    if Length(Res) > 0 then
+      for v := 0 to High(Res[0].Verses) do
+      begin
+        if N > 0 then S := S + ',';
+        Inc(N);
+        S := S + '{"moduleCode":' + JsonStr(C.Mods[Idx].Name) + ',"bibleBookShortTitle":' + JsonStr(B^.GetBookOSIS(Book)) +
+             ',"chapter":' + IntToStr(Ch) + ',"verseNr":' + IntToStr(Res[0].Verses[v].Verse) +
+             ',"absoluteVerseNr":' + IntToStr(Res[0].Verses[v].Verse) +
+             ',"content":' + JsonStr(HtmlEsc(PlainOf(Res[0].Verses[v].Runs))) + '}';
+      end;
+    Reply(R, 200, 'application/json; charset=utf-8', S + ']' + #10);
+  finally
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+end;
+
+procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
+var E: String;
+begin
+  E := LowerCase(Endpoint);
+  if (Length(E) > 5) and (Copy(E, Length(E) - 4, 5) = '.html') then E := Copy(E, 1, Length(E) - 5);
+  if (E = '') or (E = 'passage') or (E = 'mkbible-web') or (E = 'mkbible') then DoPassage(C, Params, R)
+  else if E = 'modules' then DoModules(C, R)
+  else if E = 'books' then DoBooks(C, Params, R)
+  else if E = 'get_chapter' then DoGetChapter(C, Params, R)
+  else Fail(R, 404, 'unknown endpoint ' + E);
+end;
+
+end.

@@ -53,7 +53,7 @@ Section: text
 Priority: optional
 Architecture: $ARCH
 Depends: $DEPS
-Recommends: libsqlite3-0
+Recommends: libsqlite3-0, libssl3t64 | libssl3
 Installed-Size: $SIZE
 Maintainer: $MAINT
 Homepage: https://github.com/mythicalkingdom/mkbible
