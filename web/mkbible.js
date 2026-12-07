@@ -6,7 +6,8 @@
     data-version   the module used when a reference names none (default: the server's default)
     data-detect    "1": find references such as "John 3:16" or "Rom 8:28-30 (ASV)" in the page text and make them hoverable
     data-root      CSS selector of the part of the page to scan (default: body)
-    data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, h1-h6)
+    data-skip      CSS selector of parts to leave alone (default: a, code, pre, script, style, textarea, input, select)
+    data-skip-headings  "1": also leave the headings (h1 to h6) alone; by default references in headings are found
     data-notes     "1": show footnote marks in the popup (default off)
 
     A reference of your own: <span data-ref="John 3:16" data-version="ASV">...</span> (any element, or a link).
@@ -124,7 +125,8 @@
   }
 
   function detect(root) {
-    var skip = script.getAttribute('data-skip') || 'a, code, pre, script, style, textarea, input, select, h1, h2, h3, h4, h5, h6, .mkb-tip, [data-ref]';
+    var skip = script.getAttribute('data-skip') || 'a, code, pre, script, style, textarea, input, select, .mkb-tip, [data-ref]';
+    if (script.getAttribute('data-skip-headings') === '1') skip += ', h1, h2, h3, h4, h5, h6';
     var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: function (n) {
         if (!n.nodeValue || n.nodeValue.length < 3) return NodeFilter.FILTER_REJECT;

@@ -68,7 +68,7 @@ link when `strongs_url` is set). `mkbible.css` has defaults; style them as you l
     <script src="/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer></script>
 
 With `data-detect="1"` the script finds references in the page text (`John 3:16`, `Rom 8:28-30 (ASV)`: a module in
-parentheses after the reference is used for that reference) and makes them hoverable. Or mark your own:
+parentheses after the reference is used for that reference) and makes them hoverable. Headings are scanned too; add `data-skip-headings="1"` to leave them alone, or `data-skip="..."` (a CSS selector) to choose exactly what is skipped. Or mark your own:
 `<span data-ref="John 3:16" data-version="ASV">...</span>`. It works on hover, focus and touch; `Escape` closes it.
 
 ## Safety
