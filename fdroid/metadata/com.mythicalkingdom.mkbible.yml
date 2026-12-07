@@ -1,6 +1,7 @@
 Categories:
   - Reading
 License: GPL-3.0-only
+AuthorName: Mythical Kingdom Software
 WebSite: https://github.com/mythicalkingdom/mkbible
 SourceCode: https://github.com/mythicalkingdom/mkbible
 IssueTracker: https://github.com/mythicalkingdom/mkbible/issues
@@ -14,7 +15,7 @@ Repo: https://github.com/mythicalkingdom/mkbible.git
 Builds:
   - versionName: 0.4.8
     versionCode: 13
-    commit: v0.4.8
+    commit: 661e57056229ece4f907f3d63cd5d3b7ff95ffb7
     subdir: android/proof/app
     sudo:
       - apt-get update
@@ -33,7 +34,7 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-UpdateCheckData:
+UpdateCheckData: 
   android/proof/app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
 CurrentVersion: 0.4.8
 CurrentVersionCode: 13
