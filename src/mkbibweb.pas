@@ -630,6 +630,30 @@ begin
   end;
 end;
 
+{ a text run that starts with a pilcrow (the paragraph mark some modules keep in the text) becomes a paragraph break }
+procedure PilcrowToPara(var A: TRuns);
+var
+  N: TRuns;
+  i: Integer;
+  R, P: TRun;
+begin
+  SetLength(N, 0);
+  for i := 0 to High(A) do
+  begin
+    R := A[i];
+    if (R.Kind = rkText) and (Copy(TrimLeft(R.Txt), 1, 2) = #$C2#$B6) then
+    begin
+      R.Txt := TrimLeft(Copy(TrimLeft(R.Txt), 3, MaxInt));
+      P := R;
+      P.Kind := rkPara; P.Txt := ''; P.Strong := ''; P.Ital := False; P.Bold := False; P.Jesus := False;
+      PushRun(N, P);
+      if R.Txt <> '' then PushRun(N, R);
+    end
+    else PushRun(N, R);
+  end;
+  A := N;
+end;
+
 { trims the verse's text: leading blank of the first and trailing blank of the last text run }
 procedure TidyRuns(var A: TRuns);
 var i: Integer;
@@ -705,7 +729,9 @@ begin
     W := SplitWords(Nums);
     if Length(W) > 0 then Href := ' href="' + HtmlEsc(StringReplace(O.StrongsUrl, '%s', W[0], [])) + '"';
   end;
-  Result := '<a class="mkb-strong" data-strong="' + HtmlEsc(Nums) + '"' + Href + '>' + Inner + '</a>';
+  { a link only when there is somewhere to go; otherwise a span, which a page's link styles do not touch }
+  if Href = '' then Result := '<span class="mkb-strong" data-strong="' + HtmlEsc(Nums) + '">' + Inner + '</span>'
+  else Result := '<a class="mkb-strong" data-strong="' + HtmlEsc(Nums) + '"' + Href + '>' + Inner + '</a>';
 end;
 
 
@@ -844,6 +870,7 @@ begin
           end;
         end;
         EventsToRuns(MkpToEvents(Raw, B^.GetMkpFormat), Item.Runs);
+        PilcrowToPara(Item.Runs);
         TidyRuns(Item.Runs);
         SetLength(Res[High(Res)].Verses, Length(Res[High(Res)].Verses) + 1);
         Res[High(Res)].Verses[High(Res[High(Res)].Verses)] := Item;
