@@ -29,7 +29,7 @@
   var defVersion = script.getAttribute('data-version') || '';
   var showNotes = script.getAttribute('data-notes') === '1';
   var cache = {};
-  var tip = null, tipFor = null, showTimer = null, hideTimer = null;
+  var tip = null, tipFor = null, tipSticky = false, showTimer = null, hideTimer = null;
 
   var BOOKS = [
     'Genesis|Gen|Ge|Gn', 'Exodus|Exod|Exo|Ex', 'Leviticus|Lev|Le|Lv', 'Numbers|Num|Nu|Nm', 'Deuteronomy|Deut|Dt|De',
@@ -159,17 +159,18 @@
   function closeTip() {
     clearTimeout(showTimer); clearTimeout(hideTimer);
     if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
-    tip = null; tipFor = null;
+    tip = null; tipFor = null; tipSticky = false;
   }
 
-  function place(el) {
+  function place(el, gap) {
+    if (gap === undefined) gap = 4;
     var r = el.getBoundingClientRect();
     var sx = window.pageXOffset, sy = window.pageYOffset;
-    var left = r.left + sx, top = r.bottom + sy + 4;
+    var left = r.left + sx, top = r.bottom + sy + gap;
     tip.style.left = '0px'; tip.style.top = '0px';
     var w = tip.offsetWidth, h = tip.offsetHeight;
     if (left + w > sx + document.documentElement.clientWidth - 8) left = Math.max(sx + 8, sx + document.documentElement.clientWidth - w - 8);
-    if (r.bottom + h + 8 > window.innerHeight && r.top > h + 8) top = r.top + sy - h - 4;
+    if (r.bottom + h + 8 > window.innerHeight && r.top > h + 8) top = r.top + sy - h - gap;
     tip.style.left = left + 'px'; tip.style.top = top + 'px';
   }
 
@@ -225,10 +226,14 @@
     tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
     tip.addEventListener('mouseleave', scheduleHide);
     document.body.appendChild(tip);
-    place(el);
+    place(el, -2);                       // touching the mark: no gap to cross with the pointer
   }
 
-  function scheduleHide() { clearTimeout(showTimer); hideTimer = setTimeout(closeTip, 250); }
+  function scheduleHide() {
+    clearTimeout(showTimer);
+    if (tipSticky) return;                                                   // opened by a click or tap: stays until Escape or a click elsewhere
+    hideTimer = setTimeout(closeTip, tip && tip.className.indexOf('mkb-tip-xrefs') >= 0 ? 700 : 250);
+  }
 
   function hook(el) {
     if (el.__mkb) return;
@@ -334,7 +339,7 @@
       showTimer = setTimeout(function () { openXref(el); }, 250);
     });
     document.addEventListener('mouseout', function (e) { if (find(e)) scheduleHide(); });
-    document.addEventListener('click', function (e) { var el = find(e); if (el) { e.preventDefault(); openXref(el); } });
+    document.addEventListener('click', function (e) { var el = find(e); if (el) { e.preventDefault(); openXref(el); tipSticky = true; clearTimeout(hideTimer); } });
     document.addEventListener('focusin', function (e) { var el = find(e); if (el) openXref(el); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var el = find(e); if (el) openXref(el); } });
   }
