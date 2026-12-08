@@ -349,12 +349,16 @@
     if (script.getAttribute('data-detect') === '1') detectAll(root);
     if (script.getAttribute('data-strongs') === '1' && !window.__mkbStrongs) { window.__mkbStrongs = true; hookStrongs(root); }
     if (script.getAttribute('data-xrefs') === '1') {
+      document.documentElement.classList.add('mkb-xrefs-on');
       if (!window.__mkbXrefs) { window.__mkbXrefs = true; hookXrefs(root); }
       var xs = root.querySelectorAll('.mkb-xref');
       for (var k = 0; k < xs.length; k++) if (!xs[k].hasAttribute('tabindex')) xs[k].setAttribute('tabindex', '0');
     }
     var els = document.querySelectorAll('[data-ref]');
-    for (var i = 0; i < els.length; i++) hook(els[i]);
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].closest('.mkb-passage, .mkb-results, .mkb-tip')) continue;      // the passage mkbible-web wrote, not a reference to hover
+      hook(els[i]);
+    }
   }
 
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTip(); });

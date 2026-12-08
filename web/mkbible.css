@@ -36,6 +36,6 @@ a.mkb-link { text-decoration: none; border-bottom: 1px dotted #36c; color: inher
 @media (prefers-color-scheme: dark) { .mkb-mark { background: #5a4d00; } }
 
 /* cross-reference popup (data-xrefs="1") */
-.mkb-note.mkb-xref { cursor: pointer; }
+.mkb-xrefs-on .mkb-note.mkb-xref { cursor: pointer; }
 .mkb-xrefs { line-height: 1.5; }
 .mkb-xrefs a { text-decoration: underline; }
