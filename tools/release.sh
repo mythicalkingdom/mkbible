@@ -16,7 +16,7 @@ AV=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android/proof/app/build.gradle.kt
 [ "$AV" = "$VERSION" ] || { echo "the Android versionName is $AV, the desktop version $VERSION: keep them the same"; exit 1; }
 TAG=v$VERSION
 ARCH=$(dpkg --print-architecture)
-DEB=build/mkbible_${VERSION}_${ARCH}.deb
+DEBS="build/mkbible_${VERSION}_${ARCH}.deb build/mkbible-web_${VERSION}_${ARCH}.deb build/mkbible-gui_${VERSION}_${ARCH}.deb build/mkbible_${VERSION}_arm64.deb build/mkbible-web_${VERSION}_arm64.deb"
 SETUP=installer/Output/mkbible-${VERSION}-setup.exe
 APKS=$(ls build/android/mkbible-${VERSION}-*.apk 2>/dev/null || true)
 
@@ -33,14 +33,15 @@ echo "== version $VERSION ($TAG)"
 make > /dev/null
 make gui > /dev/null
 make deb > /dev/null
+make arm64 > /dev/null
 make installer > /dev/null
-[ -f "$DEB" ] || { echo "missing $DEB"; exit 1; }
+for d in $DEBS; do [ -f "$d" ] || { echo "missing $d"; exit 1; }; done
 [ -f "$SETUP" ] || { echo "missing $SETUP"; exit 1; }
-ls -l "$DEB" "$SETUP"
+ls -l $DEBS "$SETUP"
 if [ -n "$APKS" ]; then ls -l $APKS; else echo "note: no Android APKs for $VERSION in build/android (build them first to attach them)"; fi
 
 if [ "$DRY" = yes ]; then echo "dry run: nothing published"; exit 0; fi
 git tag -a "$TAG" -m "mkbible $VERSION"
 git push origin "$TAG"
-gh release create "$TAG" "$DEB" "$SETUP" $APKS --title "mkbible $VERSION" --generate-notes
+gh release create "$TAG" $DEBS "$SETUP" $APKS --title "mkbible $VERSION" --generate-notes
 echo "published $TAG"

@@ -3,7 +3,8 @@
 #   make install      install the programs (also mkbible-web, the CGI program, and mkbible-modules, the module installer) and documents (and the GUI reader, mkbible, if `make gui` built it)   (PREFIX=/usr/local, DESTDIR for packaging)
 #   make uninstall    remove them again
 #   make gui          build the GUI reader (needs Lazarus, BGRABitmap and BGRAControls, see gui/README.md)
-#   make deb          build a Debian package, build/mkbible_<version>_<arch>.deb (includes the GUI reader if built)
+#   make deb          build the Debian packages mkbible, mkbible-web and (if `make gui` built it) mkbible-gui, in build/ (tools/mkdeb.sh)
+#   make arm64        cross-compile the programs for 64 bit ARM Linux and build the arm64 packages mkbible and mkbible-web (tools/cross-arm64.sh)
 #   make check        run the regression suite (needs Sword and sample files, see tools/regress.sh)
 #   make win          cross-compile mkbible.exe and the command line tools for 64 bit Windows on Linux (tools/cross-win64.sh)
 #   make installer    that, and the Inno Setup installer under wine: installer/Output/mkbible-<version>-setup.exe
@@ -18,11 +19,15 @@ PROGRAMS = mkbiblet bibconv dictconv bibimp bibdump bibmk bibepub
 deb: build/mkbiblet
 	tools/mkdeb.sh
 
+arm64:
+	tools/cross-arm64.sh
+	tools/mkdeb.sh arm64
+
 gui:
 	mkdir -p build/gui-units
 	lazbuild --ws=gtk2 gui/mkbible.lpi
 
-.PHONY: deb gui all install uninstall check win installer clean
+.PHONY: deb arm64 gui all install uninstall check win installer clean
 
 all:
 	./build.sh
