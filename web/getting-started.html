@@ -70,12 +70,13 @@ sudo systemctl reload apache2</pre>
 <p><em>nginx:</em> nginx has no CGI of its own. Run <code>fcgiwrap</code> and point a <code>location /cgi-bin/</code> at it.</p>
 
 <div class="step"><h2>Open the demo page</h2></div>
-<p>Copy three files from the package into a folder of your web site (Debian's default site folder is
+<p>Copy these files from the package into a folder of your web site (Debian's default site folder is
 <code>/var/www/html</code>) and open the demo in a browser:</p>
 <pre>sudo mkdir -p /var/www/html/mkbible
-sudo cp /usr/share/doc/mkbible-web/{demo.html,mkbible.js,mkbible.css} /var/www/html/mkbible/</pre>
+sudo cp /usr/share/doc/mkbible-web/{demo.html,reader.html,mkbible.js,mkbible.css} /var/www/html/mkbible/</pre>
 <p>Browse to <code>https://your-site/mkbible/demo.html</code>. The top box turns green when the program answers, and the page
 shows hover verses, a passage form and a search.</p>
+<p>The same folder now has <code>reader.html</code>, a small Bible reader built on the same program: pick a version, book and chapter, go to the previous or next chapter, click a verse number to pick a verse (shift-click for a range) and search. The address after the <code>#</code> holds the place, so <code>reader.html#John/3/16-18/KJV</code> is a link to those verses. It is one file you can read, copy and change into your own reader page.</p>
 
 <div class="step"><h2>Use it on your own pages</h2></div>
 <p>Put two lines in the <code>&lt;head&gt;</code> of any page (copy <code>mkbible.js</code> and <code>mkbible.css</code> to your

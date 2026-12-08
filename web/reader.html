@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MKBible Web reader</title>
+<!-- A small Bible reader on top of MKBible Web: books, chapters and versions, previous and next chapter, a click on a
+     verse number picks that verse (shift-click a range), and a search.  The address after the # holds the place, so a
+     link opens the same chapter or verses, and the back button works:
+
+         reader.html#John/3/KJV           a chapter
+         reader.html#John/3/16-18/KJV     verses 16 to 18 of it   (lists work too: 16,18)
+
+     To use it: copy this file and mkbible.css into one folder of your web site and open reader.html.  The only setting
+     is SERVER below, where mkbible-web answers (the Debian package's default is /cgi-bin/mkbible-web).  No other file,
+     no framework, and nothing to build: view the source to see how it works.  The version list is whatever your
+     configuration serves.  A version with Strong's numbers shows them only if you change STRONGS to true and add
+     data-strongs="1" to the mkbible.js script tag (see the README). -->
+<link rel="stylesheet" href="mkbible.css">
+<style>
+  body { font: 18px/1.6 Georgia, serif; max-width: 44rem; margin: 0 auto; padding: 0 1rem 3rem; color: #222; }
+  header { font-family: system-ui, sans-serif; margin: 1rem 0 .5rem; }
+  h1 { font-size: 1.1rem; margin: 0 0 .5rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-family: system-ui, sans-serif; font-size: .95rem; }
+  .bar select, .bar input, .bar button { font: inherit; padding: .3rem .4rem; }
+  .bar input[type=text] { flex: 1 1 9rem; min-width: 0; }
+  .chnav { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin: .6rem 0; font-family: system-ui, sans-serif; font-size: .95rem; }
+  .chnav a { text-decoration: none; color: #1a4a8a; }
+  .chnav .mid { flex: 1; text-align: center; color: #777; font-size: .85rem; }
+  #text h2 { font-family: system-ui, sans-serif; font-size: 1.3rem; margin: .3rem 0; text-align: center; }
+  #text .mkb-vn { cursor: pointer; }
+  #text .mkb-sel { background: rgba(255, 213, 0, .35); border-radius: 2px; }
+  #msg { font-family: system-ui, sans-serif; padding: .6rem .8rem; border-radius: 6px; background: #fbe0e0; }
+  #results { font-family: system-ui, sans-serif; font-size: .95rem; border: 1px solid #ddd; border-radius: 6px; padding: .5rem .8rem; margin: .6rem 0; }
+  #results .hit { margin: .45rem 0; line-height: 1.4; }
+  #results .hit a { font-weight: bold; text-decoration: none; color: #1a4a8a; margin-right: .3rem; }
+  #results .pager { display: flex; justify-content: space-between; margin-top: .6rem; }
+  #results .close { float: right; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MKBible Web reader</h1>
+  <div class="bar">
+    <select id="ver" aria-label="Version"></select>
+    <select id="book" aria-label="Book"></select>
+    <select id="chap" aria-label="Chapter"></select>
+  </div>
+  <form id="searchform" class="bar" style="margin-top:.4rem">
+    <input type="text" id="q" placeholder="Search: love, &quot;one another&quot;, lov*" aria-label="Search">
+    <select id="scope" aria-label="Where"><option value="">Whole Bible</option><option value="ot">Old Testament</option><option value="nt">New Testament</option></select>
+    <button>Search</button>
+  </form>
+</header>
+
+<div id="msg" hidden></div>
+<div id="results" hidden></div>
+
+<div class="chnav" id="navTop"></div>
+<div id="text"></div>
+<div class="chnav" id="navBottom"></div>
+
+<script>
+(function () {
+  var SERVER = '/cgi-bin/mkbible-web';     /* where mkbible-web answers */
+  var STRONGS = false;                      /* true: ask for Strong's words (and add data-strongs="1" to mkbible.js) */
+  var PAGE = 25;                            /* hits per page of a search */
+
+  var $ = function (id) { return document.getElementById(id); };
+  var version = '', books = [], bookIdx = 0, chapter = 1, verses = [], shown = '', defaultVersion = '';
+  var request = 0;                          /* the latest chapter request: older answers are dropped */
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function getJson(path) { return fetch(SERVER + path).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); }); }
+  function fail(e) {
+    var m = $('msg');
+    m.hidden = false;
+    m.innerHTML = '<strong>' + esc(e.message || e) + '</strong> No answer from <code>' + esc(SERVER) + '</code>? Check that the program is installed in the web server\'s CGI folder, ' +
+      'and that <code>mkbible-web --check</code> says all modules are ready. If you opened this page as a file, serve it from your web server.';
+  }
+
+  /* ---- verse lists: "16-18,20" <-> [16,17,18,20] ---- */
+  function parseVerses(s) {
+    var out = [];
+    String(s || '').split(',').forEach(function (part) {
+      var m = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(part.trim());
+      if (!m) return;
+      var a = +m[1], b = m[2] ? +m[2] : a;
+      if (b < a) { var t = a; a = b; b = t; }
+      for (var v = a; v <= b && out.length < 200; v++) if (out.indexOf(v) < 0) out.push(v);
+    });
+    return out.sort(function (x, y) { return x - y; });
+  }
+  function versesText(a) {
+    var parts = [], i = 0;
+    while (i < a.length) {
+      var j = i;
+      while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++;
+      parts.push(j > i ? a[i] + '-' + a[j] : String(a[i]));
+      i = j + 1;
+    }
+    return parts.join(',');
+  }
+
+  /* ---- the address: #Book/chapter[/verses]/Version ---- */
+  function hashFor(bi, ch, vs, ver) {
+    return '#' + encodeURIComponent(books[bi].id) + '/' + ch + (vs.length ? '/' + versesText(vs) : '') + '/' + encodeURIComponent(ver);
+  }
+  function findBook(s) {
+    s = String(s || '').toLowerCase().replace(/[\s_.]/g, '');
+    for (var i = 0; i < books.length; i++) {
+      var b = books[i];
+      if ([b.id, b.abbr, b.name].some(function (x) { return String(x).toLowerCase().replace(/[\s_.]/g, '') === s; })) return i;
+    }
+    return -1;
+  }
+  function parseHash() {
+    var p = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/');
+    var r = { book: p[0] || '', chapter: parseInt(p[1], 10) || 1, verses: [], version: '' };
+    var rest = p.slice(2);
+    if (rest.length && /^[\d,-]+$/.test(rest[0])) r.verses = parseVerses(rest.shift());
+    r.version = rest.join('/');
+    return r;
+  }
+
+  /* ---- fill the menus ---- */
+  function fillVersions(list) {
+    var sel = $('ver');
+    sel.innerHTML = '';
+    list.forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.name;
+      o.textContent = m.name + (m.description ? ' — ' + (m.description.length > 38 ? m.description.slice(0, 38) + '…' : m.description) : '');
+      sel.appendChild(o);
+    });
+  }
+  function fillBooks() {
+    var sel = $('book');
+    sel.innerHTML = '';
+    books.forEach(function (b, i) {
+      if (i === 0 || i === 39) { var g = document.createElement('optgroup'); g.label = i ? 'New Testament' : 'Old Testament'; sel.appendChild(g); }
+      var o = document.createElement('option');
+      o.value = i;
+      o.textContent = b.name;
+      sel.lastChild.appendChild(o);
+    });
+  }
+  function fillChapters() {
+    var sel = $('chap'), n = books[bookIdx].chapters;
+    sel.innerHTML = '';
+    for (var c = 1; c <= n; c++) { var o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); }
+    sel.value = chapter;
+  }
+
+  /* ---- previous and next chapter, worked out from the book list ---- */
+  function neighbour(dir) {
+    var bi = bookIdx, ch = chapter + dir;
+    if (ch < 1) { if (bi === 0) return null; bi--; ch = books[bi].chapters; }
+    else if (ch > books[bi].chapters) { if (bi === books.length - 1) return null; bi++; ch = 1; }
+    return { bi: bi, ch: ch };
+  }
+  function renderNav() {
+    ['navTop', 'navBottom'].forEach(function (id) {
+      var box = $(id), prev = neighbour(-1), next = neighbour(1);
+      box.innerHTML = '';
+      [prev, null, next].forEach(function (t, i) {
+        var e;
+        if (i === 1) { e = document.createElement('span'); e.className = 'mid'; e.textContent = verses.length ? 'click the picked verse again to clear it' : 'click a verse number to link to it'; }
+        else if (!t) e = document.createElement('span');
+        else {
+          e = document.createElement('a');
+          e.href = hashFor(t.bi, t.ch, [], version);
+          e.textContent = i === 0 ? '« ' + books[t.bi].name + ' ' + t.ch : books[t.bi].name + ' ' + t.ch + ' »';
+        }
+        box.appendChild(e);
+      });
+    });
+  }
+
+  /* ---- the chapter, with the picked verses marked ---- */
+  function place() { return books[bookIdx].name + ' ' + chapter + (verses.length ? ':' + versesText(verses) : ''); }
+  function mark(scroll) {
+    var box = $('text');
+    document.title = place() + ' (' + version + ') - MKBible Web reader';
+    renderNav();
+    if (!verses.length) return;
+    var want = {}, cur = 0, nodes = [], n;
+    verses.forEach(function (v) { want[v] = true; });
+    var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null);
+    while ((n = w.nextNode())) {
+      var p = n.parentNode, vn = p.closest('.mkb-vn');
+      if (vn) {
+        var m = /(\d+)\s*$/.exec(n.nodeValue);
+        if (m) cur = parseInt(m[1], 10);
+        if (want[cur]) vn.classList.add('mkb-sel');
+        continue;
+      }
+      if (p.closest('.mkb-note, .mkb-head')) continue;
+      if (cur && want[cur]) nodes.push(n);
+    }
+    nodes.forEach(function (t) {
+      var sp = document.createElement('span');
+      sp.className = 'mkb-sel';
+      t.parentNode.replaceChild(sp, t);
+      sp.appendChild(t);
+    });
+    var first = box.querySelector('.mkb-sel');
+    if (scroll && first && first.scrollIntoView) first.scrollIntoView({ block: 'center' });
+  }
+  var lastHtml = '';
+  function show(scroll) {
+    var box = $('text');
+    box.innerHTML = '<h2>' + esc(books[bookIdx].name) + ' ' + chapter + '</h2>' + lastHtml;
+    $('book').value = bookIdx;
+    if ($('chap').options.length !== books[bookIdx].chapters) fillChapters();
+    $('chap').value = chapter;
+    $('ver').value = version;
+    mark(scroll);
+  }
+  function load(scroll) {
+    var mine = ++request;
+    var q = '?book=' + encodeURIComponent(books[bookIdx].id) + '&chapter=' + chapter + '&v=' + encodeURIComponent(version) + '&format=html' + (STRONGS ? '' : '&strongs=0');
+    return fetch(SERVER + q).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'HTTP ' + r.status); });
+      return r.text();
+    }).then(function (h) {
+      if (mine !== request) return;
+      $('msg').hidden = true;
+      lastHtml = h;
+      show(scroll);
+    }).catch(fail);
+  }
+
+  /* ---- the address says what to show ---- */
+  function apply() {
+    var h = parseHash(), ver = h.version && Array.prototype.some.call($('ver').options, function (o) { return o.value === h.version; }) ? h.version : version || defaultVersion;
+    var go = function () {
+      var bi = findBook(h.book);
+      if (bi < 0) { bi = findBook('John'); h.chapter = 3; h.verses = []; }
+      bookIdx = bi;
+      chapter = Math.min(Math.max(h.chapter, 1), books[bi].chapters);
+      verses = h.verses.filter(function (v) { return v >= 1; });
+      shown = location.hash;
+      window.scrollTo(0, 0);
+      return load(true);
+    };
+    if (ver !== version) {                  /* another version: its books may differ */
+      version = ver;
+      return getJson('/books?v=' + encodeURIComponent(version)).then(function (j) { books = j.books; fillBooks(); go(); }).catch(fail);
+    }
+    return go();
+  }
+  window.addEventListener('hashchange', function () { if (location.hash !== shown) apply(); });
+
+  function go(bi, ch, ver) {                /* a menu was used: change the address (a new history entry) */
+    location.hash = hashFor(bi, ch, [], ver);
+  }
+  $('book').addEventListener('change', function () { go(+$('book').value, 1, version); });
+  $('chap').addEventListener('change', function () { go(bookIdx, +$('chap').value, version); });
+  $('ver').addEventListener('change', function () { go(bookIdx, chapter, $('ver').value); });
+
+  /* a click on a verse number picks that verse (again: none); shift-click extends to a range */
+  document.addEventListener('click', function (e) {
+    var vn = e.target.closest && e.target.closest('#text .mkb-vn');
+    if (!vn) return;
+    var m = /(\d+)\s*$/.exec(vn.textContent);
+    if (!m) return;
+    var v = parseInt(m[1], 10);
+    if (e.shiftKey && verses.length) verses = parseVerses(Math.min(verses[0], v) + '-' + Math.max(verses[0], v));
+    else if (verses.length === 1 && verses[0] === v) verses = [];
+    else verses = [v];
+    var h = hashFor(bookIdx, chapter, verses, version);
+    history.replaceState(null, '', h);      /* no new history entry for every click */
+    shown = location.hash;
+    show(false);
+  });
+
+  /* ---- search ---- */
+  function search(offset) {
+    var q = $('q').value.trim(), box = $('results');
+    if (!q) { box.hidden = true; return; }
+    var path = '/search?q=' + encodeURIComponent(q) + '&v=' + encodeURIComponent(version) + '&limit=' + PAGE + '&offset=' + offset +
+      ($('scope').value ? '&scope=' + $('scope').value : '');
+    getJson(path).then(function (j) {
+      $('msg').hidden = true;
+      var h = '<button class="close" type="button" id="closeResults">Close</button>';
+      if (!j.total) h += '<p>No verse found for <strong>' + esc(q) + '</strong>.</p>';
+      else {
+        h += '<p>' + j.total + ' verse' + (j.total > 1 ? 's' : '') + ', showing ' + (j.offset + 1) + ' to ' + (j.offset + j.results.length) + (j.complete ? '' : ' (the search was stopped early)') + '</p>';
+        j.results.forEach(function (r) {
+          var bi = r.bookNr - 1;
+          h += '<div class="hit"><a href="' + hashFor(bi, r.chapter, [r.verse], version) + '">' + esc(r.ref) + '</a>' + r.html + '</div>';
+        });
+        h += '<div class="pager"><a href="#" id="prevHits"' + (j.offset ? '' : ' hidden') + '>« Previous</a><span></span><a href="#" id="nextHits"' + (j.offset + j.results.length < j.total ? '' : ' hidden') + '>Next »</a></div>';
+      }
+      box.innerHTML = h;
+      box.hidden = false;
+      $('closeResults').onclick = function () { box.hidden = true; };
+      if ($('prevHits')) $('prevHits').onclick = function (e) { e.preventDefault(); search(Math.max(0, offset - PAGE)); };
+      if ($('nextHits')) $('nextHits').onclick = function (e) { e.preventDefault(); search(offset + PAGE); };
+    }).catch(fail);
+  }
+  $('searchform').addEventListener('submit', function (e) { e.preventDefault(); search(0); });
+  $('results').addEventListener('click', function (e) {      /* a hit goes to its verse; the list stays for the next one */
+    var a = e.target.closest && e.target.closest('.hit a');
+    if (a && a.getAttribute('href') === location.hash) { e.preventDefault(); apply(); }
+  });
+
+  /* ---- start ---- */
+  getJson('/modules').then(function (j) {
+    if (!j.modules || !j.modules.length) throw new Error('No module is configured.');
+    defaultVersion = j.default || j.modules[0].name;
+    fillVersions(j.modules);
+    return apply();
+  }).catch(fail);
+})();
+</script>
+</body>
+</html>

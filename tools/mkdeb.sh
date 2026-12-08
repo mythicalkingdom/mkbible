@@ -97,7 +97,7 @@ stage mkbible-web
 install -m 755 $BIN/mkbibleweb build/deb-mkbible-web/usr/bin/mkbible-web
 install -m 755 $BIN/mkbiblemodules build/deb-mkbible-web/usr/bin/mkbible-modules
 W=build/deb-mkbible-web/usr/share/doc/mkbible-web
-install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html "$W/"
+install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html web/reader.html "$W/"
 # the configuration is a conffile: upgrades keep the owner's changes
 mkdir -p build/deb-mkbible-web/etc build/deb-mkbible-web/DEBIAN build/deb-mkbible-web/var/lib/mkbible/mods   # (the module folder of the example configuration)
 install -m 644 web/mkbible-web.conf.example build/deb-mkbible-web/etc/mkbible-web.conf

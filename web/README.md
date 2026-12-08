@@ -7,6 +7,7 @@ for each request and the web server does the TLS.
 * `mkbible-web` - the CGI program
 * `mkbible-modules` - installs the Sword modules it serves, in text mode (no GUI needed on a server)
 * `mkbible.js` and `mkbible.css` - verses on hover for any page, with reference detection
+* `reader.html` - a small example Bible reader (versions, books, chapters, previous and next, verse selection, search) in one file; the place is in the address after the `#`, for example `reader.html#John/3/16-18/KJV`
 
 ## Set up
 
