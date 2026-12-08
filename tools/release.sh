@@ -43,5 +43,9 @@ if [ -n "$APKS" ]; then ls -l $APKS; else echo "note: no Android APKs for $VERSI
 if [ "$DRY" = yes ]; then echo "dry run: nothing published"; exit 0; fi
 git tag -a "$TAG" -m "mkbible $VERSION"
 git push origin "$TAG"
-gh release create "$TAG" $DEBS "$SETUP" $APKS --title "mkbible $VERSION" --generate-notes
+# the "Which file do I need?" table (tools/release-notes.md) goes first, then GitHub's generated changelog
+NOTES=$(mktemp)
+sed "s/@VERSION@/$VERSION/g" tools/release-notes.md > "$NOTES"
+gh release create "$TAG" $DEBS "$SETUP" $APKS --title "mkbible $VERSION" --notes-file "$NOTES" --generate-notes
+rm -f "$NOTES"
 echo "published $TAG"
