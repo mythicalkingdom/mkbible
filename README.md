@@ -1,56 +1,88 @@
-# mkbible
+# MKBible
 
-Bible module objects for Free Pascal (Turbo Pascal style `Object` types, in the manner of MKMsgAbs), the
-tools built on them, `mkbible`, a graphical Bible reader, and `mkbiblet`, a text mode Bible reader.
+**Free Bible reading programs: on your computer, on your phone and on your own web site.**
 
-## Formats
+MKBible reads the common free Bible module formats (Sword, MySword, theWord, OSIS, Zefania, USFM and more) and gives you
+the same careful reading engine in three forms. It needs no account, shows no ads and collects nothing: your Bibles,
+notes and highlights stay on your device. It is free software (GNU GPL version 3).
 
-| Kind | Formats |
+<p align="center"><img src="docs/mkbible.png" alt="MKBible, light theme, with some text selected" width="720"></p>
+
+| | | |
+|---|---|---|
+| **[On your computer](#mkbible-for-linux-and-windows)** | **[On your phone](#mkbible-for-android)** | **[On your web site](#mkbible-web)** |
+| A graphical reader for Linux and Windows, and a text mode reader for the terminal | An Android app that works offline, with the World English Bible built in | A small server program and a script that show a verse when a visitor points at a reference |
+
+More with screenshots: <https://bible.lilacway.com/mkbible/>
+
+## Which file do I need?
+
+Everything is on the [releases page](https://github.com/mythicalkingdom/mkbible/releases/latest). Each file name says what it is.
+
+| I want to... | Download |
 |---|---|
-| Bibles | Sword (zText, RawText, LZSS / ZIP / bzip2, ciphers; no Apocrypha books, see License; Sword commentaries, zCom and RawCom, open like a Bible and are marked "(commentary)" in the module lists), MySword, theWord, STEP / QuickVerse, verse-per-line `.vpl`, OSIS, Zefania XML (and Haggai XML), USFX, USFM and USX 2 / 3 (folder or zip), Beblia XML, Unbound Bible text |
-| Dictionaries | Sword zLD, MySword `.dct.mybible`, theWord `.dct.twm` |
-| Commentaries, books | theWord `.cmt.twm`, `.gbk.twm` |
+| Read on an **Android phone or tablet** | `mkbible-<version>-universal.apk` (works on every phone); `-arm64-v8a.apk` is smaller and fits nearly all current phones. Open the file on the phone and allow the installation. Needs Android 7.0 or newer. |
+| Read on a **Windows** PC | `mkbible-<version>-setup.exe` (64-bit Windows) |
+| Read on **Linux** (Debian, Ubuntu and relatives) with the graphical reader | `mkbible-gui_<version>_amd64.deb` (`sudo apt install ./file.deb`) |
+| Use the **command line tools** and the text mode reader on Linux, with no desktop | `mkbible_<version>_amd64.deb` (Intel/AMD) or `mkbible_<version>_arm64.deb` (ARM) |
+| Show verses on **my own web site** | `mkbible-web_<version>_amd64.deb` (Intel/AMD) or `mkbible-web_<version>_arm64.deb` (ARM: many VPS plans, a Raspberry Pi) |
 
-The markup translator (`MKBibMkp`) converts verse text between OSIS, ThML, GBF, MySword, theWord, STEP RTF,
-USFM, USFX, USX, Zefania, HTML, TEI and plain text, keeping notes, headings, italics, words of Jesus, cross
-references, Strong's numbers and morphology wherever the target can carry them.
+Not sure what your server is? `dpkg --print-architecture` prints `amd64` or `arm64`.
 
-## Programs (`./build.sh`, output in `build/`)
+The Bible texts are separate files called *modules*. The programs download free ones (public domain and open licences)
+from the CrossWire and eBible.org repositories and show each module's licence; the World English Bible is built into
+the Android app.
 
-* `mkbiblet` - the text mode reader: always visible menu bar, Left/Right for chapters, Alt+B book and chapter lists,
-  Alt+O module list from configured paths, Alt+C copy, `/` search (plain or regular expression), colors.
-* `bibconv`, `dictconv` - convert modules between formats.  `bibdump`, `bibtest`, `bibimp`, `dicttest`,
-  `comtest`, `boktest` - inspect and build modules.  `bibmk` - try the markup translator.
-* `bibepub` - export any module as an EPUB 3 book: `bibepub NASB1995 -o nasb.epub`.  One XHTML file per book and a
-  nested table of contents (Bible > Old / New Testament > book > chapter) in the EPUB 3 nav document, plus the EPUB 2
-  `toc.ncx`.  Verse numbers are small superscripts, words of Jesus are red, section headings and poetry lines are
-  kept, footnotes become pop-up notes.  `-t "Title"` sets the title, `-s` makes the contents books only, `-N` leaves
-  the footnotes out, `-k <key>` unlocks an enciphered module.  Strong's numbers and cross references are not carried.
-* `tools/regress.sh` - the regression suite: checks against Sword's own `mod2imp`, `diatheke` and
-  `vpl2mod`, independent Python readers, and round trips.  Checks that need sample files on the
-  author's machine are skipped when the files are not there.
+## MKBible for Linux and Windows
 
-Build with `make` (or `./build.sh`); `make install` puts `mkbiblet`, `bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk` and `bibepub` (and `mkbible`, the graphical reader, if `make gui` built it) in
-`$(PREFIX)/bin` (default `/usr/local`; `DESTDIR` works for packaging), `make uninstall` removes them, `make deb` builds a Debian package (`build/mkbible_<version>_<arch>.deb`, with `mkbible`
-and its menu entry when it was built), `make check` runs the regression suite.
+A quiet, uncluttered reader: a centered reading column in a serif face, red letters for the words of Jesus, small verse
+numbers, and light and dark themes. It opens the module formats directly, so there is nothing to convert.
 
-Needs Free Pascal 3.2 and `libsqlite3` at run time (MySword, theWord).  `NOTES` on formats that were looked at and
-left alone (vendor-protected libraries) are not part of this repository.
+<p align="center">
+<img src="docs/mkbible-strongs.png" alt="Dark theme with a Strong's pop-up" width="48%">
+<img src="docs/mkbible-goto.png" alt="The book and chapter picker" width="48%">
+</p>
 
-## Bible text for web sites: mkbible-web
+* **Tabs:** several texts open at once, each with its own module, location and search. Ctrl+T opens a new tab (a copy of
+  this one), Ctrl+W closes it, Ctrl+Shift+T brings back the last closed tab, drag a tab to move it, Ctrl+Tab and
+  Ctrl+1 .. 9 switch. To open a reference somewhere else: in a cross reference pop-up click *new tab* (or Ctrl+click the
+  reference), Ctrl+click or middle-click a search hit, or right-click any verse for "open in a new tab" and "open it in
+  another version". The tabs are restored next time.
+* **Go to:** the button next to the arrows (or Ctrl+G) opens every book as a grid with the chapters of the chosen book
+  beside it: two clicks to any chapter.
+* **Search** (Ctrl+F) the whole Bible, the Old or New Testament or the current book, with match case, whole words and
+  regular expression options; the hits are highlighted and a click goes there.
+* **Strong's numbers:** in a module that carries them (the Sword KJV with Strong's, for example) words with a number
+  are underlined under the mouse, and a click opens the Greek or Hebrew dictionary entry.
+* **Notes:** footnotes (\*) and cross references (†) are marked in the text; a click opens a pop-up with the note or the
+  referenced verses. View, Hide cross references (Ctrl+R) removes the † marks.
+* **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
+  They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
+  and exports or imports them as a text file that the Android app reads too.
+* **Dictionaries and commentaries:** View, Dictionaries... browses the dictionaries and lexicons in your module folders
+  (Sword, MySword and theWord formats, the Strong's ones too); a Sword commentary opens like a Bible.
+* **Select and copy:** drag across the text (or double-click a word) and press Ctrl+C. With nothing selected the whole
+  chapter is copied. Settings, Copy with verse numbers chooses whether numbers are included.
+* **Download modules:** Settings, Download modules... lists what the built in repositories offer (CrossWire main, beta,
+  attic, Wycliffe and Lockman, eBible.org as Sword modules, and eBible.org's USFM Bibles), with a language drop-down and
+  a search box. Locked modules (those that need a purchased key) are not listed. Add repositories in `mkbible.cfg` as
+  `repo.1 = Name | sword | https://host/path` (or `ebible` for an eBible.org style Scriptures folder).
+* **Manage modules:** Settings, Manage modules... shows each module's details (description, language, version, size,
+  copyright, its own About and terms text) and removes the ones you no longer want.
+* Text size, reading font, HiDPI screens, your own module folders, and a module list that shows your pinned modules (★)
+  first, then the last five you opened.
 
-`mkbible-web` is a small CGI program that serves verses, passages and chapters from a configurable list of modules as
-JSON, HTML or text; `mkbible.js` shows verses when a reader hovers over a reference on any page; and
-`mkbible-modules` installs and updates Sword modules from a terminal (made for servers). See [web/README.md](web/README.md).
+The configuration is kept in `~/.config/mkbible/mkbible.cfg` (`%APPDATA%\mkbible` on Windows). On Windows the
+installer sets everything up; downloads use Windows' own HTTPS, so no OpenSSL is needed, and MySword and theWord
+modules use the `winsqlite3.dll` that Windows 10 and 11 include. The Windows version has had less testing than the Linux one.
 
-## The mkbiblet reader
+### The text mode reader
 
-![mkbiblet showing Genesis 1](docs/mkbiblet.png)
+<p align="center"><img src="docs/mkbiblet.png" alt="mkbiblet showing Genesis 1" width="640"></p>
 
-`mkbiblet [module]` is a small text mode Bible reader for a terminal (about 80x24 or larger). The menu bar and a
-key hint line are always visible, so nothing has to be remembered. It reads any module the library can open:
-Sword, MySword, theWord, STEP, VPL, OSIS, Zefania / Haggai, USFX, USFM, USX, Beblia and Unbound. Without an argument it resumes at the
-module, book and chapter where you left off.
+`mkbiblet [module]` is a reader for a terminal or an SSH session (about 80x24 or larger). The menu bar and a key hint
+line are always visible, so nothing has to be remembered. It reads any module the library can open and, without an
+argument, resumes where you left off.
 
 | Key | Action |
 | --- | --- |
@@ -58,99 +90,205 @@ module, book and chapter where you left off.
 | Up / Down / PgUp / PgDn / Home / End | scroll the chapter |
 | Alt+B | pick a book (all 66), then a chapter |
 | Alt+O | pick a module from the configured module paths |
-| Alt+C | copy the chapter to the system clipboard, to paste into other programs |
-| `/` | search the whole Bible, a testament or the current book; the hits are listed, plain text or regular expression |
+| Alt+C | copy the chapter to the system clipboard |
+| `/` | search the whole Bible, a testament or the current book (plain text or regular expression) |
 | n / N (F3 / Shift+F3) | next / previous hit |
 | F10 or Esc, Alt+letter | the menu bar (File, Go, Search, Edit, Settings, Help) |
 | F1 | key list |
 | q | quit |
 
-Module paths are added, edited (Enter) and deleted (Delete key) under File, Module Paths..., and Settings, Colors...
-changes the screen colors. Searches highlight the matches in the text. The configuration is kept in
-`~/.config/mkbible/mkbible.cfg`.
+File, Module Paths... edits the module folders and Settings, Colors... changes the screen colors. `mkbiblet` is for
+Unix-like systems only.
 
-## The mkbible reader
+### Command line tools
 
-![mkbible, light theme, with some text selected](docs/mkbible.png)
+The same package installs tools that convert, inspect and build Bible modules:
 
-`mkbible` is a graphical reader on the same Bible objects, drawn with BGRABitmap / BGRAControls on Lazarus: a
-a book and chapter picker (one pop-up with every book and chapter on screen), a centered reading column in a serif face with red letters, italics, headings
-and small verse numbers, and light and dark themes. It opens the same modules as `mkbiblet` and shares its module
-folders (`~/.config/mkbible/mkbible.cfg`, `%APPDATA%\mkbible` on Windows).
+* `bibconv`, `dictconv` convert modules between formats. `bibimp` builds a Sword module from an `imp` text file (what Sword's
+  `mod2imp` writes), `bibdump` dumps a module in the same layout, `bibmk` tries the markup translator.
+* `bibepub` exports any module as an EPUB 3 book: `bibepub NASB1995 -o nasb.epub`. One file per book, a nested table
+  of contents, verse numbers as small superscripts, words of Jesus in red, headings and poetry kept, footnotes as
+  pop-up notes. `-t "Title"` sets the title, `-s` makes the contents books only, `-N` leaves the footnotes out,
+  `-k <key>` unlocks an enciphered module.
 
-![mkbible, dark theme, with a Strong's pop-up](docs/mkbible-strongs.png)
+### Formats
 
-![mkbible, the book and chapter picker](docs/mkbible-goto.png)
+| Kind | Formats |
+|---|---|
+| Bibles | Sword (zText, RawText, LZSS / ZIP / bzip2, ciphers; no Apocrypha books, see License; Sword commentaries open like a Bible and are marked "(commentary)" in the module lists), MySword, theWord, STEP / QuickVerse, verse-per-line `.vpl`, OSIS, Zefania XML (and Haggai XML), USFX, USFM and USX 2 / 3 (folder or zip), Beblia XML, Unbound Bible text |
+| Dictionaries | Sword zLD, MySword `.dct.mybible`, theWord `.dct.twm` |
+| Commentaries, books | theWord `.cmt.twm`, `.gbk.twm` |
 
-* **Tabs:** several texts open at once, each with its own module, location and search; font size, theme and the copy
-  settings are shared. Ctrl+T opens a new tab (a copy of this one), Ctrl+W closes it, Ctrl+Shift+T brings back the tab closed last (at its old place), drag a tab to move it, Ctrl+Tab / Ctrl+Shift+Tab (or
-  Ctrl+Page Down / Up) and Ctrl+1 .. 9 switch. A tab shows the module and place, like `NKJV John 3`, and the tabs are
-  restored next time. To open a reference somewhere else: in a cross reference pop-up click *new tab* (or Ctrl+click the
-  reference), Ctrl+click or middle-click a search hit, or right-click any verse for "open in a new tab" and "open it in
-  another version". Tabs showing the same module share it, so a second tab costs little memory. (The theme moved to
-  Ctrl+Shift+D.)
-* **Go to:** the button next to the arrows (or Ctrl+G) opens every book as a grid, with the chapters of the chosen book
-  beside it: two clicks (one for single-chapter books) to any chapter.
-* **Select and copy:** drag across the text (or double-click a word) and press Ctrl+C or the Copy button; with nothing
-  selected the whole chapter is copied. Settings, Copy with verse numbers: on / off chooses whether numbers are included.
-* **Strong's numbers:** in a module that carries them (the Sword KJV with Strong's, for example) words with a number
-  are underlined under the mouse, and a click opens a pop-up with the Greek or Hebrew dictionary entry. The Sword
-  StrongsGreek / StrongsHebrew modules are found on the module folders, or pick others under Settings.
-* **Notes:** footnotes (*) and cross references (†) are marked in the text; a click opens a pop-up with the note or the
-  referenced verses. View, Hide cross references (Ctrl+R) removes the † marks, and the choice is remembered.
-* **Download modules:** Settings, Download modules... lists what is available from the built in repositories
-  (CrossWire main, beta, attic, Wycliffe and Lockman, which has the NASB, NBLA and LBLA, eBible.org as Sword modules, and eBible.org's USFM Bibles), with a language
-  drop-down (it starts on your system language) and a search box, and installs the chosen one. Sword modules go into `~/.sword` (`%APPDATA%\Sword` on Windows) and USFM Bibles
-  into `~/.local/share/mkbible/modules`; either folder is added to the module folders when needed. Locked modules
-  (those that need a purchased key) are not listed. More repositories can be added to `mkbible.cfg` as
-  `repo.1 = Name | sword | https://host/path` (or `ebible` for an eBible.org style Scriptures folder). Downloads use
-  HTTPS (Windows' own on Windows; on Linux OpenSSL, `libssl3`, which the package depends on).
-* **Module list order:** the open module list shows your pinned modules first (marked with a star), then the last five
-  you opened, then everything else alphabetically. File, Pin this module (GUI) or Del in the Alt+O list (text reader)
-  pins and unpins; the choices are kept in `mkbible.cfg` as `fav =` and `recent =` lines.
-* **Commentaries:** a Sword commentary (the Download list has a *Commentary* kind: Matthew Henry, Barnes, Clarke ...) is opened like a
-  Bible: its text for the current chapter, an entry that covers several verses shown once, and the chapter introduction first.
-  Right-click a verse and "open it in another version" to see what a commentary says about it.
-* **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎); View,
-  Bookmarks and notes... lists them all in the order of the Bible, goes to one, removes one, and exports or imports them as a text
-  file. They belong to the verse (by the book's OSIS id), not to a module, so they show in every version. They are kept in
-  `readingaids.txt` next to `mkbible.cfg`, and the file format is the same as the Android app's, so an exported file imports on
-  either (see the top of `src/mkbibaids.pas`).
-* **Manage modules:** Settings, Manage modules... lists every Bible, commentary and dictionary in the module folders with its
-  details (description, language, version, size on disk, copyright, where the files are, and the module's own About and terms
-  text) and *Remove...*, which asks first and then deletes the module's files. A module that is open in a tab cannot be removed, and
-  a USFM folder that is itself a module folder is left for you to delete by hand.
-* **Dictionaries:** View, Dictionaries... browses the dictionaries and lexicons in the module folders (Sword zLD / RawLD, MySword
-  `.dct.mybible`, theWord `.dct.twm`; the Strong's ones too): pick one, type the start of a word to jump to it, press *Search text*
-  to find a word in the keys and the definitions, and click a word to read its entry. Words are shown 400 at a time.
-* **Search** (Ctrl+F, or the Search menu) in the whole Bible, the Old or New Testament or the current book, with match case,
-  whole words and regular expression options (kept between runs); the hits are highlighted (click one to go there); **text size** (A−, A+), a **reading font** chooser, **module
-  folders** editing, HiDPI scaling, and a menu bar (File, View, Settings, Help).
+The markup translator converts verse text between OSIS, ThML, GBF, MySword, theWord, STEP RTF, USFM, USFX, USX,
+Zefania, HTML, TEI and plain text, keeping notes, headings, italics, words of Jesus, cross references, Strong's numbers
+and morphology wherever the target can carry them.
 
-Build it with `make gui` (needs Lazarus 4, BGRABitmap and BGRAControls, see `gui/README.md`). A Windows build is
-described below.
+## MKBible for Android
 
-## Windows
+A Bible reader for your phone that works offline. The World English Bible is built in, so the app is useful the first
+time you open it. Everything stays on your device; the app goes online only when you ask it to download something.
 
-The converters and `mkbible` (the GUI) build on 64 bit Windows (the text mode `mkbiblet` reader is Unix only; the GUI has been
-built and run there, but only lightly tested). Install Lazarus (it brings the Free Pascal compiler; the compiler on the
-PATH must be the 64 bit one, `fpc -iTP` prints `x86_64`), put `fpc` and `lazbuild` on the PATH, install the BGRABitmap and
-BGRAControls packages (see `gui\README.md`) and run `build.bat gui`; `build.bat` alone builds only the command line
-tools. Downloading modules uses the HTTPS support that Windows has (WinInet), so no OpenSSL is needed. MySword and theWord modules use the `winsqlite3.dll` that Windows 10 and 11
-include, or a 64 bit `sqlite3.dll` next to the programs. The configuration is kept in `%APPDATA%\mkbible`.
+<p align="center">
+<img src="docs/android-reading.jpg" alt="Reading John 3" width="24%">
+<img src="docs/android-dark.jpg" alt="Dark theme" width="24%">
+<img src="docs/android-strongs.jpg" alt="A Strong's entry" width="24%">
+</p>
 
-`installer\build-installer.bat` builds an [Inno Setup](https://jrsoftware.org/isinfo.php) installer (see
-`installer\README.md`).
+* **Reading:** words of Jesus in red, footnotes and cross references, headings, paragraph and poetry layout. Swipe
+  left or right, or use the Previous and Next buttons. Text size, line spacing, light or dark theme and fonts
+  (the system fonts, Charis SIL and Atkinson Hyperlegible).
+* **Tabs:** several texts open at once; open any verse in another version in a new tab.
+* **Study:** tap a word for its Strong's entry; browse and search dictionaries and Sword commentaries; search the whole
+  Bible, a testament or one book, with match case, whole words and regular expressions, and step through the highlighted hits.
+* **Your notes:** bookmark verses, highlight them in five colours, add notes. They belong to the verse, so they show in
+  every version, and they export and import as a text file the desktop version reads too.
+* **Modules:** download Bibles, commentaries and dictionaries from the CrossWire and eBible.org repositories, add a
+  repository of your own, or import a file or folder (Sword, MySword, theWord, OSIS, Zefania, USFX, USFM, USX). Each
+  module shows its licence and terms.
+
+The Pascal core is cross-compiled into one JNI library and the screens are Kotlin and Jetpack Compose; see
+[android/README.md](android/README.md).
+
+## MKBible Web
+
+<p align="center"><img src="docs/web-demo.jpg" alt="The MKBible Web demo page: a verse pop-up, a passage and a search form" width="560"></p>
+
+MKBible Web puts Bible verses on your own web site. Point at a reference such as John 3:16 and the verse appears. It is
+a small CGI program that your web server runs for each request, plus a script for your pages: nothing stays running, there is
+no database and no outside service. The web server does the TLS.
+
+* **Hover (or tap) verses:** `mkbible.js` finds references in your page text (`John 3:16`, `Rom 8:28-30`, even `v3` on
+  a page about one chapter) and shows the verse in a pop-up. Or mark your own.
+* **A passage service:** one request gives a passage as JSON, HTML or plain text. References are read the way people
+  write them: `1 Cor 13`, `Gen 1:1-2:3`, `First John 4:8`.
+* **Search:** all the words, any of them, `"whole phrases"` or `lov*`; the whole Bible, a testament or one book; paged, with the hits marked.
+* **Strong's numbers and cross references:** a word with a number shows its dictionary entry, and a cross reference mark lists its verses.
+* **You choose what is served:** only the modules named in the configuration can be reached from the web. Check the
+  licence of anything you publish (`mkbible-modules info NAME`).
+* **Previous and next chapter** in every answer, so a reader page is easy to build.
+
+It needs only the C library (no graphical libraries). To start: install `mkbible-web_<version>_<arch>.deb`, then follow
+`/usr/share/doc/mkbible-web/getting-started.html` (also [web/getting-started.html](web/getting-started.html)): it
+takes about ten minutes and ends with a demo page ([web/demo.html](web/demo.html)) whose status box turns green when everything works.
+The requests, options and HTML classes are in [web/README.md](web/README.md). `mkbible-modules` installs and updates the
+Sword modules from a terminal (made for servers).
+
+## Free software
+
+MKBible is released under the GNU General Public License, version 3. The source is in this repository, and the sections
+below are for people who want to build it or work on it.
+
+---
+
+# For developers
+
+## The repository
+
+| Folder | What is in it |
+|---|---|
+| `src/` | the Free Pascal units and the command line programs (about 24,000 lines) |
+| `gui/` | the Lazarus GUI reader (`mkbible`): `uMain.pas`, `uDialogs.pas`, `uTheme.pas`; see [gui/README.md](gui/README.md) |
+| `android/` | the Android app (Kotlin, Jetpack Compose) with the Pascal core as `libmkbibjni.so`; see [android/README.md](android/README.md) |
+| `web/` | `mkbible.js`, `mkbible.css`, the configuration example, the getting-started guide and the demo page; the engine itself is `src/mkbibweb.pas` |
+| `tools/` | build, cross-compile, package, release and test scripts |
+| `installer/` | the Inno Setup installer for Windows |
+| `fastlane/`, `fdroid/` | store listing text and F-Droid metadata |
+| `docs/` | screenshots used by this file |
+
+## The units
+
+The library is written in Turbo Pascal style `Object` types, in the manner of the MKMsgAbs message base objects.
+One abstract object describes what any Bible module can do; each format is a descendant that supplies a few primitives.
+
+* **`MKBibMod`** is the root (`AbsModObj`): the information every module has (name, description, language, copyright).
+* **`MKBibAbs`** is the abstract Bible (`AbsBibObj`). A descendant supplies `OpenBible`, `CloseBible`, the module
+  information and `GetRawVerse` (and the `Put...` methods if it can write). Navigation, reference parsing, plain-text
+  extraction, word-wrapped reading and searching are built on those, and a descendant may override any of it.
+  Books are numbered 1..66, chapters and verses from 1.
+* **The formats:** `MKBibSwd` (Sword), `MKBibMys` (MySword), `MKBibTwd` (theWord), `MKBibStp` (STEP), `MKBibVpl`
+  (verse per line) descend from `AbsBibObj` and read their module directly. `MKBibMem` is a base for the formats that are
+  parsed into memory: `MKBibOsi`, `MKBibZef`, `MKBibUfx` (USFX), `MKBibUsf` (USFM), `MKBibUsx`, `MKBibBeb` (Beblia), `MKBibUnb` (Unbound).
+  `MKBibAny` opens a module of any of these by looking at what it is (`BibKind`).
+* **Other module kinds:** `MKBibCom` (commentaries, `MKComTwd`), `MKBibDic` (dictionaries, `MKDicSwd`, `MKDicMys`,
+  `MKDicTwd`, opened by `MKDicAny`), `MKBibBok` (books, `MKBokTwd`).
+* **`MKBibMkp`** is the markup translator: it parses verse text from any of the supported markups into one model
+  (words, notes, headings, Strong's numbers, morphology, words of Jesus) and writes it out as plain text, HTML, XHTML for
+  EPUB, or as simple line events for a front end that does its own drawing (the Android app).
+* **`MKBibVrs`** holds the versification: the 66 book tables, counted in a public domain Bible text (`tools/genvrs.py`).
+  `MKBibVrA` is a stand-in for the Apocrypha tables (see License).
+* **Support units:** `MKBibZ` (zlib, LZSS and bzip2 for Sword's compressed modules), `MKBibCph` (Sword's cipher),
+  `MKBibZip` (zip archives), `MKBibSql` / `MKBibSqlLd` (SQLite loaded at run time, for MySword and theWord),
+  `MKBibSwc` (Sword `.conf` files), `MKBibTxt` (code page and text helpers).
+* **Application units:** `mkbiblecfg` (the shared configuration file), `mkbiblescan` (finds modules in a folder),
+  `mkbiblerepo` (downloads and installs modules), `mkbiblewinet` (HTTPS with WinInet on Windows), `mkbibaids` (bookmarks,
+  highlights and notes), `mkbibweb` (the engine of MKBible Web), `mkbibversion` (the version number).
+* `uScreen`, `uCP437`, `uKeys`, `uText` and `uPick` are the text mode user interface, shared with the MKEdit editor.
+
+`MKBib.Def` holds the compiler directives every unit includes.
+
+## Programs
+
+| Source | Program | What it is |
+|---|---|---|
+| `mkbiblet.pas` | `mkbiblet` | the text mode reader |
+| `bibconv`, `dictconv`, `bibimp`, `bibdump`, `bibmk`, `bibepub` | the same names | the command line tools |
+| `mkbibleweb.pas` | `mkbible-web` | the CGI program (installed under that name) |
+| `mkbiblemodules.pas` | `mkbible-modules` | the module installer for servers |
+| `gui/mkbible.lpr` | `mkbible` | the GUI reader (Lazarus) |
+| `bibtest`, `dicttest`, `comtest`, `boktest`, `comrt`, `bokrt`, `dictdump`, `stpdump`, `mkpcheck` | | test and inspection tools, built into `build/` but not installed |
+
+## Building
+
+You need Free Pascal 3.2 (3.2.2 or newer) and, at run time, `libsqlite3` for MySword and theWord modules.
+
+    ./build.sh          # every unit and program into ./build   (or: make)
+    make install        # PREFIX=/usr/local, DESTDIR works for packaging; make uninstall removes it
+    make gui            # the GUI reader: needs Lazarus 4, BGRABitmap and BGRAControls (gui/README.md)
+    make check          # the regression suite (below)
+    make clean
+
+Cross compiling and packaging, from a Linux x86-64 machine:
+
+    make deb            # build/mkbible_<v>_<arch>.deb, mkbible-web_<v>_<arch>.deb and (after make gui) mkbible-gui_<v>_<arch>.deb
+    make arm64          # tools/cross-arm64.sh then the arm64 packages; needs fpcupdeluxe's ppcrossa64 and the aarch64 binutils
+    make win            # mkbible.exe and the tools for 64-bit Windows (tools/cross-win64.sh)
+    make installer      # that, and the Inno Setup installer under wine (installer/README.md)
+
+On Windows itself, `build.bat` builds the command line tools and `build.bat gui` adds the GUI (`gui\README.md`).
+The Android app is built with `android/proof/build.sh release` (needs the Android SDK, an NDK r21e or r22b and the
+Free Pascal Android cross compilers; see [android/README.md](android/README.md)).
+
+`tools/release.sh` builds everything, tags the version and publishes the GitHub release; `tools/release.sh -n` is a
+dry run. The release notes start with the table in `tools/release-notes.md`.
+
+### Versions
+
+The desktop programs and the Android app share one version number: `MkVersion` in `src/mkbibversion.pas` and
+`versionName` in `android/proof/app/build.gradle.kts` (with `versionCode`, and a changelog file for it in
+`fastlane/metadata/android/en-US/changelogs/`). `tools/release.sh` refuses to run if they differ.
+
+## Tests
+
+`tools/regress.sh` checks the library against Sword itself (every verse against `mod2imp`, `diatheke` and `vpl2mod`),
+against independent Python readers, and with round trips (LZSS, bzip2 and ciphered modules made with libsword). Checks
+that need sample files or Sword on the author's machine are skipped when they are not there. `tools/cmpweb.py` compares
+MKBible Web's passages with Sword's `diatheke`.
+
+## Contributing
+
+Issues and pull requests are welcome on GitHub. Keep to the existing style (Object types, one unit per format) and
+leave the Pascal sources free of anything copied from Sword. The program and file names are all lower case
+(`mkbible`, `mkbible-web`, `bibconv`, ...); *MKBible* is the display name used in text.
 
 ## License
 
 GNU General Public License, version 3: see `LICENSE`.
 
-Nothing in the repository is copied from Sword.  The 66 book tables (`src/MKBibVrs.pas`, from `tools/genvrs.py`) are
-counted in a public domain Bible text.  The Apocrypha of the KJVA and NRSVA versifications are not included: Sword
+Nothing in the repository is copied from Sword. The 66 book tables (`src/MKBibVrs.pas`, from `tools/genvrs.py`) are
+counted in a public domain Bible text. The Apocrypha of the KJVA and NRSVA versifications are not included: Sword
 indexes its modules by its own chapter and verse counts for them, and those tables are under version 2 of the GPL
-only.  `src/MKBibVrA.pas` is therefore a stand-in with no Apocrypha books; the 66 canonical books of a Sword module
-that has an Apocrypha still read and write.  `./build.sh --sword-apocrypha` writes a local `MKBibVrA.pas` from a copy
+only. `src/MKBibVrA.pas` is therefore a stand-in with no Apocrypha books; the 66 canonical books of a Sword module
+that has an Apocrypha still read and write. `./build.sh --sword-apocrypha` writes a local `MKBibVrA.pas` from a copy
 of Sword's include directory (`tools/genvra.py`) for your own use; a build with it is a combined work under version 2
 and the file must not be committed or distributed.
 
