@@ -10,6 +10,8 @@ for each request and the web server does the TLS.
 
 ## Set up
 
+New to this? `getting-started.html` (next to this file; in the Debian package under `/usr/share/doc/mkbible-web/`) is the same steps with explanations and a troubleshooting list, and `demo.html` is a working page with a check that turns green when your installation answers.
+
 1. Build and install (`make && sudo make install`), or copy `mkbible-web` and `mkbible-modules`.
 2. Install the modules into a folder of the server's own, and look at what is free to use:
 

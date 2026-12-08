@@ -8,9 +8,10 @@ path = /var/lib/mkbible/mods
 # The modules that may be served.  Only these: whatever else is installed (say a copyrighted NKJV for your
 # own reading) is never reachable from the web.  First the module's name, then any other names a request may use.
 module = ASV
-module = engKJV2006eb KJV
-module = engWEB2015peb WEB
-module = engwebu2025eb WEBU
+module = KJV
+# From the eBible.org repository (mkbible-modules --repo 6 ... install engwebu2025eb), under the names a request may use:
+# module = engWEB2015peb WEB
+# module = engwebu2025eb WEBU
 
 # The module used when a request names none.
 default = KJV

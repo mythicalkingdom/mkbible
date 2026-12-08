@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mkbible-web: getting started</title>
+<style>
+  body { font: 17px/1.55 Georgia, serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1, h2, h3 { font-family: system-ui, sans-serif; }
+  h2 { margin-top: 2.2rem; border-bottom: 1px solid #ddd; padding-bottom: .2rem; font-size: 1.3rem; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: .88em; background: #f4f4f4; }
+  code { padding: 0 .2em; }
+  pre { padding: .6rem .8rem; overflow-x: auto; line-height: 1.4; }
+  .step { counter-increment: step; }
+  .step h2::before { content: counter(step) ". "; color: #888; }
+  body { counter-reset: step; }
+  .note { background: #fff6d8; border-left: 4px solid #e0b800; padding: .4rem .8rem; margin: 1rem 0; }
+  .ok { background: #e6f4e6; border-left: 4px solid #3a9a3a; padding: .4rem .8rem; margin: 1rem 0; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #ddd; padding: .25rem .6rem; text-align: left; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>mkbible-web: getting started</h1>
+<p>mkbible-web puts Bible verses on your own web site: verses that pop up when someone points at a reference, a passage service
+and a search. It is one small program that your web server runs when a page asks for a verse. There is nothing to keep running,
+no database and no outside service. It takes about ten minutes on a Debian or Ubuntu server.</p>
+
+<p><strong>You need:</strong> a Debian or Ubuntu server (64-bit Intel/AMD or ARM, including a Raspberry Pi or an ARM VPS) with
+Apache installed, and a web page you can edit. A graphical desktop is not needed.</p>
+
+<div class="step"><h2>Get the package</h2></div>
+<p>On the server, find out which kind of machine it is:</p>
+<pre>dpkg --print-architecture</pre>
+<p>It says <code>amd64</code> (Intel/AMD) or <code>arm64</code> (ARM). From the
+<a href="https://github.com/mythicalkingdom/mkbible/releases">releases page</a> download
+<code>mkbible-web_&lt;version&gt;_amd64.deb</code> or <code>mkbible-web_&lt;version&gt;_arm64.deb</code>, and install it:</p>
+<pre>sudo apt install ./mkbible-web_*_arm64.deb</pre>
+<p>It needs only the C library. The graphical reader and the command line tools are separate packages that you do not need here.</p>
+
+<div class="step"><h2>Download a Bible</h2></div>
+<p>The Bible texts are not part of the program. <code>mkbible-modules</code> downloads them from the CrossWire Sword
+repository into a folder of its own:</p>
+<pre>mkbible-modules available --lang en --open        # what is free to use, in English
+sudo mkbible-modules --root /var/lib/mkbible/mods install ASV KJV StrongsGreek StrongsHebrew</pre>
+<p><code>ASV</code> and <code>KJV</code> are old, public translations. The two Strong's modules are dictionaries that let a reader
+tap a word to see its Greek or Hebrew meaning. They are optional.</p>
+<div class="note"><strong>Check the licence</strong> of anything you publish: <code>mkbible-modules info NAME</code> shows it.
+Many modern translations (NIV, ESV, NASB &hellip;) may be read by you but not republished on a web site.</div>
+
+<div class="step"><h2>Say which Bibles to serve</h2></div>
+<p>The package has already put an example configuration at <code>/etc/mkbible-web.conf</code>. It serves ASV and KJV from
+the folder you just filled. Only the modules named on a <code>module =</code> line can ever be reached from the web, however
+many others are on the disk. To add a Bible, install it and add a line:</p>
+<pre>sudo nano /etc/mkbible-web.conf        # module = BBE      (a name after the module is a short alias)</pre>
+<p>Then check it:</p>
+<pre>mkbible-web --check</pre>
+<p>You want to see <code>all modules are ready</code>. Anything marked <code>MISSING</code> names a module that is configured but
+not installed: install it, or remove its line.</p>
+
+<div class="step"><h2>Let Apache run it</h2></div>
+<p>Debian's Apache already has a program folder, <code>/usr/lib/cgi-bin</code>. Turn the CGI module on and copy the program in:</p>
+<pre>sudo a2enmod cgid
+sudo a2enconf serve-cgi-bin
+sudo cp /usr/bin/mkbible-web /usr/lib/cgi-bin/
+sudo systemctl reload apache2</pre>
+<p>Try it (use your own address; on the server itself it is <code>http://localhost</code>):</p>
+<pre>curl 'http://localhost/cgi-bin/mkbible-web?ref=John+3:16&amp;format=text'</pre>
+<div class="ok">You should see <code>John 3:16</code> and the verse. If you get an error page instead, see the list at the bottom.</div>
+<p>After you update the package, copy the program again.</p>
+<p><em>nginx:</em> nginx has no CGI of its own. Run <code>fcgiwrap</code> and point a <code>location /cgi-bin/</code> at it.</p>
+
+<div class="step"><h2>Open the demo page</h2></div>
+<p>Copy three files from the package into a folder of your web site (Debian's default site folder is
+<code>/var/www/html</code>) and open the demo in a browser:</p>
+<pre>sudo mkdir -p /var/www/html/mkbible
+sudo cp /usr/share/doc/mkbible-web/{demo.html,mkbible.js,mkbible.css} /var/www/html/mkbible/</pre>
+<p>Browse to <code>https://your-site/mkbible/demo.html</code>. The top box turns green when the program answers, and the page
+shows hover verses, a passage form and a search.</p>
+
+<div class="step"><h2>Use it on your own pages</h2></div>
+<p>Put two lines in the <code>&lt;head&gt;</code> of any page (copy <code>mkbible.js</code> and <code>mkbible.css</code> to your
+site first):</p>
+<pre>&lt;link rel="stylesheet" href="/mkbible/mkbible.css"&gt;
+&lt;script src="/mkbible/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer&gt;&lt;/script&gt;</pre>
+<p>Every reference in the page text (<code>John 3:16</code>, <code>Rom 8:28-30</code>) now shows its verse on hover or tap. You
+can leave <code>data-detect</code> out and mark the references you want yourself:
+<code>&lt;span data-ref="John 3:16"&gt;this verse&lt;/span&gt;</code>. Useful options:</p>
+<table>
+<tr><th>option</th><th>what it does</th></tr>
+<tr><td><code>data-version="ASV"</code></td><td>the Bible used when a reference names none</td></tr>
+<tr><td><code>data-book="1 Timothy"</code></td><td>for a page about one book: also finds <code>1:3-7</code> and <code>v3</code></td></tr>
+<tr><td><code>data-strongs="1"</code></td><td>tapping a word with a Strong's number shows the dictionary entry</td></tr>
+<tr><td><code>data-skip="nav, .menu"</code></td><td>parts of the page to leave alone</td></tr>
+</table>
+<p>The full list, the passage and search requests, and the HTML classes you can style are in
+<code>/usr/share/doc/mkbible-web/README.md</code>.</p>
+
+<h2>If something does not work</h2>
+<table>
+<tr><th>you see</th><th>what to check</th></tr>
+<tr><td>The demo's box is red, or <code>curl</code> says 404</td><td>The program is not in <code>/usr/lib/cgi-bin</code>, or the CGI module is off (<code>sudo a2enmod cgid</code>, reload Apache).</td></tr>
+<tr><td><code>curl</code> shows the program's text instead of a verse, or a download</td><td>The CGI module is off or the folder is not a script folder: <code>sudo a2enconf serve-cgi-bin</code>.</td></tr>
+<tr><td>500 Internal Server Error</td><td><code>sudo tail /var/log/apache2/error.log</code>. Run <code>mkbible-web --check</code> as the web user: <code>sudo -u www-data mkbible-web --check</code> (it cannot read modules in your home folder).</td></tr>
+<tr><td><code>{"error":"unknown module"}</code></td><td>The <code>v=</code> name is not on a <code>module =</code> line, or you did not set <code>default =</code>.</td></tr>
+<tr><td>References on my page do nothing</td><td>The script tag has to be on the page, with <code>defer</code>; open the browser console for a "failed to load" message; make sure <code>data-server</code> is the address that works in the <code>curl</code> test.</td></tr>
+<tr><td>It works for me but not on my phone</td><td>Use the same address for the page and for <code>data-server</code> (https on both), or keep <code>cors = *</code> in the configuration.</td></tr>
+</table>
+<p>The program only reads: nothing is written, no other file is opened and no command is run. Because a search reads a whole
+Bible, a busy public site should rate-limit <code>/cgi-bin/mkbible-web</code> (Apache <code>mod_evasive</code> or nginx
+<code>limit_req</code>); the README explains.</p>
+</body>
+</html>

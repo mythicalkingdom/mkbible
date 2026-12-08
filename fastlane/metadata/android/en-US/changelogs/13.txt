@@ -1,1 +1,0 @@
-Reading aids: bookmarks, highlights and notes (export and import them as a text file). Commentaries and dictionaries, search by regular expression, whole words or one book, fonts, tabs, swipe to change chapter, module details and removal, and a first-run screen for choosing which Bibles to download.

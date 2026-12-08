@@ -1,0 +1,1 @@
+No changes to the app; the version number follows the desktop and web releases (the web reader gained search, and the Debian packages were split).

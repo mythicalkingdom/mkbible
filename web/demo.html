@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mkbible-web demo</title>
+<!-- Copy this file, mkbible.js and mkbible.css into one folder of your web site and open demo.html.
+     The only line that connects the page to the program is the script tag below: data-server is where
+     mkbible-web answers (the default of the Debian package is /cgi-bin/mkbible-web). -->
+<link rel="stylesheet" href="mkbible.css">
+<script src="mkbible.js" data-server="/cgi-bin/mkbible-web" data-detect="1" data-strongs="1" data-xrefs="1" defer></script>
+<style>
+  body { font: 17px/1.55 Georgia, serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1, h2 { font-family: system-ui, sans-serif; }
+  h2 { margin-top: 2rem; font-size: 1.25rem; border-bottom: 1px solid #ddd; padding-bottom: .2rem; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: .9em; background: #f4f4f4; }
+  pre { padding: .6rem .8rem; overflow-x: auto; }
+  #status { padding: .6rem .8rem; border-radius: 6px; font-family: system-ui, sans-serif; background: #eee; }
+  #status.ok { background: #dff3df; } #status.bad { background: #fbe0e0; }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; font-family: system-ui, sans-serif; }
+  form input[type=text] { flex: 1 1 14rem; padding: .3rem; }
+  .try { margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>mkbible-web demo</h1>
+<p>If the box below turns green, your installation works. Everything on this page, the verses that appear when you point at a
+reference, comes from <strong>your own server</strong>: no outside site is used.</p>
+
+<h2>1. Does the server answer?</h2>
+<p id="status">Checking <code id="where"></code> &hellip;</p>
+
+<h2>2. Hover verses</h2>
+<p>Point at (or tap) a reference: John 3:16, Romans 8:28-30 (ASV), or Psalm 23. They were found automatically, because the
+script tag has <code>data-detect="1"</code>. Nothing marks them up in this page's HTML.</p>
+<p>You can also mark a reference yourself, in any wording:
+<span data-ref="Genesis 1:1-3" data-version="ASV">the creation</span>.</p>
+
+<h2>3. Try a passage</h2>
+<form id="tryform">
+  <input type="text" id="ref" value="1 Cor 13:4-7" aria-label="Reference">
+  <select id="ver" aria-label="Version"></select>
+  <button>Show</button>
+</form>
+<div class="try" id="out"></div>
+
+<h2>4. Search</h2>
+<form id="searchform">
+  <input type="text" id="q" value="love one another" aria-label="Words">
+  <button>Search</button>
+</form>
+<div class="try" id="results"></div>
+
+<h2>What to do next</h2>
+<p>View this page's source: the whole connection is one stylesheet and one script tag. Put the same two lines in any page of your
+site and its references become hoverable. The options (<code>data-version</code>, <code>data-book</code>,
+<code>data-skip</code>, &hellip;) are in the README.</p>
+
+<script>
+(function () {
+  var server = document.querySelector('script[data-server]').getAttribute('data-server');
+  var st = document.getElementById('status');
+  document.getElementById('where').textContent = server;
+  function bad(msg) { st.className = 'bad'; st.innerHTML = msg; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  fetch(server + '/modules').then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function (mods) {
+    var list = Array.isArray(mods) ? mods : (mods.modules || []);
+    if (!list.length) return bad('The program answers, but no module is configured. Check <code>module =</code> lines in /etc/mkbible-web.conf and run <code>mkbible-web --check</code>.');
+    st.className = 'ok';
+    st.innerHTML = '<strong>Working.</strong> ' + list.length + ' module' + (list.length > 1 ? 's' : '') + ': ' +
+      list.map(function (m) { return esc(m.name || m.module || m); }).join(', ') + '.';
+    var sel = document.getElementById('ver');
+    list.forEach(function (m) { var o = document.createElement('option'); o.textContent = m.name || m.module || m; sel.appendChild(o); });
+    if (mods.default) sel.value = mods.default;
+  }).catch(function (e) {
+    bad('<strong>No answer from ' + esc(server) + '</strong> (' + esc(e.message) + '). ' +
+      'Is Apache\'s cgi module on, is the program in /usr/lib/cgi-bin, and does <code>mkbible-web --check</code> say "all modules are ready"? ' +
+      'If you opened this page as a file, serve it from your web server instead.');
+  });
+
+  document.getElementById('tryform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var u = server + '?ref=' + encodeURIComponent(document.getElementById('ref').value) +
+      '&v=' + encodeURIComponent(document.getElementById('ver').value) + '&format=html';
+    fetch(u).then(function (r) { return r.text(); }).then(function (h) { document.getElementById('out').innerHTML = h; });
+  });
+  document.getElementById('searchform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var u = server + '/search?q=' + encodeURIComponent(document.getElementById('q').value) +
+      '&v=' + encodeURIComponent(document.getElementById('ver').value) + '&limit=10&format=html';
+    fetch(u).then(function (r) { return r.text(); }).then(function (h) { document.getElementById('results').innerHTML = h; });
+  });
+})();
+</script>
+</body>
+</html>

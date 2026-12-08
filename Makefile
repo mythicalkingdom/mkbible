@@ -41,7 +41,7 @@ install: build/mkbiblet
 	install -m 755 build/mkbibleweb $(DESTDIR)$(BINDIR)/mkbible-web
 	install -m 755 build/mkbiblemodules $(DESTDIR)$(BINDIR)/mkbible-modules
 	install -d $(DESTDIR)$(DOCDIR)/web
-	install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md $(DESTDIR)$(DOCDIR)/web/
+	install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html $(DESTDIR)$(DOCDIR)/web/
 	@if [ -x build/mkbible ]; then install -m 755 build/mkbible $(DESTDIR)$(BINDIR)/mkbible; echo installed mkbible; \
 	install -d $(DESTDIR)$(PREFIX)/share/applications; install -m 644 tools/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop; \
 	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps; install -m 644 icons/mkbible.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkbible.svg; \
