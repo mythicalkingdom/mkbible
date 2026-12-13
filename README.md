@@ -153,6 +153,8 @@ The Pascal core is cross-compiled into one JNI library and the screens are Kotli
 
 <p align="center"><img src="docs/web-demo.jpg" alt="The MKBible Web demo page: a verse pop-up, a passage and a search form" width="560"></p>
 
+<p align="center"><img src="docs/web-reader.jpg" alt="The example reader page: version, book and chapter menus, previous and next chapter, and verses picked by a click" width="720"><br><em>The example reader, <code>web/reader.html</code>: one file, with the place in the address (<code>reader.html#Matt/5/3-6/KJV</code>)</em></p>
+
 MKBible Web puts Bible verses on your own web site. Point at a reference such as John 3:16 and the verse appears. It is
 a small CGI program that your web server runs for each request, plus a script for your pages: nothing stays running, there is
 no database and no outside service. The web server does the TLS.
