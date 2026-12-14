@@ -40,7 +40,7 @@ procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefO
 
 implementation
 
-uses mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf;
 
 {$I logo.inc}
 
@@ -1301,25 +1301,6 @@ begin
   if B >= 1000000 then Result := FormatFloat('0.0', B / 1000000) + ' MB'
   else if B >= 1000 then Result := IntToStr(B div 1000) + ' KB'
   else Result := IntToStr(B) + ' bytes';
-end;
-
-{ RTF and HTML bits of a module's About text made plain }
-function PlainAbout(const S: String): String;
-var
-  i: Integer;
-  T: String;
-  InTag: Boolean;
-begin
-  T := StringReplace(S, '\par ', LineEnding, [rfReplaceAll]);
-  T := StringReplace(T, '\pard', '', [rfReplaceAll]);
-  T := StringReplace(T, '\qc', '', [rfReplaceAll]);
-  Result := '';
-  InTag := False;
-  for i := 1 to Length(T) do
-    if T[i] = '<' then InTag := True
-    else if T[i] = '>' then InTag := False
-    else if not InTag then Result := Result + T[i];
-  Result := Trim(Result);
 end;
 
 function ModuleInfoText(const Spec: String; Kind: Integer): String;

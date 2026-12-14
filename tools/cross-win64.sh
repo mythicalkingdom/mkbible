@@ -1,6 +1,6 @@
 #!/bin/sh
 # Cross-compile the 64 bit Windows programs on Linux, and optionally build the installer with Inno Setup under wine.
-#   tools/cross-win64.sh            build/mkbible.exe (the GUI reader) and the command line tools (bibconv.exe, dictconv.exe,
+#   tools/cross-win64.sh            build/mkbible.exe (the GUI reader), build/mkbiblehelper.exe (its helper for mkwrite) and the command line tools (bibconv.exe, dictconv.exe,
 #                                   bibimp.exe, bibdump.exe, bibmk.exe, bibepub.exe); the text reader mkbiblet is Unix only
 #   tools/cross-win64.sh installer  that, and installer/Output/mkbible-<version>-setup.exe
 # Needs what tools/lazbuild-win64.sh needs (cross compiler, mingw-w64 binutils, Lazarus sources, BGRA packages; its
@@ -11,10 +11,11 @@ PFX=x86_64-w64-mingw32-
 FPCUP=${FPCUP:-$HOME/fpcupdeluxe}
 WIN64=${WIN64:-$HOME/.local/share/fpc-win64}
 PPC=$FPCUP/fpc/bin/x86_64-linux/ppcrossx64
-mkdir -p build/gui-units build/win-units
+mkdir -p build/gui-units build/win-units build/helper-units
 # the GUI (this also makes the shared cache of Windows units, with its fpc.cfg, on the first run)
 LOG=$(mktemp)
 tools/lazbuild-win64.sh gui/mkbible.lpi > "$LOG" 2>&1 || { grep -i "error\|fatal" "$LOG" | tail; echo "build failed, full log: $LOG"; exit 1; }
+tools/lazbuild-win64.sh gui/mkbiblehelper.lpi > "$LOG" 2>&1 || { grep -i "error\|fatal" "$LOG" | tail; echo "helper build failed, full log: $LOG"; exit 1; }
 rm -f "$LOG"
 # the command line tools, with the cross compiler and the same cache
 for p in bibconv dictconv bibimp bibdump bibmk bibepub; do
@@ -22,7 +23,7 @@ for p in bibconv dictconv bibimp bibdump bibmk bibepub; do
     || { tail -5 build/win-$p.log; echo "$p failed"; exit 1; }
   rm -f build/win-$p.log
 done
-for f in mkbible bibconv dictconv bibimp bibdump bibmk bibepub; do
+for f in mkbible mkbiblehelper bibconv dictconv bibimp bibdump bibmk bibepub; do
   ${PFX}strip --strip-unneeded build/$f.exe
 done
 echo "build/mkbible.exe  ($(du -h build/mkbible.exe | cut -f1)) and the command line tools"

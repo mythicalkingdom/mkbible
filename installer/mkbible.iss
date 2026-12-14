@@ -59,6 +59,8 @@ Name: "addpath"; Description: "Add the command line tools to the &PATH"; Compone
 
 [Files]
 Source: "..\build\{#MyExe}"; DestDir: "{app}"; Components: main; Flags: ignoreversion
+; the helper that lets the word processor mkwrite insert verses (no menu entry: mkwrite starts it)
+Source: "..\build\mkbiblehelper.exe"; DestDir: "{app}"; Components: main; Flags: ignoreversion
 ; any extra DLL put in redist (a sqlite3.dll, say; none is needed otherwise)
 Source: "redist\*.dll"; DestDir: "{app}"; Components: main; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Components: main; Flags: ignoreversion
