@@ -26,6 +26,8 @@ arm64:
 gui:
 	mkdir -p build/gui-units
 	lazbuild --ws=gtk2 gui/mkbible.lpi
+	mkdir -p build/helper-units
+	lazbuild --ws=gtk2 gui/mkbiblehelper.lpi
 
 .PHONY: deb arm64 gui all install uninstall check win installer clean
 
@@ -43,6 +45,7 @@ install: build/mkbiblet
 	install -d $(DESTDIR)$(DOCDIR)/web
 	install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html web/reader.html $(DESTDIR)$(DOCDIR)/web/
 	@if [ -x build/mkbible ]; then install -m 755 build/mkbible $(DESTDIR)$(BINDIR)/mkbible; echo installed mkbible; \
+	[ -x build/mkbiblehelper ] && install -m 755 build/mkbiblehelper $(DESTDIR)$(BINDIR)/mkbiblehelper; \
 	install -d $(DESTDIR)$(PREFIX)/share/applications; install -m 644 tools/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop; \
 	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps; install -m 644 icons/mkbible.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkbible.svg; \
 	for n in 16 32 48 64 128 256; do install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps; install -m 644 icons/mkbible-$$n.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/mkbible.png; done; \
@@ -50,7 +53,7 @@ install: build/mkbiblet
 	install -m 644 README.md LICENSE $(DESTDIR)$(DOCDIR)/
 
 uninstall:
-	for p in $(PROGRAMS) mkbible mkbibleg mkbiblegui mkbible-web mkbible-modules; do rm -f $(DESTDIR)$(BINDIR)/$$p; done
+	for p in $(PROGRAMS) mkbible mkbiblehelper mkbibleg mkbiblegui mkbible-web mkbible-modules; do rm -f $(DESTDIR)$(BINDIR)/$$p; done
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbibleg.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbiblegui.desktop $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkbible.svg
 	for n in 16 32 48 64 128 256; do rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/mkbible.png; done
 	rm -rf $(DESTDIR)$(DOCDIR)

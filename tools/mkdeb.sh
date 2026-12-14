@@ -118,6 +118,7 @@ if [ "$ARCH" != arm64 ] && [ -x build/mkbible ]; then
   stage mkbible-gui
   G=build/deb-mkbible-gui
   install -m 755 build/mkbible $G/usr/bin/mkbible
+  [ -x build/mkbiblehelper ] && install -m 755 build/mkbiblehelper $G/usr/bin/mkbiblehelper
   install -d $G/usr/share/applications $G/usr/share/icons/hicolor/scalable/apps
   install -m 644 tools/mkbible.desktop $G/usr/share/applications/mkbible.desktop
   install -m 644 icons/mkbible.svg $G/usr/share/icons/hicolor/scalable/apps/mkbible.svg
@@ -131,5 +132,6 @@ Breaks: mkbible (<< $VERSION)" \
     "Graphical Bible reader for Sword and other Bible modules" \
 " mkbible, a GTK2 Bible reader that opens Sword, MySword, theWord and other
  module formats, with search, cross references, Strong's numbers and
- dictionaries. The command line tools are in the package mkbible."
+ dictionaries. Also mkbiblehelper, which lets the word processor mkwrite insert
+ verses. The command line tools are in the package mkbible."
 fi

@@ -28,7 +28,7 @@ mod = sys.argv[1] if len(sys.argv) > 1 else next((m for m in mods if m.lower() i
 if not mod: print('no Bible modules installed'); sys.exit(1)
 print('module:', mod)
 
-code, a, raw, err = run(['run', 'insert-verse', '--module', mod, '--ref', 'John 3:16'], {'mode': 'new'})
+code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', 'John 3:16'], {'mode': 'new'})
 check('one verse: ok, exit 0', code == 0 and a and a['ok'], raw[:200])
 if a and a.get('ok'):
     p = a['paragraphs']
@@ -41,10 +41,10 @@ if a and a.get('ok'):
     dt = a['data']
     check('data: version 1, module, ranges as an array with numeric book', dt['v'] == 1 and dt['module'] and dt['ranges'] == [{'book': 43, 'chapter': 3, 'verse': 16, 'endChapter': 3, 'endVerse': 16}], dt)
     # edit mode: the stored data alone rebuilds the same text
-    code, b, raw, err = run(['run', 'insert-verse'], {'mode': 'edit', 'data': dt})
+    code, b, raw, err = run(['run', 'insert-verse', '--no-window'], {'mode': 'edit', 'data': dt})
     check('edit mode: the stored data gives the same text', code == 0 and b and b['ok'] and text(b) == text(a), raw[:200])
 
-code, a, raw, err = run(['run', 'insert-verse', '--module', mod, '--ref', '3 John 1:4; Rev 22:20-21; Psalm 23:1-2'], {'mode': 'new'})
+code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', '3 John 1:4; Rev 22:20-21; Psalm 23:1-2'], {'mode': 'new'})
 check('three ranges: ok', code == 0 and a and a['ok'], raw[:200])
 if a and a.get('ok'):
     refs = [r['text'] for p in a['paragraphs'] for r in p['runs'] if r.get('style') == 'Bible Reference']
@@ -52,13 +52,13 @@ if a and a.get('ok'):
     check('verse numbers when there are several verses', '[20]' in text(a) and '[21]' in text(a))
     check('three ranges stored', len(a['data']['ranges']) == 3, a['data'])
 
-code, a, raw, err = run(['run', 'insert-verse', '--module', mod, '--ref', 'Matt 5:3-5', '--layout', 'verse', '--numbers', 'no', '--refpos', 'before'], {'mode': 'new'})
+code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', 'Matt 5:3-5', '--layout', 'verse', '--numbers', 'no', '--refpos', 'before'], {'mode': 'new'})
 if a and a.get('ok'):
     check('layout verse: a paragraph for every verse', len(a['paragraphs']) == 3, len(a['paragraphs']))
     check('refpos before, numbers no', a['paragraphs'][0]['runs'][0].get('style') == 'Bible Reference' and '[' not in text(a))
 else: check('layout options', False, raw[:200])
 
-code, a, raw, err = run(['run', 'insert-verse', '--module', mod], {'mode': 'new', 'selection': 'Romans 8:28'})
+code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod], {'mode': 'new', 'selection': 'Romans 8:28'})
 check('the selection is the reference', code == 0 and a and a['ok'] and 'all things' in text(a), raw[:200])
 
 for name, args, req, bits in [
@@ -67,10 +67,10 @@ for name, args, req, bits in [
     ('unknown module', ['--module', 'NoSuchModule99', '--ref', 'John 1:1'], {'mode': 'new'}, 'NoSuchModule99'),
     ('too much text', ['--module', mod, '--ref', 'Gen 1-50'], {'mode': 'new'}, 'too much'),
 ]:
-    code, a, raw, err = run(['run', 'insert-verse'] + args, req)
+    code, a, raw, err = run(['run', 'insert-verse', '--no-window'] + args, req)
     check(name, code == 0 and a and a['ok'] is False and 'error' in a and bits.lower() in a['error'].lower(), raw[:200])
 
-code, a, raw, err = run(['run', 'insert-verse', '--module', mod, '--ref', 'John 1:1'], None)
+code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', 'John 1:1'], None)
 check('empty stdin does not crash', code == 0 and a is not None, raw[:200])
 check('stdout is one JSON object', raw.strip().startswith('{') and raw.strip().endswith('}'))
 check('mkbible.cfg is untouched', digest() == before)

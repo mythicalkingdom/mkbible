@@ -52,8 +52,16 @@ function DescribeJson: String;
 function ModulePaths: TStringArray;
 function ListModules: THelpMods;
 function FindModule(const Mods: THelpMods; const Name: String): Integer;
-function ModuleNotice(const Name: String; B: AbsBibPtr): String;       { the short text mkwrite shows after inserting }
+function ModuleNotice(const Name: String; B: AbsBibPtr): String;       { one short line for mkwrite's status bar }
+function ModuleTerms(B: AbsBibPtr): String;                            { the copyright / terms line, for the picker }
 function ModuleAboutText(B: AbsBibPtr): String;                        { the whole About text, plain }
+
+function MkbibleSetting(const Key, Def: String): String;               { a setting of mkbible, read only (dark mode ...) }
+
+{ the plain text of a reference for the picker: Lbl is the label of all the ranges, Txt at most MaxVerses verses (with
+  verse numbers when there are several); False with the reason in Err }
+function Preview(const Mods: THelpMods; const ModName, RefText: String; MaxVerses: Integer;
+  out Lbl, Txt, Err: String): Boolean;
 
 function DefaultOpts: THelperOpts;
 function LoadHelperSetting(const Key, Def: String): String;
@@ -201,6 +209,58 @@ begin
   end;
 end;
 
+function MkbibleSetting(const Key, Def: String): String;
+var A: TStringArray;
+begin
+  A := ReadList(MkbibleConfig, Key);
+  if Length(A) > 0 then Result := A[High(A)] else Result := Def;
+end;
+
+function Preview(const Mods: THelpMods; const ModName, RefText: String; MaxVerses: Integer;
+  out Lbl, Txt, Err: String): Boolean;
+var
+  Mi, i, j: Integer;
+  B: AbsBibPtr;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Trunc, Many: Boolean;
+begin
+  Result := False;
+  Lbl := ''; Txt := ''; Err := '';
+  Mi := FindModule(Mods, ModName);
+  if Mi < 0 then begin Err := 'Choose a module.'; Exit; end;
+  if Trim(RefText) = '' then begin Err := 'Type a reference, for example John 3:16 or Ps 23.'; Exit; end;
+  B := NewBibObj(Mods[Mi].Spec);
+  try
+    if B^.OpenBible <> bibOk then begin Err := 'The module cannot be opened.'; Exit; end;
+    try
+      if not ParseRefs(B, RefText, 20, Ranges, Err) then Exit;
+      for i := 0 to High(Ranges) do Ranges[i].Lbl := DisplayLabel(B, Ranges[i]);
+      CollectVerses(B, Ranges, MaxVerses, Res, Trunc);
+      Many := False;
+      for i := 0 to High(Res) do
+      begin
+        if Lbl <> '' then Lbl := Lbl + '; ';
+        Lbl := Lbl + Res[i].Lbl;
+        if Txt <> '' then Txt := Txt + LineEnding + LineEnding;
+        for j := 0 to High(Res[i].Verses) do
+        begin
+          if Length(Res[i].Verses) > 1 then Txt := Txt + IntToStr(Res[i].Verses[j].Verse) + ' ';
+          Txt := Txt + PlainOf(Res[i].Verses[j].Runs) + LineEnding;
+        end;
+        if Length(Res[i].Verses) > 0 then Many := True;
+      end;
+      if Trunc then Txt := Txt + LineEnding + '... (more than ' + IntToStr(MaxVerses) + ' verses; the preview stops here)';
+      if not Many then begin Err := 'No text found for ' + Lbl + ' in this module.'; Exit; end;
+      Result := True;
+    finally
+      B^.CloseBible;
+    end;
+  finally
+    FreeBibObj(B);
+  end;
+end;
+
 function DefaultOpts: THelperOpts;
 begin
   Result.Numbers := LoadHelperSetting('numbers', 'auto');
@@ -315,17 +375,17 @@ begin
   Result := PlainAbout(B^.GetAbout);
 end;
 
-function ModuleNotice(const Name: String; B: AbsBibPtr): String;
-var Copy, D: String;
+function ModuleTerms(B: AbsBibPtr): String;
 begin
-  Copy := Trim(B^.GetCopyright);
-  D := Trim(B^.GetDescription);
-  Result := Name;
-  if D <> '' then Result := Result + ' (' + D + ')';
-  if Copy <> '' then Result := Result + ': ' + Copy else Result := Result + ': no copyright information in the module.';
-  { a warning, not a rule: the text may be quoted for your own use, publishing is up to the terms of the module }
-  if Pos('public domain', LowerCase(Copy)) = 0 then
-    Result := Result + LineEnding + 'Check the terms of this module (its About text) before you share or publish the text.';
+  Result := Trim(B^.GetCopyright);
+  if Result = '' then Result := 'The module gives no copyright information.';
+end;
+
+function ModuleNotice(const Name: String; B: AbsBibPtr): String;
+begin
+  { one line for the status bar; the terms themselves are in the picker }
+  if Pos('public domain', LowerCase(B^.GetCopyright)) > 0 then Result := Name + ': public domain.'
+  else Result := Name + ': check the terms before you publish this text.';
 end;
 
 { ---------------------------------------------------------------- the abbreviation shown after the reference }
