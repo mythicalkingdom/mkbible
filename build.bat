@@ -30,6 +30,9 @@ if /i "%~1"=="gui" (
   )
   lazbuild --ws=win32 gui\mkbible.lpi
   if errorlevel 1 exit /b 1
-  echo GUI built: build\mkbible.exe
+  if not exist build\helper-units mkdir build\helper-units
+  lazbuild --ws=win32 gui\mkbiblehelper.lpi
+  if errorlevel 1 exit /b 1
+  echo GUI built: build\mkbible.exe and build\mkbiblehelper.exe
 )
 endlocal
