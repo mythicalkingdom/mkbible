@@ -2804,37 +2804,8 @@ end;
 
 { the first Sword module on the module paths that has the Feature (GreekDef / HebrewDef) }
 function TMainForm.AutoDict(const Feature: String): String;
-var
-  Paths: TStringArray;
-  i: Integer;
-  SR: TSearchRec;
-  L: TStringList;
-  D: String;
 begin
-  Result := '';
-  Paths := LoadPaths;
-  L := TStringList.Create;
-  try
-    for i := 0 to High(Paths) do
-      begin
-      D := IncludeTrailingPathDelimiter(Paths[i]) + 'mods.d' + PathDelim;
-      if FindFirst(D + '*.conf', faAnyFile, SR) = 0 then
-        begin
-        repeat
-          L.LoadFromFile(D + SR.Name);
-          if Pos('feature=' + LowerCase(Feature), LowerCase(StringReplace(L.Text, ' ', '', [rfReplaceAll]))) > 0 then
-            begin
-            Result := D + SR.Name;
-            FindClose(SR);
-            Exit;
-            end;
-        until FindNext(SR) <> 0;
-        FindClose(SR);
-        end;
-      end;
-  finally
-    L.Free;
-  end;
+  Result := FindDictByFeature(LoadPaths, Feature);
 end;
 
 function TMainForm.OpenDict(var D: AbsDictPtr; var Spec: String; const SettingKey, Feature: String): Boolean;

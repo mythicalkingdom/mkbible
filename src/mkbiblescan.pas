@@ -13,6 +13,7 @@ type
 
 procedure AddModEntry(var Arr: TModEntries; const Disp, Spec: String);
 procedure ScanDir(const Dir: String; var Arr: TModEntries);
+function FindDictByFeature(const Paths: array of String; const Feature: String): String;   { the first Sword .conf in the module paths with "Feature=<Feature>" (GreekDef, HebrewDef), '' = none }
 procedure ScanDictDir(const Dir: String; var Arr: TModEntries);   { the dictionaries in a module path: Sword zLD / RawLD, MySword .dct.mybible, theWord .dct.twm }
 
 { The order of the Open Module list: the modules the user pinned (config lines 'fav = <spec>', in the order they
@@ -143,6 +144,38 @@ begin
 end;
 
 
+
+function FindDictByFeature(const Paths: array of String; const Feature: String): String;
+var
+  i: Integer;
+  SR: TSearchRec;
+  L: TStringList;
+  D: String;
+begin
+  Result := '';
+  L := TStringList.Create;
+  try
+    for i := 0 to High(Paths) do
+      begin
+      D := IncludeTrailingPathDelimiter(Paths[i]) + 'mods.d' + PathDelim;
+      if FindFirst(D + '*.conf', faAnyFile, SR) = 0 then
+        begin
+        repeat
+          L.LoadFromFile(D + SR.Name);
+          if Pos('feature=' + LowerCase(Feature), LowerCase(StringReplace(L.Text, ' ', '', [rfReplaceAll]))) > 0 then
+            begin
+            Result := D + SR.Name;
+            FindClose(SR);
+            Exit;
+            end;
+        until FindNext(SR) <> 0;
+        FindClose(SR);
+        end;
+      end;
+  finally
+    L.Free;
+  end;
+end;
 
 procedure ScanDictDir(const Dir: String; var Arr: TModEntries);
 var

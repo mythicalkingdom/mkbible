@@ -4,8 +4,9 @@ program mkbiblehelper;
 { The helper of MKBible for the word processor mkwrite (protocol 1, docs/HELPERS.md in the mkwrite repository):
     mkbiblehelper describe
     mkbiblehelper run insert-verse      the request on stdin, the answer on stdout; a window asks for the verses
+    mkbiblehelper run insert-strongs    the same for a Strong's definition (G26, H1254)
   For scripts and tests:  --no-window  and then  --module NAME --ref "Matthew 6:33" [--numbers auto|yes|no]
-  [--layout one|verse] [--refpos after|before];  --modules lists the Bibles found. }
+  [--layout one|verse] [--refpos after|before]; for Strong's  --no-window --number G26 [--parts pron,origin,usage|none];  --modules lists the Bibles found. }
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Interfaces, Forms, SysUtils, Classes, mkbibhelp, uPicker;
@@ -59,6 +60,7 @@ var
   Mods: THelpMods;
   i, Code: Integer;
   Picker: TPicker;
+  SPicker: TStrongsPicker;
 begin
   if (ParamCount >= 1) and (ParamStr(1) = 'describe') then
   begin
@@ -86,6 +88,20 @@ begin
     PutOut(Answer);
     Halt(Code);
   end;
-  PutOut('usage: mkbiblehelper describe | run insert-verse [--no-window --module N --ref R ...]' + LineEnding);
+  if (ParamCount >= 2) and (ParamStr(1) = 'run') and (ParamStr(2) = ActionStrongs) then
+  begin
+    Over.Number := Opt('--number'); Over.Parts := Opt('--parts');
+    SPicker := nil;
+    if not Flag('--no-window') then
+    begin
+      Application.Scaled := False;
+      Application.Initialize;
+      SPicker := @PickStrongs;
+    end;
+    Code := RunStrongs(ReadStdin, Over, SPicker, Answer);
+    PutOut(Answer);
+    Halt(Code);
+  end;
+  PutOut('usage: mkbiblehelper describe | run insert-verse | run insert-strongs [--no-window ...]' + LineEnding);
   Halt(2);
 end.

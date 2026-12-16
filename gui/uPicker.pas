@@ -9,6 +9,7 @@ uses
   uTheme, mkbibhelp;
 
 function PickVerse(const Mods: THelpMods; var P: TPick): Boolean;
+function PickStrongs(var P: TStrongsPick): Boolean;
 
 implementation
 
@@ -313,6 +314,197 @@ begin
     D.ShowModal;
   finally
     D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- Strong's }
+
+type
+  TStrongsForm = class(TForm)
+  public
+    Th: TTheme;
+    EdNum: TEdit;
+    ChPron, ChOrigin, ChUsage: TCheckBox;
+    LbStatus: TLabel;
+    Memo: TMemo;
+    BtOk, BtCancel: TBCButton;
+    Timer: TTimer;
+    constructor CreateStrongs(const P: TStrongsPick);
+    procedure Changed(Sender: TObject);
+    procedure Refresh(Sender: TObject);
+    procedure KeyDownForm(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OkClick(Sender: TObject);
+    procedure CancelClick(Sender: TObject);
+    procedure ShowForm(Sender: TObject);
+    function Opts: TStrongsOpts;
+  end;
+
+function MkCheck(F: TForm; const Cap: String; X, Y, W: Integer; On: Boolean; const Th: TTheme): TCheckBox;
+begin
+  Result := TCheckBox.Create(F);
+  Result.Parent := F;
+  Result.Caption := Cap;
+  Result.SetBounds(S_(X), S_(Y), S_(W), S_(24));
+  Result.Checked := On;
+  Result.Font.Name := Th.SansName;
+  Result.Font.Size := 10;
+  Result.Font.Color := Th.Text;
+end;
+
+constructor TStrongsForm.CreateStrongs(const P: TStrongsPick);
+begin
+  inherited CreateNew(nil);
+  Sc := Max(1.0, Screen.PixelsPerInch / 96);
+  if MkbibleSetting('gui.dark', '0') = '1' then Th := DarkTheme else Th := LightTheme;
+  Scaled := False;
+  if P.Edit then Caption := 'Change Strong''s Definition' else Caption := 'Insert Strong''s Definition';
+  BorderStyle := bsSizeable;
+  Position := poScreenCenter;
+  ClientWidth := S_(640);
+  ClientHeight := S_(420);
+  Constraints.MinWidth := S_(500);
+  Constraints.MinHeight := S_(360);
+  Color := Th.Bg;
+  Font.Name := Th.SansName;
+  Font.Color := Th.Text;
+  KeyPreview := True;
+  OnKeyDown := @KeyDownForm;
+  OnShow := @ShowForm;
+
+  MkLabel(Self, 'Strong''s number (G26 for Greek, H1254 for Hebrew)', 20, 16, True, Th);
+  EdNum := TEdit.Create(Self);
+  EdNum.Parent := Self;
+  EdNum.SetBounds(S_(20), S_(36), S_(600), S_(32));
+  EdNum.Anchors := [akLeft, akTop, akRight];
+  EdNum.Font.Size := 12;
+  EdNum.Text := P.Number;
+  EdNum.OnChange := @Changed;
+  LbStatus := MkLabel(Self, ' ', 20, 74, True, Th);
+  LbStatus.AutoSize := False;
+  LbStatus.SetBounds(S_(20), S_(74), S_(600), S_(22));
+  LbStatus.Anchors := [akLeft, akTop, akRight];
+
+  ChPron := MkCheck(Self, 'Pronunciation', 20, 106, 160, P.Opts.Pron, Th);
+  ChPron.OnChange := @Changed;
+  ChOrigin := MkCheck(Self, 'Origin (from G25;)', 200, 106, 180, P.Opts.Origin, Th);
+  ChOrigin.OnChange := @Changed;
+  ChUsage := MkCheck(Self, 'KJV usage', 400, 106, 160, P.Opts.Usage, Th);
+  ChUsage.OnChange := @Changed;
+
+  MkLabel(Self, 'Text', 20, 140, True, Th);
+  Memo := TMemo.Create(Self);
+  Memo.Parent := Self;
+  Memo.SetBounds(S_(20), S_(160), S_(600), S_(190));
+  Memo.Anchors := [akLeft, akTop, akRight, akBottom];
+  Memo.ReadOnly := True;
+  Memo.ScrollBars := ssAutoVertical;
+  Memo.WordWrap := True;
+  Memo.Color := Th.Panel;
+  Memo.Font.Color := Th.Text;
+  Memo.Font.Size := 11;
+  Memo.BorderStyle := bsNone;
+
+  BtOk := TBCButton.Create(Self);
+  BtOk.Parent := Self;
+  if P.Edit then BtOk.Caption := 'Change' else BtOk.Caption := 'Insert';
+  BtOk.SetBounds(S_(390), S_(366), S_(110), S_(34));
+  StyleBtn(BtOk, Th, True);
+  BtOk.OnClick := @OkClick;
+  BtOk.Anchors := [akRight, akBottom];
+  BtCancel := TBCButton.Create(Self);
+  BtCancel.Parent := Self;
+  BtCancel.Caption := 'Cancel';
+  BtCancel.SetBounds(S_(510), S_(366), S_(110), S_(34));
+  StyleBtn(BtCancel, Th, False);
+  BtCancel.OnClick := @CancelClick;
+  BtCancel.Anchors := [akRight, akBottom];
+
+  Timer := TTimer.Create(Self);
+  Timer.Enabled := False;
+  Timer.Interval := 250;
+  Timer.OnTimer := @Refresh;
+end;
+
+function TStrongsForm.Opts: TStrongsOpts;
+begin
+  Result.Pron := ChPron.Checked;
+  Result.Origin := ChOrigin.Checked;
+  Result.Usage := ChUsage.Checked;
+end;
+
+procedure TStrongsForm.ShowForm(Sender: TObject);
+begin
+  Refresh(nil);
+  EdNum.SetFocus;
+  EdNum.SelectAll;
+end;
+
+procedure TStrongsForm.Changed(Sender: TObject);
+begin
+  Timer.Enabled := False;
+  Timer.Enabled := True;
+end;
+
+procedure TStrongsForm.Refresh(Sender: TObject);
+var E: TStrongsEntry; Err: String; Ok: Boolean;
+begin
+  Timer.Enabled := False;
+  if Trim(EdNum.Text) = '' then
+  begin
+    Ok := False;
+    Err := 'Type a Strong''s number, for example G26 or H1254.';
+  end
+  else Ok := LookupStrongs(EdNum.Text, E, Err);
+  if Ok then
+  begin
+    LbStatus.Font.Color := Th.Muted;
+    LbStatus.Caption := E.Key + '  (' + E.Dict + ')';
+    Memo.Text := StrongsPlain(E, Opts);
+  end
+  else
+  begin
+    LbStatus.Font.Color := Th.Red;
+    LbStatus.Caption := Err;
+    Memo.Text := '';
+  end;
+  BtOk.Enabled := Ok;
+end;
+
+procedure TStrongsForm.KeyDownForm(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then begin Key := 0; ModalResult := mrCancel; end
+  else if (Key = VK_RETURN) and (ActiveControl = EdNum) then
+  begin
+    Key := 0;
+    Refresh(nil);
+    if BtOk.Enabled then ModalResult := mrOK;
+  end;
+end;
+
+procedure TStrongsForm.OkClick(Sender: TObject);
+begin
+  Refresh(nil);
+  if BtOk.Enabled then ModalResult := mrOK;
+end;
+
+procedure TStrongsForm.CancelClick(Sender: TObject);
+begin
+  ModalResult := mrCancel;
+end;
+
+function PickStrongs(var P: TStrongsPick): Boolean;
+var F: TStrongsForm;
+begin
+  F := TStrongsForm.CreateStrongs(P);
+  try
+    Result := F.ShowModal = mrOK;
+    if Result then
+    begin
+      P.Number := Trim(F.EdNum.Text);
+      P.Opts := F.Opts;
+    end;
+  finally
+    F.Free;
   end;
 end;
 

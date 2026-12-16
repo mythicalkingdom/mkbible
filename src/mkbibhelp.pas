@@ -18,6 +18,7 @@ uses SysUtils, Classes, MKBibAbs, mkbiblepass;
 const
   HelperName = 'MKBible Helper';          { stored in every document that uses it: never change it }
   ActionInsert = 'insert-verse';
+  ActionStrongs = 'insert-strongs';
 
 type
   THelperOpts = record
@@ -45,7 +46,24 @@ type
   { overrides from the command line (tests, scripts) }
   THelperOver = record
     Module, Ref, Numbers, Layout, RefPos: String;
+    Number, Parts: String;        { Strong's: the number (G26) and the parts: any of pron, origin, usage, or none }
   end;
+
+  { the Strong's action }
+  TStrongsOpts = record
+    Pron, Origin, Usage: Boolean;     { the pronunciation line, "from G25;", the KJV usage after the meaning }
+  end;
+  TStrongsEntry = record
+    Key: String;                      { G26 }
+    Dict: String;                     { the module's description }
+    Head, Trans, Pron, Origin, Meaning, Usage: String;
+  end;
+  TStrongsPick = record
+    Number: String;
+    Opts: TStrongsOpts;
+    Edit: Boolean;
+  end;
+  TStrongsPicker = function(var P: TStrongsPick): Boolean;     { False = cancelled }
 
 function DescribeJson: String;
 
@@ -70,12 +88,20 @@ procedure SaveHelperSetting(const Key, Value: String);
 { the answer to "run insert-verse"; the exit code of the program (0 even for a cancel) }
 function RunInsert(const Request: String; const Over: THelperOver; Picker: TPicker; out Answer: String): Integer;
 
+{ Strong's: the entry of a number like G26 or h1254 from the Greek / Hebrew dictionary mkbible uses (read only) }
+function LookupStrongs(const Num: String; out E: TStrongsEntry; out Err: String): Boolean;
+function StrongsOptsDefault: TStrongsOpts;
+function StrongsOptsFromParts(const Parts: String; const Def: TStrongsOpts): TStrongsOpts;
+function RunStrongs(const Request: String; const Over: THelperOver; Picker: TStrongsPicker; out Answer: String): Integer;
+{ the text of the entry as it will be inserted, for the preview }
+function StrongsPlain(const E: TStrongsEntry; const O: TStrongsOpts): String;
+
 function ErrorAnswer(const Msg: String): String;
 function CancelAnswer: String;
 
 implementation
 
-uses fpjson, jsonparser, MKBibMod, MKBibAny, mkbiblescan, mkbibtext;
+uses StrUtils, fpjson, jsonparser, MKBibMod, MKBibAny, MKBibDic, MKDicAny, mkbiblescan, mkbibtext;
 
 { ---------------------------------------------------------------- answers }
 
@@ -113,6 +139,11 @@ begin
   A := TJSONObject.Create;
   A.Add('id', ActionInsert);
   A.Add('label', 'Bible Verse...');
+  A.Add('edit', True);
+  L.Add(A);
+  A := TJSONObject.Create;
+  A.Add('id', ActionStrongs);
+  A.Add('label', 'Strong''s Definition...');
   A.Add('edit', True);
   L.Add(A);
   O.Add('actions', L);
@@ -699,6 +730,293 @@ begin
     end;
   finally
     if B <> nil then begin B^.CloseBible; FreeBibObj(B); end;
+    Parsed.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- Strong's }
+
+{ the text between <Tag ...> and </Tag> of the first such element (with an attribute test "type=Want" when Want <> ''); '' if none }
+function TagText(const Raw, Tag, Want: String; Typed: Boolean): String;
+var
+  Low, Open: String;
+  P, Q, E: Integer;
+  Head: String;
+begin
+  Result := '';
+  Low := LowerCase(Raw);
+  Open := '<' + LowerCase(Tag);
+  P := 1;
+  while True do
+  begin
+    P := PosEx(Open, Low, P);
+    if P = 0 then Exit;
+    Q := PosEx('>', Low, P);
+    if Q = 0 then Exit;
+    Head := Copy(Low, P, Q - P);
+    if (Length(Head) > Length(Open)) and not (Head[Length(Open) + 1] in [' ', '>', '/']) then begin P := Q; Continue; end;
+    if Typed = (Pos('type="' + Want + '"', Head) > 0) then
+    begin
+      E := PosEx('</' + LowerCase(Tag) + '>', Low, Q);
+      if E = 0 then Exit;
+      Result := Copy(Raw, Q + 1, E - Q - 1);
+      Exit;
+    end;
+    P := Q;
+  end;
+end;
+
+{ markup removed, breaks and runs of blanks become one blank }
+function Flat(const S: String): String;
+var
+  i: Integer;
+  T: String;
+  InTag: Boolean;
+begin
+  T := StringReplace(S, '<lb/>', ' ', [rfReplaceAll, rfIgnoreCase]);
+  T := StringReplace(T, '<br/>', ' ', [rfReplaceAll, rfIgnoreCase]);
+  Result := '';
+  InTag := False;
+  for i := 1 to Length(T) do
+    if T[i] = '<' then InTag := True
+    else if T[i] = '>' then InTag := False
+    else if not InTag then Result := Result + T[i];
+  Result := StringReplace(Result, #13, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #10, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #9, ' ', [rfReplaceAll]);
+  while Pos('  ', Result) > 0 do Result := StringReplace(Result, '  ', ' ', [rfReplaceAll]);
+  Result := Trim(Result);
+end;
+
+function StrongsOptsDefault: TStrongsOpts;
+begin
+  Result.Pron := LoadHelperSetting('strongs.pron', 'yes') <> 'no';
+  Result.Origin := LoadHelperSetting('strongs.origin', 'yes') <> 'no';
+  Result.Usage := LoadHelperSetting('strongs.usage', 'yes') <> 'no';
+end;
+
+function StrongsOptsFromParts(const Parts: String; const Def: TStrongsOpts): TStrongsOpts;
+var P: String;
+begin
+  Result := Def;
+  if Parts = '' then Exit;
+  P := ',' + LowerCase(StringReplace(Parts, ' ', '', [rfReplaceAll])) + ',';
+  Result.Pron := Pos(',pron,', P) > 0;
+  Result.Origin := Pos(',origin,', P) > 0;
+  Result.Usage := Pos(',usage,', P) > 0;
+end;
+
+{ G26, g0026, H1254 -> G26, H1254; '' when it is not a Strong's number }
+function NormalizeNumber(const S: String): String;
+var T: String; i, N: Integer;
+begin
+  Result := '';
+  T := Trim(S);
+  if (Length(T) < 2) or not (UpCase(T[1]) in ['G', 'H']) then Exit;
+  for i := 2 to Length(T) do if not (T[i] in ['0'..'9']) then Exit;
+  N := StrToIntDef(Copy(T, 2, MaxInt), 0);
+  if N < 1 then Exit;
+  Result := UpCase(T[1]) + IntToStr(N);
+end;
+
+function StrongsDictSpec(Greek: Boolean): String;
+var Key, Feat: String;
+begin
+  if Greek then begin Key := 'gui.strongs.greek'; Feat := 'GreekDef'; end
+  else begin Key := 'gui.strongs.hebrew'; Feat := 'HebrewDef'; end;
+  Result := MkbibleSetting(Key, '');
+  if (Result = '') or not FileExists(Result) then Result := FindDictByFeature(ModulePaths, Feat);
+end;
+
+function LookupStrongs(const Num: String; out E: TStrongsEntry; out Err: String): Boolean;
+var
+  Key, Spec, Raw, Def, Orig, Mean: String;
+  D: AbsDictPtr;
+  Idx, P: Integer;
+begin
+  Result := False;
+  Err := '';
+  Finalize(E);
+  FillChar(E, SizeOf(E), 0);
+  Key := NormalizeNumber(Num);
+  if Key = '' then begin Err := 'Type a Strong''s number: G26 for Greek or H1254 for Hebrew.'; Exit; end;
+  Spec := StrongsDictSpec(Key[1] = 'G');
+  if Spec = '' then
+  begin
+    if Key[1] = 'G' then Err := 'No Strong''s Greek dictionary found.' else Err := 'No Strong''s Hebrew dictionary found.';
+    Err := Err + ' Add the folder with the Sword StrongsGreek / StrongsHebrew modules in MKBible (Settings, Module folders).';
+    Exit;
+  end;
+  D := NewDictObj(Spec);
+  try
+    if D^.OpenBible <> bibOk then begin Err := 'The Strong''s dictionary cannot be opened.'; Exit; end;
+    try
+      Idx := D^.FindKey(Key);
+      if Idx = 0 then begin Err := 'No entry for ' + Key + ' in this dictionary.'; Exit; end;
+      Raw := D^.GetEntryAt(Idx);
+      E.Key := Key;
+      E.Dict := Trim(D^.GetDescription);
+      if E.Dict = '' then E.Dict := Trim(D^.GetName);
+      if Pos('<', Raw) > 0 then
+      begin
+        E.Head := Flat(TagText(Raw, 'orth', '', False));
+        E.Trans := Flat(TagText(Raw, 'orth', 'trans', True));
+        E.Pron := Flat(TagText(Raw, 'pron', '', False));
+        Def := TagText(Raw, 'def', '', False);
+        if Def = '' then Def := Raw;
+        Orig := TagText(Def, 'orig', '', False);
+        if Orig <> '' then
+        begin
+          E.Origin := Flat(Orig);
+          P := Pos('</orig>', LowerCase(Def));
+          Def := Copy(Def, P + 7, MaxInt);
+        end;
+        Mean := Flat(Def);
+      end
+      else Mean := Flat(D^.GetEntryTextAt(Idx));        { another format: the whole text is the meaning }
+      { "meaning:--usage" (Greek) or "meaning: - usage" (Hebrew) }
+      P := Pos(':--', Mean);
+      if P > 0 then begin E.Usage := Trim(Copy(Mean, P + 3, MaxInt)); Mean := Trim(Copy(Mean, 1, P - 1)); end
+      else
+      begin
+        P := Pos(': - ', Mean);
+        if P > 0 then begin E.Usage := Trim(Copy(Mean, P + 4, MaxInt)); Mean := Trim(Copy(Mean, 1, P - 1)); end;
+      end;
+      E.Meaning := Mean;
+      if (E.Meaning = '') and (E.Usage = '') and (E.Head = '') then begin Err := 'The entry for ' + Key + ' is empty.'; Exit; end;
+      Result := True;
+    finally
+      D^.CloseBible;
+    end;
+  finally
+    FreeDictObj(D);
+  end;
+end;
+
+function StrongsParagraph(const E: TStrongsEntry; const O: TStrongsOpts): TJSONObject;
+var Runs: TJSONArray; Tail: String;
+
+  procedure Add(const T, Style: String);
+  var R: TJSONObject;
+  begin
+    if T = '' then Exit;
+    R := TJSONObject.Create;
+    R.Add('text', T);
+    if Style <> '' then R.Add('style', Style);
+    Runs.Add(R);
+  end;
+
+begin
+  Runs := TJSONArray.Create;
+  if E.Head <> '' then begin Add(E.Head, 'Headword'); Add(' ', ''); end;
+  Add(E.Key, 'Strong''s Number');
+  if O.Pron then
+  begin
+    Tail := Trim(E.Trans + ' ' + E.Pron);
+    if Tail <> '' then begin Add(' ', ''); Add(Tail, 'Pronunciation'); end;
+  end;
+  Tail := '';
+  if O.Origin and (E.Origin <> '') then Tail := E.Origin + ' ';
+  Tail := Tail + E.Meaning;
+  if O.Usage and (E.Usage <> '') then
+  begin
+    if Tail <> '' then Tail := Tail + ': ';
+    Tail := Tail + E.Usage;
+  end;
+  if Tail <> '' then begin Add(' ', ''); Add(Tail, ''); end;
+  Result := TJSONObject.Create;
+  Result.Add('style', 'Dictionary Entry');
+  Result.Add('runs', Runs);
+end;
+
+function StrongsPlain(const E: TStrongsEntry; const O: TStrongsOpts): String;
+var P: TJSONObject; R: TJSONArray; i: Integer;
+begin
+  Result := '';
+  P := StrongsParagraph(E, O);
+  try
+    R := TJSONArray(P.Find('runs'));
+    for i := 0 to R.Count - 1 do Result := Result + TJSONObject(R[i]).Get('text', '');
+  finally
+    P.Free;
+  end;
+end;
+
+function RunStrongs(const Request: String; const Over: THelperOver; Picker: TStrongsPicker; out Answer: String): Integer;
+var
+  Parsed: TJSONData;
+  Req, Data, Opt, Out, DataOut: TJSONObject;
+  Pick: TStrongsPick;
+  E: TStrongsEntry;
+  Mode, Sel, Err: String;
+  Paras: TJSONArray;
+begin
+  Result := 0;
+  Parsed := nil;
+  Data := nil;
+  try
+    if Trim(Request) <> '' then
+      try Parsed := GetJSON(Request); except Parsed := nil; end;
+    Mode := 'new'; Sel := '';
+    if (Parsed <> nil) and (Parsed.JSONType = jtObject) then
+    begin
+      Req := TJSONObject(Parsed);
+      Mode := Req.Get('mode', 'new');
+      Sel := Trim(Req.Get('selection', ''));
+      if (Req.Find('data') <> nil) and (Req.Find('data').JSONType = jtObject) then Data := TJSONObject(Req.Find('data'));
+    end;
+    Pick.Opts := StrongsOptsDefault;
+    Pick.Edit := (Mode = 'edit') and (Data <> nil);
+    Pick.Number := NormalizeNumber(Sel);
+    if Pick.Edit then
+    begin
+      Pick.Number := Data.Get('number', Pick.Number);
+      if (Data.Find('options') <> nil) and (Data.Find('options').JSONType = jtObject) then
+      begin
+        Opt := TJSONObject(Data.Find('options'));
+        Pick.Opts.Pron := Opt.Get('pron', Pick.Opts.Pron);
+        Pick.Opts.Origin := Opt.Get('origin', Pick.Opts.Origin);
+        Pick.Opts.Usage := Opt.Get('usage', Pick.Opts.Usage);
+      end;
+    end;
+    if Over.Number <> '' then Pick.Number := Over.Number;
+    Pick.Opts := StrongsOptsFromParts(Over.Parts, Pick.Opts);
+    if Assigned(Picker) then
+    begin
+      if not Picker(Pick) then begin Answer := CancelAnswer; Exit; end;
+    end
+    else if NormalizeNumber(Pick.Number) = '' then
+    begin
+      Answer := ErrorAnswer('No Strong''s number. Select one in the document first (for example G26 or H1254).');
+      Exit;
+    end;
+    if not LookupStrongs(Pick.Number, E, Err) then begin Answer := ErrorAnswer(Err); Exit; end;
+
+    Paras := TJSONArray.Create;
+    Paras.Add(StrongsParagraph(E, Pick.Opts));
+    DataOut := TJSONObject.Create;
+    DataOut.Add('v', 1);
+    DataOut.Add('kind', 'strongs');
+    DataOut.Add('number', E.Key);
+    Opt := TJSONObject.Create;
+    Opt.Add('pron', Pick.Opts.Pron);
+    Opt.Add('origin', Pick.Opts.Origin);
+    Opt.Add('usage', Pick.Opts.Usage);
+    DataOut.Add('options', Opt);
+    Out := TJSONObject.Create;
+    Out.Add('ok', True);
+    if E.Dict <> '' then Out.Add('notice', E.Key + ': ' + E.Dict);
+    Out.Add('data', DataOut);
+    Out.Add('paragraphs', Paras);
+    Answer := Out.AsJSON;
+    Out.Free;
+    if Assigned(Picker) then
+    begin
+      SaveHelperSetting('strongs.pron', IfThen(Pick.Opts.Pron, 'yes', 'no'));
+      SaveHelperSetting('strongs.origin', IfThen(Pick.Opts.Origin, 'yes', 'no'));
+      SaveHelperSetting('strongs.usage', IfThen(Pick.Opts.Usage, 'yes', 'no'));
+    end;
+  finally
     Parsed.Free;
   end;
 end;

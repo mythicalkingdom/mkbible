@@ -73,6 +73,32 @@ for name, args, req, bits in [
 code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', 'John 1:1'], None)
 check('empty stdin does not crash', code == 0 and a is not None, raw[:200])
 check('stdout is one JSON object', raw.strip().startswith('{') and raw.strip().endswith('}'))
+
+# ---- Strong's definitions (needs the Sword StrongsGreek / StrongsHebrew modules; skipped when they are not installed)
+code, a, raw, err = run(['run', 'insert-strongs', '--no-window', '--number', 'G26'], {'mode': 'new'})
+if a and a.get('ok'):
+    p = a['paragraphs'][0]
+    styles = [r.get('style') for r in p['runs']]
+    t = ''.join(r['text'] for r in p['runs'])
+    check('strongs: paragraph style Dictionary Entry', p['style'] == 'Dictionary Entry', p['style'])
+    check('strongs: headword, number and pronunciation runs', styles[0] == 'Headword' and "Strong's Number" in styles and 'Pronunciation' in styles, styles)
+    check('strongs: the number run says G26 and the text has the meaning', any(r.get('style') == "Strong's Number" and r['text'] == 'G26' for r in p['runs']) and 'love' in t, t)
+    check('strongs: no markup in the text', '<' not in t and '>' not in t, t)
+    check('strongs: data has kind, number and options', a['data']['kind'] == 'strongs' and a['data']['number'] == 'G26' and a['data']['v'] == 1, a['data'])
+    code, b, raw, err = run(['run', 'insert-strongs', '--no-window'], {'mode': 'edit', 'data': a['data']})
+    check('strongs edit: the stored data gives the same text', b and b['ok'] and b['paragraphs'] == a['paragraphs'], raw[:200])
+    code, c, raw, err = run(['run', 'insert-strongs', '--no-window', '--number', 'g0026', '--parts', 'none'], {'mode': 'new'})
+    styles = [r.get('style') for r in c['paragraphs'][0]['runs']]
+    check('strongs: --parts none leaves out pronunciation, origin and usage', 'Pronunciation' not in styles and 'from G25' not in ''.join(r['text'] for r in c['paragraphs'][0]['runs']) and 'dear' not in ''.join(r['text'] for r in c['paragraphs'][0]['runs']), c)
+    code, h, raw, err = run(['run', 'insert-strongs', '--no-window', '--number', 'H1254'], {'mode': 'new'})
+    check('strongs: a Hebrew number', h and h['ok'] and 'create' in ''.join(r['text'] for r in h['paragraphs'][0]['runs']), raw[:200])
+    code, n, raw, err = run(['run', 'insert-strongs', '--no-window', '--number', 'G99999'], {'mode': 'new'})
+    check('strongs: no such entry is an error', n and n['ok'] is False and 'G99999' in n['error'], raw[:200])
+    code, n, raw, err = run(['run', 'insert-strongs', '--no-window'], {'mode': 'new', 'selection': 'hello'})
+    check('strongs: a selection that is no number is an error', n and n['ok'] is False, raw[:200])
+else:
+    print('skipped: no Strong\'s dictionaries (' + raw[:100] + ')')
+check('describe lists both actions', [x['id'] for x in d['actions']] == ['insert-verse', 'insert-strongs'], d)
 check('mkbible.cfg is untouched', digest() == before)
 print('%d failed' % fails)
 sys.exit(1 if fails else 0)
