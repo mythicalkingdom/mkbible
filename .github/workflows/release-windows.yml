@@ -1,0 +1,164 @@
+# The Windows release, built on GitHub: the programs (64 bit Lazarus), the installer (Inno Setup), and, once the SignPath
+# project is set up, both signed by SignPath.  Runs
+#   - when a version tag (v0.4.13 ...) is pushed: the installer is attached to the GitHub release of that tag
+#   - by hand (Actions, Windows release, Run workflow): the same build as a test, nothing is attached to a release
+# Signing is switched on by the repository variable SIGNPATH_ORGANIZATION_ID (Settings, Secrets and variables, Actions,
+# Variables); without it the installer is not signed.  See docs/SIGNING.md for the settings.
+# Everything runs on GitHub's own runners, as SignPath's open source rules ask.  The actions are pinned to commits.
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write        # to attach the installer to the release
+      actions: read          # SignPath reads the workflow run
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+
+      # 64 bit Lazarus with its Free Pascal
+      - name: Install Lazarus
+        uses: gcarreno/setup-lazarus@3ee9d77e0c771b37c1069f218cb68bd5ce7c30fe   # v3
+        with:
+          lazarus-version: '4.0'
+
+      # BGRABitmap and BGRAControls, at the commits the GUI was developed against
+      - name: Install BGRABitmap and BGRAControls
+        shell: pwsh
+        run: |
+          git clone https://github.com/bgrabitmap/bgrabitmap "$env:RUNNER_TEMP/bgrabitmap"
+          git -C "$env:RUNNER_TEMP/bgrabitmap" checkout 96bbb01132d94c0ace3bcb52d8d2226dc0b72b00
+          git clone https://github.com/bgrabitmap/bgracontrols "$env:RUNNER_TEMP/bgracontrols"
+          git -C "$env:RUNNER_TEMP/bgracontrols" checkout 91dc24d36cca6d20abeca4c4be70b0cb155c57e2
+          lazbuild --add-package-link "$env:RUNNER_TEMP/bgrabitmap/bgrabitmap/bgrabitmappack.lpk"
+          lazbuild --add-package-link "$env:RUNNER_TEMP/bgracontrols/bgracontrols.lpk"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $line = Select-String -Path src\mkbibversion.pas -Pattern "MkVersion = '(.*)';" | Select-Object -First 1
+          $v = $line.Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "The tag $env:GITHUB_REF_NAME is not v$v (MkVersion in src/mkbibversion.pas)"
+          }
+
+      # the programs: mkbible.exe, mkbiblehelper.exe and the command line tools, in build\
+      - name: Build the programs
+        shell: cmd
+        run: build.bat gui
+
+      - name: Collect the programs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force exes | Out-Null
+          foreach ($n in 'mkbible','mkbiblehelper','bibconv','dictconv','bibimp','bibdump','bibmk','bibepub') {
+            Copy-Item "build\$n.exe" exes\
+          }
+
+      # --- signing, stage 1: the programs (only when SignPath is set up)
+      - name: Keep the programs for SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: upload-exes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: programs-unsigned
+          path: exes
+
+      - name: Sign the programs
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb   # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.upload-exes.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exes
+
+      - name: Use the signed programs
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem signed-exes -Filter *.exe) { Copy-Item $f.FullName "build\$($f.Name)" -Force }
+          Get-ChildItem build\*.exe | ForEach-Object { "{0}  {1}" -f (Get-AuthenticodeSignature $_.FullName).Status, $_.Name }
+
+      # the installer, from the (signed) programs
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyVersion=${{ steps.ver.outputs.version }}" installer\mkbible.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          Copy-Item "installer\Output\mkbible-${{ steps.ver.outputs.version }}-setup.exe" installer-out\
+
+      # --- signing, stage 2: the installer
+      - name: Keep the installer for SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: upload-setup
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: installer-unsigned
+          path: installer-out
+
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb   # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: The file to publish
+        id: final
+        shell: pwsh
+        run: |
+          $name = "mkbible-${{ steps.ver.outputs.version }}-setup.exe"
+          if (Test-Path "signed-installer\$name") { $path = "signed-installer\$name" } else { $path = "installer-out\$name" }
+          "path=$path" >> $env:GITHUB_OUTPUT
+          "{0}  {1}" -f (Get-AuthenticodeSignature $path).Status, $path
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: mkbible-windows-installer
+          path: ${{ steps.final.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # tools/release.sh pushes the tag, then creates the release: wait for it, then attach the installer
+      - name: Attach the installer to the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ok = $false
+          for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+            gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $ok = $true } else { Start-Sleep -Seconds 15 }
+          }
+          if (-not $ok) { throw "No release for $tag after 10 minutes; attach the installer from the run's artifacts by hand" }
+          gh release upload $tag "${{ steps.final.outputs.path }}" --clobber --repo $env:GITHUB_REPOSITORY

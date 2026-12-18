@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The programs of the Windows installer: one zip with the .exe files at its root (workflow: release-windows.yml). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="mkbible.exe"><authenticode-sign/></pe-file>
+    <pe-file path="mkbiblehelper.exe"><authenticode-sign/></pe-file>
+    <pe-file path="bibconv.exe"><authenticode-sign/></pe-file>
+    <pe-file path="dictconv.exe"><authenticode-sign/></pe-file>
+    <pe-file path="bibimp.exe"><authenticode-sign/></pe-file>
+    <pe-file path="bibdump.exe"><authenticode-sign/></pe-file>
+    <pe-file path="bibmk.exe"><authenticode-sign/></pe-file>
+    <pe-file path="bibepub.exe"><authenticode-sign/></pe-file>
+  </zip-file>
+</artifact-configuration>
