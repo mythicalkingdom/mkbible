@@ -681,6 +681,9 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
                     Text("${h.size}${if (h.size >= 300) "+" else ""} verses")
                     if (partial) Text("No verse has all the words; these verses have some of them.", fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (h.isEmpty() && flags and SEARCH_REGEX != 0 && query.trim().contains(' '))
+                        Text("Regex is on, so the whole text is one expression. Turn Regex off to search for several words.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(h) { idx, x ->
                             Column(Modifier.fillMaxWidth().combinedClickable(
