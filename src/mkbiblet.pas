@@ -19,7 +19,7 @@ program mkbiblet;
 uses
   SysUtils, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
   Video, uScreen, uCP437, uKeys, uPick,
-  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind;
+  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind, mkbibfuzzy;
 
 const
   VERSION = MkVersion;
@@ -720,9 +720,112 @@ begin
   if sel >= 0 then ShowHit(sel);
 end;
 
+var
+  Vocab: TVocab;
+  VocabBib: AbsBibPtr;
+
+{ "did you mean": close spellings of what was searched for, as 'Moses' or 'Moses', 'Medes'; '' if there are none }
+function DidYouMean(const Term: String): String;
+var
+  Q: TSuggestions;
+  i: Integer;
+begin
+  Result := '';
+  if SearchRegex or (Bib = nil) then Exit;
+  if (Vocab = nil) or (VocabBib <> Bib) then
+    begin
+    FreeAndNil(Vocab);
+    Vocab := TVocab.Create;
+    VocabBib := Bib;
+    Bib^.SetSearchScope(bsAll);
+    VocabBegin(Vocab);
+    BibMatchHook := @VocabHook;
+    try
+      Bib^.SearchFirst(' ', False);
+      while Bib^.SearchFound do Bib^.SearchNext;
+    finally
+      BibMatchHook := nil;
+      VocabBegin(nil);
+    end;
+    end;
+  Vocab.Suggest(Term, Q);
+  for i := 0 to High(Q) do
+    begin
+    if i > 0 then Result := Result + ', ';
+    Result := Result + '"' + Q[i] + '"';
+    end;
+end;
+
+{ The King James words people think in: the verses of the KJV (when it is installed) that have all the words, with their text
+  in the open module, as the hits.  False when there is no KJV, or no verse (the hits are then as they were). }
+function KjvFallback(const Term: String; Scope: Integer): Boolean;
+var
+  Arr: TModEntries;
+  Items: TFindItems;
+  K: AbsBibPtr;
+  Spec, Osis, T: String;
+  i, B, KB, C, V, B1, B2, N: Integer;
+  NewHits: array of THit;
+begin
+  Result := False;
+  if SearchRegex or (Bib = nil) then Exit;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  Spec := '';
+  for i := 0 to High(Arr) do
+    if (LowerCase(ChangeFileExt(ExtractFileName(Arr[i].Spec), '')) = 'kjv') or (Copy(UpperCase(Arr[i].Disp), 1, 3) = 'KJV') then
+      begin Spec := Arr[i].Spec; Break; end;
+  if (Spec = '') or (Spec = ModSpec) then Exit;
+  K := NewBibObj(Spec);
+  if K = nil then Exit;
+  try
+    if K^.OpenBible <> bibOk then Exit;
+    SplitFindTerm(Term, Items);
+    B1 := 1; B2 := Bib^.GetBookCount;
+    case Scope of
+      1: B2 := Min(B2, BibOTBooksN);
+      2: B1 := BibOTBooksN + 1;
+      3: begin B1 := CurBook; B2 := CurBook; end;
+    end;
+    N := 0;
+    SetLength(NewHits, 0);
+    for B := B1 to B2 do
+      begin
+      Osis := Bib^.GetBookOSIS(B);
+      KB := 0;
+      for i := 1 to K^.GetBookCount do
+        if SameText(K^.GetBookOSIS(i), Osis) then KB := i;
+      if KB = 0 then Continue;
+      for C := 1 to K^.GetChapterCount(KB) do
+        for V := 1 to K^.GetVerseCount(KB, C) do
+          begin
+          if N >= MaxHits then Break;
+          K^.SetRef(KB, C, V);
+          T := K^.GetVerseText;
+          if FindCount(T, Items, SearchCase, False) < Length(Items) then Continue;
+          if not Bib^.SetRef(B, C, V) then Continue;
+          T := Bib^.GetVerseText;
+          TakePilcrow(T);
+          if Trim(T) = '' then Continue;
+          SetLength(NewHits, N + 1);
+          NewHits[N].B := B; NewHits[N].C := C; NewHits[N].V := V; NewHits[N].Snip := Copy(T, 1, 200);
+          Inc(N);
+          end;
+      end;
+    if N = 0 then Exit;
+    Hits := NewHits;
+    HitCount := N;
+    HitIdx := -1;
+    Result := True;
+  finally
+    K^.CloseBible;
+    FreeBibObj(K);
+  end;
+end;
+
 procedure DoFind;
 var
-  S, Err: String;
+  S, Err, Sug: String;
   Scopes: array of String;
   sc: Integer;
 begin
@@ -748,13 +851,27 @@ begin
     end;
   HiRegex := SearchRegex;
   HiCase := SearchCase;
+  if ((HitCount = 0) or HitsAnyWord) and KjvFallback(S, sc) then
+    begin
+    HitsAnyWord := False;
+    StatusMsg := 'No verse has these words; these verses of the KJV do, shown here in this module.';
+    ShowResults;
+    Exit;
+    end;
   if HitCount = 0 then
     begin
-    ShowMessage('', ['No verse contains "' + S + '".'], @RedrawScreen);
+    Sug := DidYouMean(S);
+    if Sug <> '' then ShowMessage('', ['No verse contains "' + S + '".', 'Did you mean ' + Sug + '?'], @RedrawScreen)
+    else ShowMessage('', ['No verse contains "' + S + '".'], @RedrawScreen);
     Exit;
     end;
   if HitCount >= MaxHits then StatusMsg := 'Only the first ' + IntToStr(MaxHits) + ' verses are listed.';
-  if HitsAnyWord then StatusMsg := 'No verse has all the words; these verses have some of them.';
+  if HitsAnyWord then
+    begin
+    StatusMsg := 'No verse has all the words; these verses have some of them.';
+    Sug := DidYouMean(S);
+    if Sug <> '' then StatusMsg := StatusMsg + ' Did you mean ' + Sug + '?';
+    end;
   ShowResults;
 end;
 

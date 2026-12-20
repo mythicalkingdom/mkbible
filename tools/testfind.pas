@@ -1,7 +1,7 @@
 program testfind;
 {$mode objfpc}{$H+}
 { Tests of mkbibfind (the word search of the readers).  tools/test-find.sh builds and runs it. }
-uses SysUtils, mkbibfind;
+uses SysUtils, mkbibfind, mkbibfuzzy;
 
 var Fails: Integer = 0;
 
@@ -27,9 +27,18 @@ end;
 const
   V = 'The scribes and the Pharisees are seated in the chair of Moses.';
 
+function Sug(Voc: TVocab; const T: String): String;
+var Q: TSuggestions; i: Integer;
+begin
+  Voc.Suggest(T, Q);
+  Result := '';
+  for i := 0 to High(Q) do begin if i > 0 then Result := Result + '|'; Result := Result + Q[i]; end;
+end;
+
 var
   It: TFindItems;
   Sp: TFindSpans;
+  Voc: TVocab;
 begin
   Check('one word stays as typed', Split('love') = 'love');
   Check('one word keeps its blanks', Split(' the ') = ' the ');
@@ -71,6 +80,38 @@ begin
   Check('hook any: yes', FindHook('Moses alone'));
   Check('hook any: none', not FindHook('nothing here'));
   Check('hook on a long verse (past 255 bytes)', FindHook(StringOfChar('x', 400) + ' Pharisees Moses'));
+
+  { did you mean }
+  Voc := TVocab.Create;
+  VocabBegin(Voc);
+  VocabHook('<w lemma="strong:H1">In</w> the days of Nebuchadnezzar king of Babylon &amp; Melchizedek king of Salem');
+  VocabHook('And Philippians, Jeremiah and Isaac; Pharisees and Pharisee with Moses and Moses'' law, Nebuchadnezzar again');
+  VocabHook('Jonah and John; Gideon and Rehoboam and Jehovah and Zebulun; Jerusalem');
+  VocabBegin(nil);
+  Check('vocabulary has words', Voc.Count > 20);
+  Check('tags are not words', not Voc.Known('lemma') and not Voc.Known('strong'));
+  Check('known inside a word', Voc.Known('Pharis') and Voc.Known('nebuchad'));
+  Check('edit distance', (EditDistance('moses', 'moeses') = 1) and (EditDistance('abcd', 'abdc') = 1) and (EditDistance('a', 'abc') = 2));
+  Check('sound: Melchizedek / Melchisedec', SoundKey('Melchizedek') = SoundKey('Melchisedec'));
+  Check('sound: Isaac / Issac', SoundKey('Isaac') = SoundKey('Issac'));
+  Check('sound: Phillipians / Philippians', SoundKey('Phillipians') = SoundKey('Philippians'));
+  Check('sound: different words differ', SoundKey('Moses') <> SoundKey('Aaron'));
+  Check('Nebuchadnezer', Sug(Voc, 'Nebuchadnezer') = 'Nebuchadnezzar');
+  Check('Melchisedec', Sug(Voc, 'Melchisedec') = 'Melchizedek');
+  Check('Phillipians', Sug(Voc, 'Phillipians') = 'Philippians');
+  Check('Jeramiah', Sug(Voc, 'Jeramiah') = 'Jeremiah');
+  Check('lower case stays lower case', Sug(Voc, 'jeramiah') = 'jeremiah');
+  Check('Issac', Sug(Voc, 'Issac') = 'Isaac');
+  Check('Gideon spelled Giddeon', Sug(Voc, 'Giddeon') = 'Gideon');
+  Check('Rehoboam spelled Rehobam', Sug(Voc, 'Rehobam') = 'Rehoboam');
+  Check('swapped letters', Sug(Voc, 'Moess') = 'Moses');
+  Check('two words, one wrong', Sug(Voc, 'Pharisee Moeses') = 'Pharisee Moses');
+  Check('a short word does not turn into an unrelated one', Sug(Voc, 'Moeses') = 'Moses');
+  Check('known words give nothing', Sug(Voc, 'Pharisee Moses') = '');
+  Check('a part of a word is known', Sug(Voc, 'Nebuchad') = '');
+  Check('nothing close gives nothing', Sug(Voc, 'Xyzzyqk') = '');
+  Check('short words are left alone', Sug(Voc, 'qz') = '');
+  Voc.Free;
 
   WriteLn(Fails, ' failed');
   if Fails > 0 then Halt(1);

@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
@@ -116,6 +116,9 @@ type
     Hits: array of THit;
     HitTerm, HitInfo: String;     { what the shown hits were searched for, and how (scope, options) }
     HitFlags: Integer;
+    HitSuggest: TSuggestions;     { "did you mean": other searches, shown above the hits when nothing (or not everything) was found }
+    Vocab: TVocab;                { the words of the open module, for HitSuggest }
+    VocabSpec: String;
     SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
     Tabs: TList;
     ActiveTab: Integer;
@@ -160,6 +163,8 @@ type
     procedure ClearSel;
     procedure CopySelection;
     procedure DoDownload;
+    procedure FirstRun;
+    procedure FirstRunAsync(Data: PtrInt);
     procedure DoPaths;
     procedure DoStrongsDict;
     procedure CopyChapter;
@@ -198,6 +203,8 @@ type
     procedure AddPlainToks(const S: String; Ref: Integer);
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
+    procedure MakeSuggestions(const Term: String);
+    function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer): Boolean;
     procedure ClampScroll;
     procedure Redraw;
     function AcquireBib(const Spec: String): AbsBibPtr;
@@ -292,7 +299,7 @@ begin
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
   SrchScope := Max(0, Min(3, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
-  SrchFlags := Max(0, Min(7, StrToIntDef(GetSetting('gui.search.flags', '0'), 0)));
+  SrchFlags := 0;       { Match case / Whole words / Regular expression start off in every session }
   CurBook := 1; CurChap := 1;
   BuildUI;
   ApplyTheme;
@@ -364,6 +371,7 @@ var
 begin
   OnShow := nil;
   if Pane.CanFocus then Pane.SetFocus;
+  Application.QueueAsyncCall(@FirstRunAsync, 0);
   { options for trying it out: --dark, --search WORD, --chapter BOOK CHAPTER }
   for B := 1 to ParamCount do
     begin
@@ -411,6 +419,7 @@ destructor TMainForm.Destroy;
 var
   i: Integer;
 begin
+  FreeAndNil(Vocab);
   SaveState;
   for i := 0 to Tabs.Count - 1 do TTab(Tabs[i]).Free;
   Tabs.Free;
@@ -1639,6 +1648,7 @@ end;
 procedure TMainForm.PaneMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   i, H: Integer;
+  T: String;
 begin
   Selecting := False;
   if Button = mbRight then begin ShowPaneMenu(X, Y); Exit; end;
@@ -1656,7 +1666,13 @@ begin
   for i := 0 to High(Runs) do
     if (X >= Runs[i].X) and (X <= Runs[i].X + Runs[i].W + S_(40)) and (Y + ScrollY >= Runs[i].Y) and (Y + ScrollY < Runs[i].Y + H) then
       begin
-      if (Runs[i].T.Ref >= 0) and (Runs[i].T.Ref < Length(Hits)) then
+      if (Runs[i].T.Ref >= Length(Hits)) and (Runs[i].T.Ref < Length(Hits) + Length(HitSuggest)) then
+        begin
+        T := HitSuggest[Runs[i].T.Ref - Length(Hits)];
+        Hinting := False; SearchEd.Font.Color := Theme.Text; SearchEd.Text := T;
+        RunSearch(T);
+        end
+      else if (Runs[i].T.Ref >= 0) and (Runs[i].T.Ref < Length(Hits)) then
         begin
         if (Button = mbMiddle) or (ssCtrl in Shift) then
           NewTab(ModSpec, Hits[Runs[i].T.Ref].B, Hits[Runs[i].T.Ref].C, Hits[Runs[i].T.Ref].V, 0, True)
@@ -1901,6 +1917,15 @@ begin
   SearchMode := True;
   ClearSel;
   SetLength(Toks, 0);
+  for N := 0 to High(HitSuggest) do
+    begin
+    SetLength(Toks, Length(Toks) + 1);
+    with Toks[High(Toks)] do
+      begin
+      Txt := 'Did you mean  ' + HitSuggest[N] + '  ?';
+      Kind := tkHead; Ref := Length(Hits) + N; Red := False; Ital := False; Bold := True; Mark := False; Strong := ''; Glue := False; Note := ''; NoteX := False;
+      end;
+    end;
   for N := 0 to High(Hits) do
     begin
     SetLength(Toks, Length(Toks) + 1);
@@ -1925,6 +1950,93 @@ begin
   Redraw;
 end;
 
+{ close spellings of what was searched for (the words of the module are collected the first time) }
+procedure TMainForm.MakeSuggestions(const Term: String);
+var
+  B, C, V, N: Integer;
+  T: String;
+begin
+  SetLength(HitSuggest, 0);
+  if (Bib = nil) or ((SrchFlags and 4) <> 0) then Exit;
+  if (Vocab = nil) or (VocabSpec <> ModSpec) then
+    begin
+    FreeAndNil(Vocab);
+    Vocab := TVocab.Create;
+    VocabSpec := ModSpec;
+    for B := 1 to Min(66, Bib^.GetBookCount) do
+      for C := 1 to Bib^.GetChapterCount(B) do
+        begin
+        N := Bib^.GetVerseCount(B, C);
+        for V := 1 to N do
+          begin
+          Bib^.SetRef(B, C, V);
+          T := Bib^.GetVerseText;
+          Vocab.AddText(T);
+          end;
+        end;
+    end;
+  Vocab.Suggest(Term, HitSuggest);
+end;
+
+{ The King James words people think in: the verses of the KJV (when it is installed) that have what was searched for, with their
+  text in the open module, put in Hits.  False when there is no KJV, or no verse. }
+function TMainForm.KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer): Boolean;
+var
+  Arr: TModEntries;
+  Paths: TStringArray;
+  Spans: TSpans;
+  K: AbsBibPtr;
+  Spec, Osis, T, T2: String;
+  i, B, KB, C, V: Integer;
+  Ok: Boolean;
+  H: THit;
+begin
+  Result := False;
+  if ((SrchFlags and 4) <> 0) or (Bib = nil) then Exit;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  Spec := '';
+  for i := 0 to High(Arr) do
+    if (LowerCase(ChangeFileExt(ExtractFileName(Arr[i].Spec), '')) = 'kjv') or (Copy(UpperCase(Arr[i].Disp), 1, 3) = 'KJV') then
+      begin Spec := Arr[i].Spec; Break; end;
+  if (Spec = '') or (Spec = ModSpec) then Exit;
+  K := AcquireBib(Spec);
+  if K = nil then Exit;
+  try
+    SetLength(Hits, 0);
+    for B := B1 to B2 do
+      begin
+      Osis := Bib^.GetBookOSIS(B);
+      KB := 0;
+      for i := 1 to K^.GetBookCount do
+        if SameText(K^.GetBookOSIS(i), Osis) then KB := i;
+      if KB = 0 then Continue;
+      for C := 1 to K^.GetChapterCount(KB) do
+        for V := 1 to K^.GetVerseCount(KB, C) do
+          begin
+          K^.SetRef(KB, C, V);
+          T := K^.GetVerseText;
+          TakePilcrow(T);
+          if Multi then Ok := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0) = Length(Items)
+          else Ok := FindSpans(T, Term, SrchFlags, Spans);
+          if not Ok then Continue;
+          if not Bib^.SetRef(B, C, V) then Continue;
+          T2 := Bib^.GetVerseText;
+          TakePilcrow(T2);
+          if Trim(T2) = '' then Continue;
+          H.B := B; H.C := C; H.V := V; H.Txt := T2;
+          SetLength(Hits, Length(Hits) + 1);
+          Hits[High(Hits)] := H;
+          if Length(Hits) >= 400 then Exit(True);
+          end;
+      end;
+    Result := Length(Hits) > 0;
+  finally
+    ReleaseBib(K);
+  end;
+end;
+
 procedure TMainForm.RunSearch(const Term: String);
 const
   ScopeNames: array[0..3] of String = ('', 'Old Testament', 'New Testament', '');
@@ -1937,6 +2049,8 @@ var
   Multi: Boolean;
   AnyHits: array of THit;
   AnyCnt: array of Integer;
+  SaveHits: array of THit;
+  SaveInfo: String;
 begin
   if (Bib = nil) or (Term = '') then Exit;
   if ((SrchFlags and 6) <> 0) and not SrchCompile(Term, SrchFlags) then
@@ -2021,6 +2135,20 @@ begin
             end;
       if HitInfo <> '' then HitInfo := HitInfo + '; ';
       HitInfo := HitInfo + 'no verse has all the words, these have some of them';
+      end;
+    SetLength(HitSuggest, 0);
+    if (Length(Hits) = 0) or (Multi and (Pos('some of them', HitInfo) > 0)) then
+      begin
+      SaveHits := Copy(Hits);
+      SaveInfo := HitInfo;
+      if KjvFallback(Term, Multi, Items, B1, B2) then
+        HitInfo := 'found in the KJV, shown in ' + ModName
+      else
+        begin
+        Hits := SaveHits;
+        HitInfo := SaveInfo;
+        MakeSuggestions(Term);
+        end;
       end;
   finally
     Screen.Cursor := crDefault;
@@ -2606,7 +2734,6 @@ begin
       else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
       else SrchScope := Cmd - cmScope0;
       PutSetting('gui.search.scope', IntToStr(SrchScope));
-      PutSetting('gui.search.flags', IntToStr(SrchFlags));
       { the results on screen are searched again with the new options }
       if SearchMode and (HitTerm <> '') then RunSearch(HitTerm);
       end;
@@ -2636,6 +2763,37 @@ begin
     cmAbout: AboutDialog(Self, Theme, MkVersion);
   end;
   i := 0;
+end;
+
+{ A first run, with no Bible module anywhere: offer a few to download (once; Skip is remembered) and open the first one that arrives }
+procedure TMainForm.FirstRun;
+var
+  Paths: TStringArray;
+  Arr: TModEntries;
+  First, Spec: String;
+  i: Integer;
+begin
+  if (Bib <> nil) or (GetSetting('gui.firstrun', '') = '1') then Exit;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  if Length(Arr) > 0 then Exit;
+  PutSetting('gui.firstrun', '1');
+  if not FirstRunDialog(Self, Theme, First) then Exit;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  if Length(Arr) = 0 then Exit;
+  Spec := Arr[0].Spec;
+  for i := 0 to High(Arr) do
+    if (First <> '') and SameText(ChangeFileExt(ExtractFileName(Arr[i].Spec), ''), First) then Spec := Arr[i].Spec;
+  if OpenModule(Spec) then NoteRecent(Spec);
+  GoChapter(1, 1);
+end;
+
+procedure TMainForm.FirstRunAsync(Data: PtrInt);
+begin
+  FirstRun;
 end;
 
 procedure TMainForm.DoDownload;

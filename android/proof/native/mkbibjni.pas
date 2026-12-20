@@ -11,6 +11,8 @@ library mkbibjni;
     search(h, text, scope, flags, max)   per hit: book TAB chapter TAB verse TAB plain text
                               scope 0 all, 1 OT, 2 NT, 100+n book n; flags 1 match case, 2 whole words, 4 regular expression;
                               a bad regular expression gives one line "!" + the message
+    suggest(h, text): String  "did you mean": other searches for text with the words the module does not have replaced by
+                              close ones (a few letters off, or sounding alike), one per line, "" if there are none
     find(h, text): String     book TAB chapter TAB verse of a reference like "1 Cor 13:4", "" if none
     verseText(h, b, c, v)     plain text of one verse
     chapter(h, book, chap, dedupe)   dedupe: leave out a verse whose text is the same as the one before (commentaries)
@@ -19,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind;
+  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -65,8 +67,27 @@ begin
   end;
 end;
 
+var
+  VocabH: array of jlong;
+  VocabV: array of TVocab;
+
+procedure DropVocab(H: jlong);
+var I: Integer;
+begin
+  for I := High(VocabH) downto 0 do
+    if VocabH[I] = H then
+    begin
+      VocabV[I].Free;
+      VocabH[I] := VocabH[High(VocabH)];
+      VocabV[I] := VocabV[High(VocabV)];
+      SetLength(VocabH, High(VocabH));
+      SetLength(VocabV, High(VocabV));
+    end;
+end;
+
 procedure Close(Env: PJNIEnv; Cls: jclass; H: jlong); cdecl;
 begin
+  DropVocab(H);
   if H <> 0 then
     try
       Bib(H)^.CloseBible;
@@ -213,6 +234,43 @@ begin
   Result := Ret(Env, Out);
 end;
 
+{ the words of the whole module, collected the first time they are wanted }
+function VocabOf(H: jlong): TVocab;
+var I: Integer; B: AbsBibPtr;
+begin
+  for I := 0 to High(VocabH) do
+    if VocabH[I] = H then Exit(VocabV[I]);
+  Result := TVocab.Create;
+  B := Bib(H);
+  B^.SetSearchScope(bsAll);
+  VocabBegin(Result);
+  BibMatchHook := @VocabHook;
+  try
+    B^.SearchFirst(' ', False);
+    while B^.SearchFound do B^.SearchNext;
+  finally
+    BibMatchHook := nil;
+    VocabBegin(nil);
+  end;
+  SetLength(VocabH, Length(VocabH) + 1);
+  SetLength(VocabV, Length(VocabV) + 1);
+  VocabH[High(VocabH)] := H;
+  VocabV[High(VocabV)] := Result;
+end;
+
+function Suggest(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring): jstring; cdecl;
+var Q: TSuggestions; I: Integer; Out: String;
+begin
+  Out := '';
+  try
+    VocabOf(H).Suggest(JStr(Env, Txt), Q);
+    for I := 0 to High(Q) do Out := Out + Clean(Q[I]) + #10;
+  except
+    Out := '';
+  end;
+  Result := Ret(Env, Out);
+end;
+
 function Find(Env: PJNIEnv; Cls: jclass; H: jlong; Ref: jstring): jstring; cdecl;
 var B: AbsBibPtr; R: BibRef;
 begin
@@ -339,6 +397,7 @@ exports
   Books name 'Java_com_mythicalkingdom_mkbible_Native_books',
   Chapter name 'Java_com_mythicalkingdom_mkbible_Native_chapter',
   Search name 'Java_com_mythicalkingdom_mkbible_Native_search',
+  Suggest name 'Java_com_mythicalkingdom_mkbible_Native_suggest',
   Find name 'Java_com_mythicalkingdom_mkbible_Native_find',
   VerseText name 'Java_com_mythicalkingdom_mkbible_Native_verseText';
 

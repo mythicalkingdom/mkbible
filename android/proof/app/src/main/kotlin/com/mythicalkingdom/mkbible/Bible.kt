@@ -60,6 +60,12 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
         }
     }
 
+    /** "Did you mean": other searches for [text] with the words this module does not have replaced by close ones (empty if none). */
+    fun suggest(text: String): List<String> {
+        val out = synchronized(searchLock) { synchronized(this) { Native.suggest(handle, text) } }
+        return out.lines().filter { it.isNotBlank() }
+    }
+
     @Synchronized fun find(ref: String): Triple<Int, Int, Int>? {
         val f = Native.find(handle, ref).split('\t')
         return if (f.size == 3) Triple(f[0].toInt(), f[1].toInt(), f[2].toInt()) else null
@@ -222,6 +228,14 @@ fun searchRegex(term: String, flags: Int): Regex? = try {
     if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b"
     if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE)
 } catch (e: Exception) { null }
+
+/** One expression per word or phrase of a search (a single expression with SEARCH_REGEX), made with the Case and Words options;
+ *  a verse matches when it has them all (empty if the text is not a valid expression). */
+fun searchMatchers(term: String, flags: Int): List<Regex> = try {
+    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
+    parts.map { var p = it; if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b"
+        if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE) }
+} catch (e: Exception) { emptyList() }
 
 fun highlighted(text: AnnotatedString, term: String, color: Color, flags: Int = 0): AnnotatedString {
     val t = if (flags and SEARCH_REGEX != 0) term else term.trim()

@@ -18,6 +18,9 @@ function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
+function FirstRunDialog(Owner: TForm; const Th: TTheme; out FirstBible: String): Boolean;
+  { the welcome of a first run: a few suggested modules to tick and download; True if something was installed,
+    FirstBible the module name of the first Bible that was (''= none, or the user used the full list) }
 function NoteDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
   { edit a note; True = Save (an empty text deletes the note) }
 procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
@@ -40,7 +43,7 @@ procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefO
 
 implementation
 
-uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst;
 
 {$I logo.inc}
 
@@ -92,8 +95,16 @@ type
     RepoIdx: Integer;
     LangDone: Boolean;
     Busy, Installed: Boolean;
+    FrList: TCheckListBox;
+    FrNote: TLabel;
+    FrFirst: String;
+    FrWhat: String;
     RefOpen: TRefOpenEvent;
     RefB, RefC, RefV: array of Integer;
+    procedure FrPick(Sender: TObject);
+    procedure FrDownload(Sender: TObject);
+    procedure FrMore(Sender: TObject);
+    procedure FrProgress(Done, Total: Int64);
     procedure RefHere(Sender: TObject);
     procedure RefNew(Sender: TObject);
     procedure RefClick(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -804,6 +815,131 @@ begin
     Result := D.Installed;
   finally
     D.LangNames.Free;
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- the first run: suggested modules }
+
+type
+  TFrOffer = record
+    Id, Title, Note: String;
+    Repo, KB: Integer;          { index in GetRepos; the size of the download }
+    Bible, Pre: Boolean;        { a Bible (not a dictionary); ticked to begin with }
+  end;
+
+const
+  FrOffers: array[0..5] of TFrOffer = (
+    (Id: 'engwebu2025eb'; Title: 'World English Bible'; Note: 'A modern English translation in the public domain.'; Repo: 5; KB: 3880; Bible: True; Pre: True),
+    (Id: 'KJV'; Title: 'King James Version with Strong''s numbers'; Note: 'The classic English Bible. Click a word for its Strong''s entry (needs the two dictionaries below). Also what a search falls back on when your translation lacks an old word like "charity".'; Repo: 0; KB: 3932; Bible: True; Pre: True),
+    (Id: 'ASV'; Title: 'American Standard Version (1901)'; Note: 'Public domain.'; Repo: 0; KB: 3209; Bible: True; Pre: False),
+    (Id: 'NASB1995'; Title: 'New American Standard Bible 1995'; Note: 'Copyright The Lockman Foundation; CrossWire has their permission to distribute it. The module''s information shows its copyright terms.'; Repo: 4; KB: 4367; Bible: True; Pre: False),
+    (Id: 'StrongsGreek'; Title: 'Strong''s Greek dictionary'; Note: 'Needed to click Strong''s numbers in the New Testament.'; Repo: 0; KB: 548; Bible: False; Pre: True),
+    (Id: 'StrongsHebrew'; Title: 'Strong''s Hebrew dictionary'; Note: 'Needed to click Strong''s numbers in the Old Testament.'; Repo: 0; KB: 520; Bible: False; Pre: True));
+
+procedure TDlg.FrPick(Sender: TObject);
+begin
+  if (FrList.ItemIndex >= 0) and (FrList.ItemIndex <= High(FrOffers)) then FrNote.Caption := FrOffers[FrList.ItemIndex].Note;
+end;
+
+procedure TDlg.FrProgress(Done, Total: Int64);
+begin
+  if Total > 0 then StatusLbl.Caption := 'Downloading ' + FrWhat + '… ' + IntToStr(Done * 100 div Total) + '%'
+  else StatusLbl.Caption := 'Downloading ' + FrWhat + '… ' + IntToStr(Done div 1024) + ' KB';
+  Application.ProcessMessages;
+end;
+
+procedure TDlg.FrDownload(Sender: TObject);
+var
+  i, N, K: Integer;
+  It: TRepoItem;
+  Dest, Err, Fails: String;
+begin
+  if Busy then Exit;
+  N := 0;
+  for i := 0 to High(FrOffers) do if FrList.Checked[i] then Inc(N);
+  if N = 0 then begin StatusLbl.Caption := 'Tick the modules you want, or press Skip.'; Exit; end;
+  Busy := True;
+  FrList.Enabled := False;
+  InstBtn.Enabled := False;
+  Screen.Cursor := crHourGlass;
+  OnProgress := @FrProgress;
+  Fails := '';
+  K := 0;
+  try
+    for i := 0 to High(FrOffers) do
+      if FrList.Checked[i] then
+        begin
+        Inc(K);
+        FrWhat := FrOffers[i].Title + ' (' + IntToStr(K) + ' of ' + IntToStr(N) + ')';
+        StatusLbl.Caption := 'Downloading ' + FrWhat + '…';
+        Application.ProcessMessages;
+        It := Default(TRepoItem);
+        It.Id := FrOffers[i].Id;
+        if InstallItem(Repos[FrOffers[i].Repo], It, Dest, Err) then
+          begin
+          DlAddPath(Dest);
+          Installed := True;
+          FrList.Checked[i] := False;
+          if (FrFirst = '') and FrOffers[i].Bible then FrFirst := FrOffers[i].Id;
+          end
+        else Fails := Fails + FrOffers[i].Title + ': ' + Err + '  ';
+        end;
+  finally
+    OnProgress := nil;
+    Busy := False;
+    FrList.Enabled := True;
+    InstBtn.Enabled := True;
+    Screen.Cursor := crDefault;
+  end;
+  if Fails = '' then ModalResult := mrOK
+  else StatusLbl.Caption := 'Not everything downloaded (' + Trim(Fails) + ')  Press Download to try the rest again, or Skip.';
+end;
+
+procedure TDlg.FrMore(Sender: TObject);
+begin
+  if DownloadDialog(Self, Th) then begin Installed := True; ModalResult := mrOK; end;
+end;
+
+function FirstRunDialog(Owner: TForm; const Th: TTheme; out FirstBible: String): Boolean;
+var
+  D: TDlg;
+  L: TLabel;
+  i: Integer;
+begin
+  FirstBible := '';
+  D := NewDlg(Owner, Th, 'Welcome to MKBible', 640, 470);
+  try
+    GetRepos(D.Repos);
+    MakeLabel(D, 'Welcome to MKBible', 20, 16, 14, True, Th.Text);
+    L := MakeLabel(D, 'No Bible modules are installed yet. Tick the ones you would like and press Download; nothing is downloaded unless ' +
+      'you do. You can add more at any time with Settings, Download modules…', 20, 48, 10, False, Th.Text);
+    L.WordWrap := True; L.AutoSize := False; L.Width := S_(600); L.Height := S_(48);
+    D.FrList := TCheckListBox.Create(D);
+    D.FrList.Parent := D;
+    D.FrList.SetBounds(S_(20), S_(104), S_(600), S_(204));
+    D.FrList.Color := Th.Panel;
+    D.FrList.Font.Color := Th.Text;
+    D.FrList.BorderStyle := bsNone;
+    D.FrList.ItemHeight := S_(34);
+    for i := 0 to High(FrOffers) do
+      begin
+      D.FrList.Items.Add(FrOffers[i].Title + '   (' + FormatFloat('0.0', FrOffers[i].KB / 1024) + ' MB)');
+      D.FrList.Checked[i] := FrOffers[i].Pre;
+      end;
+    D.FrList.ItemIndex := 0;
+    D.FrList.OnClick := @D.FrPick;
+    D.FrNote := MakeLabel(D, FrOffers[0].Note, 20, 318, 10, False, Th.Muted);
+    D.FrNote.WordWrap := True; D.FrNote.AutoSize := False; D.FrNote.Width := S_(600); D.FrNote.Height := S_(52);
+    D.StatusLbl := MakeLabel(D, '', 20, 372, 10, False, Th.Text);
+    D.StatusLbl.WordWrap := True; D.StatusLbl.AutoSize := False; D.StatusLbl.Width := S_(600); D.StatusLbl.Height := S_(56);
+    MakeBtn(D, 'More modules…', 20, 424, 150, False, @D.FrMore, 0);
+    D.InstBtn := MakeBtn(D, 'Download', 396, 424, 104, True, @D.FrDownload, 0);
+    MakeBtn(D, 'Skip', 516, 424, 104, False, nil, mrCancel);
+    D.ShowModal;
+    Result := D.Installed;
+    FirstBible := D.FrFirst;
+  finally
     D.Free;
   end;
 end;
