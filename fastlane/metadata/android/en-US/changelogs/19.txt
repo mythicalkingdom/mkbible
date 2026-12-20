@@ -1,0 +1,1 @@
+Searching for several words (for example Pharisee Moses) now finds the verses that have all of them, in any order. If there are none, the verses that have some of them are listed.
