@@ -61,6 +61,17 @@ else: check('layout options', False, raw[:200])
 code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod], {'mode': 'new', 'selection': 'Romans 8:28'})
 check('the selection is the reference', code == 0 and a and a['ok'] and 'all things' in text(a), raw[:200])
 
+# a module whose text has paragraph marks (NKJV, CSB ...): they must not split the quote or leave a verse number alone
+nk = next((m for m in mods if m.lower() in ('nkjv', 'csb', 'esv')), None)
+if nk:
+    for lay, n in (('one', 1), ('verse', 2)):
+        code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', nk, '--ref', 'Matthew 12:36-37', '--layout', lay], {'mode': 'new'})
+        paras = [''.join(r['text'] for r in p['runs']) for p in a['paragraphs']] if a and a.get('ok') else []
+        check('paragraph marks of %s, layout %s: %d paragraph(s)' % (nk, lay, n), len(paras) == n, paras)
+        check('layout %s: no paragraph is only a verse number' % lay, all(len(t.strip()) > 8 for t in paras), paras)
+        check('layout %s: every verse number is followed by its text' % lay, all(not t.rstrip().endswith(']') for t in paras), paras)
+else: print('skipped: no module with paragraph marks (NKJV, CSB, ESV)')
+
 for name, args, req, bits in [
     ('no reference: an error that says so', ['--module', mod], {'mode': 'new'}, 'reference'),
     ('nonsense reference', ['--module', mod, '--ref', 'Hezekiah 4:1'], {'mode': 'new'}, ''),

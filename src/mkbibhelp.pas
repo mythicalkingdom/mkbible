@@ -530,7 +530,9 @@ begin
               Emit(V[i].Runs[j].Txt, V[i].Runs[j].Ital, V[i].Runs[j].Bold);
             end;
           rkNote: Gap := True;                          { footnotes are left out; the words around must not run together }
-          rkPara: begin EndPara; Gap := False; end;     { a paragraph break inside the text (the pilcrow of KJV style modules) }
+          { the module's own paragraph marks (the pilcrow of NKJV, KJV ...) do not break the quote: a paragraph is the whole
+            passage (layout one) or one verse (layout verse), and a verse number always stays with its text }
+          rkPara: begin Emit(' ', False, False); Gap := False; end;
           rkLine: Emit(' ', False, False);              { a poetry line: a space, the protocol has no line break }
         end;
     end;
