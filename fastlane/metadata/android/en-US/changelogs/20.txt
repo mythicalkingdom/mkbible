@@ -1,1 +1,0 @@
-No changes to the app; the version number follows the desktop release (the MKWrite helper no longer splits Bible quotes at the module's paragraph marks).

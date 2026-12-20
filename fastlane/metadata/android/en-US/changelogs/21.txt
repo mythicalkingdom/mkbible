@@ -1,0 +1,1 @@
+Search: when Regex is on and a search for several words finds nothing, the search screen now says why.
