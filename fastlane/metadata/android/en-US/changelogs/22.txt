@@ -1,1 +1,1 @@
-Search: when Regex is on and a search for several words finds nothing, the search screen now says why.
+Search: Case, Words and Regex start off for every search; turning Case or Words on narrows the list at once and shows how many more verses there are without it. When nothing is found: "Did you mean" for misspelled names, and verses of the KJV (if installed) shown in your translation, so old words like "charity" still find their verses.
