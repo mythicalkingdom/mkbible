@@ -782,7 +782,7 @@ var
   HitDeadline: QWord;
   HitTimedOut: Boolean;
 
-function HitHook(const T: ShortString): Boolean;
+function HitHook(const T: AnsiString): Boolean;
 var i: Integer;
 begin
   if GetTickCount64 > HitDeadline then

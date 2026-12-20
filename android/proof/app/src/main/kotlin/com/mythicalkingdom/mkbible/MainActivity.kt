@@ -638,6 +638,7 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
     var flags by remember { mutableIntStateOf(prefs.getInt("searchFlags", 0)) }
     var error by remember { mutableStateOf<String?>(null) }
     var hits by remember { mutableStateOf<List<Hit>?>(null) }
+    var partial by remember { mutableStateOf(false) }       // no verse has all the words: these have some of them
     var run by remember { mutableIntStateOf(0) }
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
@@ -646,7 +647,9 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
             hits = try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val q = if (flags and SEARCH_REGEX != 0) query else query.trim()
-                    bible.search(q, if (scope == 3) 100 + curBook else scope, flags)
+                    val r = bible.search(q, if (scope == 3) 100 + curBook else scope, flags)
+                    partial = bible.lastSearchPartial
+                    r
                 }
             } catch (e: IllegalArgumentException) { error = "Not a valid expression: ${e.message}"; emptyList() }
         }
@@ -676,6 +679,8 @@ fun SearchScreen(bible: Bible, curBook: Int, prefs: SharedPreferences, onClose: 
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (h != null && error == null) {
                     Text("${h.size}${if (h.size >= 300) "+" else ""} verses")
+                    if (partial) Text("No verse has all the words; these verses have some of them.", fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(h) { idx, x ->
                             Column(Modifier.fillMaxWidth().combinedClickable(

@@ -45,11 +45,16 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
     @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap, commentary)
 
     /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_REGEX.  A bad regular expression throws. */
+    /** True when the last [search] found no verse with all the words and lists the verses with some of them. */
+    @Volatile var lastSearchPartial = false
+
     fun search(text: String, scope: Int, flags: Int = 0, max: Int = 300): List<Hit> {
         // the search hook in the native library is global: one search at a time
         val out = synchronized(searchLock) { synchronized(this) { Native.search(handle, text, scope, flags, max) } }
         if (out.startsWith("!")) throw IllegalArgumentException(out.substring(1).lines().first())
-        return out.lines().filter { it.isNotBlank() }.map {
+        // several words: a first line "~" says that no verse has all of them and these have some
+        lastSearchPartial = out.startsWith("~")
+        return out.lines().filter { it.isNotBlank() && it != "~" }.map {
             val f = it.split('\t')
             Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" }.trimStart('\u00B6', ' '))   // a leading pilcrow only marks a paragraph
         }
@@ -193,10 +198,28 @@ const val SEARCH_WORDS = 2
 const val SEARCH_REGEX = 4
 private val searchLock = Any()
 
-/** The expression a search of this kind matches with (also used to highlight), null if it is not a valid regular expression. */
+/** The words and "quoted phrases" of a search; one word or phrase is the term itself, as typed (the same rules as mkbibfind.pas). */
+fun searchItems(term: String): List<String> {
+    val items = ArrayList<String>()
+    val cur = StringBuilder()
+    var inQ = false
+    var quoted = false
+    fun push() { val t = cur.toString().trim(); if (t.isNotEmpty() && items.size < 8) items.add(t); cur.setLength(0) }
+    for (c in term) {
+        if (c == '"') { push(); inQ = !inQ; quoted = true }
+        else if (c <= ' ' && !inQ) push()
+        else cur.append(c)
+    }
+    push()
+    return if (items.isEmpty() || (items.size == 1 && !quoted)) listOf(term) else items
+}
+
+/** The expression a search of this kind matches with (also used to highlight), null if it is not a valid regular expression.
+ *  Without SEARCH_REGEX every word or phrase of the term is an alternative. */
 fun searchRegex(term: String, flags: Int): Regex? = try {
-    var p = if (flags and SEARCH_REGEX != 0) term else Regex.escape(term)
-    if (flags and SEARCH_WORDS != 0) p = "\\b$p\\b"
+    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
+    var p = parts.joinToString("|")
+    if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b"
     if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE)
 } catch (e: Exception) { null }
 

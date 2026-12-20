@@ -33,7 +33,7 @@ Const
 
 Type
   BibScope  = (bsAll, bsOT, bsNT, bsApoc, bsBook);
-  BibMatchFunc = Function(Const T: String): Boolean;
+  BibMatchFunc = Function(Const T: BibStr): Boolean;
 
   BibRef = Record
     Book, Chapter, Verse: Word;

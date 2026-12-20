@@ -19,7 +19,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny;
+  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -129,7 +129,7 @@ end;
 var
   SearchRe: TRegExpr;
 
-function ReHook(const T: ShortString): Boolean;
+function ReHook(const T: AnsiString): Boolean;
 begin
   Result := SearchRe.Exec(T);
 end;
@@ -138,7 +138,8 @@ function Search(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope, Flags,
 var
   B: AbsBibPtr;
   Out, Pat, Q: String;
-  N: Integer;
+  N, Pass: Integer;
+  Items: TFindItems;
 begin
   Out := '';
   N := 0;
@@ -167,13 +168,43 @@ begin
       SearchRe.Compile;
       BibMatchHook := @ReHook;
     end;
-    B^.SearchFirst(Pat, (Flags and 1) <> 0);
-    while B^.SearchFound and (N < Max) do
+    SplitFindTerm(Pat, Items);
+    if ((Flags and 4) = 0) and (Length(Items) > 1) then
     begin
-      Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
-        Clean(B^.GetVerseText) + #10;
-      Inc(N);
-      B^.SearchNext;
+      // several words: all of them in the verse; if no verse has them all, the verses with any of them
+      // (the answer then starts with a line "~": some of the words)
+      BibMatchHook := @FindHook;
+      for Pass := 0 to 1 do
+      begin
+        SetFindQuery(Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Pass = 1);
+        Out := '';
+        N := 0;
+        B^.SearchFirst(Items[0], (Flags and 1) <> 0);
+        while B^.SearchFound and (N < Max) do
+        begin
+          Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
+            Clean(B^.GetVerseText) + #10;
+          Inc(N);
+          B^.SearchNext;
+        end;
+        if N > 0 then
+        begin
+          if Pass = 1 then Out := '~' + #10 + Out;
+          Break;
+        end;
+      end;
+      BibMatchHook := nil;
+    end
+    else
+    begin
+      B^.SearchFirst(Pat, (Flags and 1) <> 0);
+      while B^.SearchFound and (N < Max) do
+      begin
+        Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
+          Clean(B^.GetVerseText) + #10;
+        Inc(N);
+        B^.SearchNext;
+      end;
     end;
   except
     on E: Exception do Out := '!' + Clean(E.Message) + #10;

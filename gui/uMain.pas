@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
@@ -1250,8 +1250,9 @@ end;
 { the places Term matches in S; False when there is none }
 function FindSpans(const S, Term: String; Flags: Integer; var Spans: TSpans): Boolean;
 var
-  N, P, L: Integer;
-  Hay, Pat: String;
+  N, P: Integer;
+  Items: TFindItems;
+  Marks: TFindSpans;
 
   procedure Add(AP, AL: Integer);
   begin
@@ -1277,14 +1278,10 @@ begin
     end
   else
     begin
-    if (Flags and 1) <> 0 then begin Hay := S; Pat := Term; end
-    else begin Hay := LowerCase(S); Pat := LowerCase(Term); end;
-    L := Length(Pat);
-    if L > 0 then
-      begin
-      P := Pos(Pat, Hay);
-      while P > 0 do begin Add(P, L); P := PosEx(Pat, Hay, P + L); end;
-      end;
+    { plain text: every word or "phrase" of the term is marked (mkbibfind) }
+    SplitFindTerm(Term, Items);
+    if FindMarks(S, Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Marks) then
+      for P := 0 to High(Marks) do Add(Marks[P].P, Marks[P].L);
     end;
   Result := N > 0;
 end;
@@ -1932,16 +1929,27 @@ procedure TMainForm.RunSearch(const Term: String);
 const
   ScopeNames: array[0..3] of String = ('', 'Old Testament', 'New Testament', '');
 var
-  B, C, V, N, B1, B2: Integer;
+  B, C, V, N, B1, B2, Cnt, K, J: Integer;
   T: String;
   H: THit;
   Spans: TSpans;
+  Items: TFindItems;
+  Multi: Boolean;
+  AnyHits: array of THit;
+  AnyCnt: array of Integer;
 begin
   if (Bib = nil) or (Term = '') then Exit;
   if ((SrchFlags and 6) <> 0) and not SrchCompile(Term, SrchFlags) then
     begin
     InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
     Exit;
+    end;
+  { several words (not a regular expression): all of them in the verse, else any of them }
+  Multi := (SrchFlags and 4) = 0;
+  if Multi then
+    begin
+    SplitFindTerm(Term, Items);
+    Multi := Length(Items) > 1;
     end;
   B1 := 1; B2 := Min(66, Bib^.GetBookCount);
   case SrchScope of
@@ -1952,6 +1960,8 @@ begin
   Screen.Cursor := crHourGlass;
   try
     SetLength(Hits, 0);
+    SetLength(AnyHits, 0);
+    SetLength(AnyCnt, 0);
     HitTerm := Term;
     HitFlags := SrchFlags;
     HitInfo := ScopeNames[SrchScope];
@@ -1970,7 +1980,26 @@ begin
           Bib^.SetRef(B, C, V);
           T := Bib^.GetVerseText;
           TakePilcrow(T);
-          if FindSpans(T, Term, SrchFlags, Spans) then
+          if Multi then
+            begin
+            Cnt := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0);
+            if Cnt = 0 then Continue;
+            H.B := B; H.C := C; H.V := V; H.Txt := T;
+            if Cnt = Length(Items) then
+              begin
+              SetLength(Hits, Length(Hits) + 1);
+              Hits[High(Hits)] := H;
+              if Length(Hits) >= 400 then Break;
+              end
+            else if Length(AnyHits) < 400 then
+              begin
+              SetLength(AnyHits, Length(AnyHits) + 1);
+              SetLength(AnyCnt, Length(AnyHits));
+              AnyHits[High(AnyHits)] := H;
+              AnyCnt[High(AnyHits)] := Cnt;
+              end;
+            end
+          else if FindSpans(T, Term, SrchFlags, Spans) then
             begin
             H.B := B; H.C := C; H.V := V; H.Txt := T;
             SetLength(Hits, Length(Hits) + 1);
@@ -1980,6 +2009,19 @@ begin
           end;
         if Length(Hits) >= 400 then Break;
         end;
+    { no verse has all the words: the verses with any of them, those with most of the words first }
+    if Multi and (Length(Hits) = 0) and (Length(AnyHits) > 0) then
+      begin
+      for K := Length(Items) - 1 downto 1 do
+        for J := 0 to High(AnyHits) do
+          if AnyCnt[J] = K then
+            begin
+            SetLength(Hits, Length(Hits) + 1);
+            Hits[High(Hits)] := AnyHits[J];
+            end;
+      if HitInfo <> '' then HitInfo := HitInfo + '; ';
+      HitInfo := HitInfo + 'no verse has all the words, these have some of them';
+      end;
   finally
     Screen.Cursor := crDefault;
   end;

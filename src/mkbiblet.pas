@@ -19,7 +19,7 @@ program mkbiblet;
 uses
   SysUtils, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
   Video, uScreen, uCP437, uKeys, uPick,
-  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion;
+  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind;
 
 const
   VERSION = MkVersion;
@@ -68,6 +68,7 @@ var
   HitCount, HitIdx, LastScope: Integer;
   SearchTerm, LastSearch: String;
   SearchCase, SearchRegex: Boolean;
+  HitsAnyWord: Boolean;                    { the hits have some of the words, no verse has them all }
   HiRegex, HiCase: Boolean;                { how the term on screen was searched for }
   Re: TRegExpr;
   HiBook, HiChap, HiVerse: Integer;        { the verse of the hit being shown }
@@ -132,8 +133,10 @@ end;
 
 procedure DrawLine(i, y: Integer);
 var
-  S, Low, Pat: String;
-  P, From, VL, Col: Integer;
+  S: String;
+  P, From, VL: Integer;
+  HiItems: TFindItems;
+  Marks: TFindSpans;
 begin
   S := Lines[i];
   ScrPutsN(1, y, S, ScrW - 2, cTextFg, cTextBg);
@@ -163,15 +166,11 @@ begin
       end
     else
       begin
-      if HiCase then begin Low := S; Pat := SearchTerm; end
-      else begin Low := LowerCase(S); Pat := LowerCase(SearchTerm); end;
-      repeat
-        P := PosEx(Pat, Low, From);
-        if P = 0 then Break;
-        Col := 1 + Utf8Len(Copy(S, 1, P - 1));
-        ScrAttr(Col, y, Utf8Len(Pat), cFindFg, cFindBg);
-        From := P + Length(Pat);
-      until False;
+      SplitFindTerm(SearchTerm, HiItems);
+      if FindMarks(S, HiItems, HiCase, False, Marks) then
+        for P := 0 to High(Marks) do
+          if Marks[P].P >= From then
+            ScrAttr(1 + Utf8Len(Copy(S, 1, Marks[P].P - 1)), y, Utf8Len(Copy(S, Marks[P].P, Marks[P].L)), cFindFg, cFindBg);
       end;
     end;
 end;
@@ -602,8 +601,9 @@ end;
 { False: the regular expression does not compile (the message is in ErrText) }
 function RunSearch(const Term: String; Scope: Integer; out ErrText: String): Boolean;
 var
-  Cap, B, C, V, B1, B2: Integer;
+  Cap, B, C, V, B1, B2, Pass: Integer;
   T: String;
+  Items: TFindItems;
 
   procedure AddHit(Bk, Ch, Vs: Integer; const Txt: String);
   begin
@@ -618,6 +618,7 @@ var
 begin
   Result := True;
   ErrText := '';
+  HitsAnyWord := False;
   HitCount := 0; HitIdx := -1;
   Cap := 256;
   SetLength(Hits, Cap);
@@ -661,13 +662,44 @@ begin
       3: Bib^.SetSearchScope(bsBook);
       else Bib^.SetSearchScope(bsAll);
     end;
-    Bib^.SearchFirst(Term, SearchCase);
-    while Bib^.SearchFound and (HitCount < MaxHits) do
+    SplitFindTerm(Term, Items);
+    if Length(Items) > 1 then
       begin
-      T := Bib^.GetVerseText;
-      TakePilcrow(T);
-      AddHit(Bib^.GetBook, Bib^.GetChapter, Bib^.GetVerse, T);
-      Bib^.SearchNext;
+      { several words: all of them in the verse; if no verse has them all, the verses with any of them }
+      BibMatchHook := @FindHook;
+      try
+        for Pass := 0 to 1 do
+          begin
+          SetFindQuery(Items, SearchCase, False, Pass = 1);
+          HitCount := 0;
+          Bib^.SearchFirst(Items[0], SearchCase);
+          while Bib^.SearchFound and (HitCount < MaxHits) do
+            begin
+            T := Bib^.GetVerseText;
+            TakePilcrow(T);
+            AddHit(Bib^.GetBook, Bib^.GetChapter, Bib^.GetVerse, T);
+            Bib^.SearchNext;
+            end;
+          if HitCount > 0 then
+            begin
+            HitsAnyWord := Pass = 1;
+            Break;
+            end;
+          end;
+      finally
+        BibMatchHook := nil;
+      end;
+      end
+    else
+      begin
+      Bib^.SearchFirst(Term, SearchCase);
+      while Bib^.SearchFound and (HitCount < MaxHits) do
+        begin
+        T := Bib^.GetVerseText;
+        TakePilcrow(T);
+        AddHit(Bib^.GetBook, Bib^.GetChapter, Bib^.GetVerse, T);
+        Bib^.SearchNext;
+        end;
       end;
     end;
   SetLength(Hits, HitCount);
@@ -722,6 +754,7 @@ begin
     Exit;
     end;
   if HitCount >= MaxHits then StatusMsg := 'Only the first ' + IntToStr(MaxHits) + ' verses are listed.';
+  if HitsAnyWord then StatusMsg := 'No verse has all the words; these verses have some of them.';
   ShowResults;
 end;
 
