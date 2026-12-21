@@ -1,1 +1,1 @@
-Search: Case, Words and Regex start off for every search; turning Case or Words on narrows the list at once and shows how many more verses there are without it. When nothing is found: "Did you mean" for misspelled names, and verses of the KJV (if installed) shown in your translation, so old words like "charity" still find their verses.
+MKWrite helper (desktop): verse numbers are sent as their own text with the Verse Number style. Otherwise the same as 0.4.17.
