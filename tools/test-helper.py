@@ -49,7 +49,10 @@ check('three ranges: ok', code == 0 and a and a['ok'], raw[:200])
 if a and a.get('ok'):
     refs = [r['text'] for p in a['paragraphs'] for r in p['runs'] if r.get('style') == 'Bible Reference']
     check('book names from the display table', [r.rsplit(' ', 1)[0] for r in refs] == ['3 John 1:4', 'Revelation 22:20-21', 'Psalm 23:1-2'], refs)
-    check('verse numbers when there are several verses', '[20]' in text(a) and '[21]' in text(a))
+    nums = [r for pp in a['paragraphs'] for r in pp['runs'] if r.get('style') == 'Verse Number']
+    check('verse numbers are runs of their own with the style Verse Number', [r['text'] for r in nums] == ['20', '21', '1', '2'], nums)
+    check('verse numbers: no brackets, a blank before the text', '[' not in text(a) and '20 ' in text(a), text(a)[:120])
+    check('verse numbers: no styled run is anything but a number or the reference', all(r['text'].isdigit() for r in nums))
     check('three ranges stored', len(a['data']['ranges']) == 3, a['data'])
 
 code, a, raw, err = run(['run', 'insert-verse', '--no-window', '--module', mod, '--ref', 'Matt 5:3-5', '--layout', 'verse', '--numbers', 'no', '--refpos', 'before'], {'mode': 'new'})
@@ -69,7 +72,7 @@ if nk:
         paras = [''.join(r['text'] for r in p['runs']) for p in a['paragraphs']] if a and a.get('ok') else []
         check('paragraph marks of %s, layout %s: %d paragraph(s)' % (nk, lay, n), len(paras) == n, paras)
         check('layout %s: no paragraph is only a verse number' % lay, all(len(t.strip()) > 8 for t in paras), paras)
-        check('layout %s: every verse number is followed by its text' % lay, all(not t.rstrip().endswith(']') for t in paras), paras)
+        check('layout %s: every verse number is followed by its text' % lay, all(not t.rstrip().endswith(']') and not t.rstrip()[-1:].isdigit() for t in paras), paras)
 else: print('skipped: no module with paragraph marks (NKJV, CSB, ESV)')
 
 for name, args, req, bits in [

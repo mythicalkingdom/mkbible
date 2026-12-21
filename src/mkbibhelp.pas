@@ -474,6 +474,7 @@ var
   Cur: TJSONArray;
   LastRun: TJSONObject;
   LastI, LastB, Gap: Boolean;
+  LastS: String;
   LastCh: Char;
   i, j, Shown: Integer;
   Num: Boolean;
@@ -482,19 +483,19 @@ var
 
   { text with its italics or bold: joins the run before when the look is the same; no blank at the start of a paragraph
     or after a blank }
-  procedure Emit(const T: String; Ital, Bold: Boolean);
+  procedure Emit(const T: String; Ital, Bold: Boolean; const Sty: String = '');
   var X: String;
   begin
     X := T;
     if Cur = nil then begin Cur := TJSONArray.Create; LastRun := nil; LastCh := ' '; end;
     if LastCh = ' ' then X := TrimLeft(X);
     if X = '' then Exit;
-    if (LastRun <> nil) and (LastI = Ital) and (LastB = Bold) then LastRun.Strings['text'] := LastRun.Strings['text'] + X
+    if (LastRun <> nil) and (LastI = Ital) and (LastB = Bold) and (LastS = Sty) then LastRun.Strings['text'] := LastRun.Strings['text'] + X
     else
     begin
-      LastRun := RunJson(X, '', Ital, Bold);
+      LastRun := RunJson(X, Sty, Ital, Bold);
       Cur.Add(LastRun);
-      LastI := Ital; LastB := Bold;
+      LastI := Ital; LastB := Bold; LastS := Sty;
     end;
     LastCh := X[Length(X)];
   end;
@@ -519,7 +520,12 @@ begin
       if Length(V[i].Runs) = 0 then Continue;
       if (O.Layout = 'verse') then EndPara
       else if Cur <> nil then Emit(' ', False, False);
-      if Num then Emit('[' + IntToStr(V[i].Verse) + '] ', False, False);
+      if Num then
+      begin
+        { the number is a run of its own with the character style Verse Number, a plain blank after it }
+        Emit(IntToStr(V[i].Verse), False, False, 'Verse Number');
+        Emit(' ', False, False);
+      end;
       for j := 0 to High(V[i].Runs) do
         case V[i].Runs[j].Kind of
           rkText:
