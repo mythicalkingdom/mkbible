@@ -135,3 +135,14 @@ Breaks: mkbible (<< $VERSION)" \
  dictionaries. Also mkbiblehelper, which lets the word processor mkwrite insert
  verses. The command line tools are in the package mkbible."
 fi
+
+# ---- keep only the newest KEEP_DEBS versions of every package and architecture in build/ (older ones are
+# on the GitHub releases; KEEP_DEBS=0 keeps everything)
+KEEP_DEBS=${KEEP_DEBS:-3}
+if [ "$KEEP_DEBS" -gt 0 ]; then
+  for k in $(ls build/*_*_*.deb 2>/dev/null | sed -E 's|^build/(.*)_[^_]+_([^_]+)\.deb$|\1_\2|' | sort -u); do
+    pkg=${k%_*}; arch=${k##*_}
+    ls build/${pkg}_*_${arch}.deb | sed -E "s|^build/${pkg}_(.*)_${arch}\.deb\$|\1|" | sort -V | head -n -"$KEEP_DEBS" |
+      while read -r v; do echo "removing old build/${pkg}_${v}_${arch}.deb"; rm -f "build/${pkg}_${v}_${arch}.deb"; done
+  done
+fi
