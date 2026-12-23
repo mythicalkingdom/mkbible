@@ -32,6 +32,7 @@ type
     TopicName: String;        { the words are a subject: the first TopicCount hits are verses about it }
     TopicCount: Integer;
     AnyWord: Boolean;         { no verse has all the words: these have some of them }
+    Fuzzy: Boolean;           { no verse has the phrase in quotes as typed: these have its words near each other, in order }
     Err: String;              { not a valid regular expression }
   end;
 
@@ -152,7 +153,7 @@ begin
   T := Trim(Term);
   Digit := False;
   for i := 1 to Length(T) do if T[i] in ['0'..'9'] then Digit := True;
-  if (not Digit) or (Length(T) > 40) then Exit;
+  if (not Digit) or (Length(T) > 40) or (Pos('NEAR', T) > 0) or (Pos('*', T) > 0) then Exit;
   { a range or a list (John 3:16-18; Ps 23): the place it starts at tells that it is one }
   for i := 1 to Length(T) do
     if T[i] in ['-', ',', ';', #$E2] then begin T := Trim(Copy(T, 1, i - 1)); Break; end;
@@ -254,7 +255,7 @@ var
   end;
 begin
   SetLength(R.Hits, 0);
-  R.Truncated := False; R.AnyWord := False; R.Err := ''; R.TopicName := ''; R.TopicCount := 0;
+  R.Truncated := False; R.AnyWord := False; R.Fuzzy := False; R.Err := ''; R.TopicName := ''; R.TopicCount := 0;
   if Trim(Term) = '' then Exit;
   Re := nil;
   SetLength(Any, 0);
@@ -403,14 +404,38 @@ begin
   Hits := Out;
 end;
 
+var Items_: String;
+
+function HasPhrase(const Term: String): Boolean;
+var Items: TFindItems; i: Integer;
+begin
+  Result := False;
+  if StrongsTerm(Term, Items_) then Exit;
+  SplitFindTerm(Term, Items);
+  if NearDist > 0 then Exit;                     { NEAR: its phrases are exact }
+  for i := 0 to High(Items) do
+    if Pos(' ', Items[i]) > 0 then Exit(True);
+end;
+
 procedure Scan(B, Src: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
-var P: TSearchOpts; Want: Integer;
+var P: TSearchOpts; Want: Integer; R2: TSearchResult;
 begin
   P := O;
   Want := O.Max;
   if Want < 1 then Want := 50;
   if O.Popular then P.Max := 5000;
   ScanRaw(B, Src, Term, P, R);
+  { a phrase in quotes that no verse has as typed: the verses that have its words close together, in order }
+  if (not P.Regex) and ((Length(R.Hits) = 0) or R.AnyWord) and HasPhrase(Term) then
+  begin
+    FuzzyPhrases := True;
+    try
+      ScanRaw(B, Src, Term, P, R2);
+    finally
+      FuzzyPhrases := False;
+    end;
+    if (Length(R2.Hits) > 0) and not R2.AnyWord then begin R := R2; R.Fuzzy := True; end;
+  end;
   if O.Popular and not R.AnyWord and (Length(R.Hits) > 1) then RankHits(R.Hits);
   if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
 end;
@@ -427,7 +452,7 @@ var
 begin
   Scan(B, B, Term, O, R);
   R.TopicName := ''; R.TopicCount := 0;
-  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') then Exit;      { exact words asked for: no subject }
+  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') or IsNearTerm(Term) then Exit;      { exact words asked for: no subject }
   if StrongsTerm(Term, Dummy) or ReferenceTerm(B, Term, Rf) then Exit;
   if not TopicMatch(Term, False, Name, TV) then
   begin

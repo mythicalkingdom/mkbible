@@ -47,6 +47,8 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
     /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_START, SEARCH_REGEX.  A bad regular expression throws. */
     /** True when the last [search] found no verse with all the words and lists the verses with some of them. */
     @Volatile var lastSearchPartial = false
+    /** True when the last [search] had a phrase in quotes that no verse has as typed: these have its words close together, in order. */
+    @Volatile var lastSearchFuzzy = false
 
     fun search(text: String, scope: Int, flags: Int = 0, max: Int = 300): List<Hit> {
         // the search hook in the native library is global: one search at a time
@@ -54,7 +56,8 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
         if (out.startsWith("!")) throw IllegalArgumentException(out.substring(1).lines().first())
         // several words: a first line "~" says that no verse has all of them and these have some
         lastSearchPartial = out.startsWith("~")
-        return out.lines().filter { it.isNotBlank() && it != "~" }.map {
+        lastSearchFuzzy = out.startsWith("=")
+        return out.lines().filter { it.isNotBlank() && it != "~" && it != "=" }.map {
             val f = it.split('\t')
             Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" }.trimStart('\u00B6', ' '))   // a leading pilcrow only marks a paragraph
         }
@@ -220,14 +223,36 @@ fun searchItems(term: String): List<String> {
     val cur = StringBuilder()
     var inQ = false
     var quoted = false
-    fun push() { val t = cur.toString().trim(); if (t.isNotEmpty() && items.size < 8) items.add(t); cur.setLength(0) }
+    var exNext = false          // -"a phrase": left out
+    var excluded = 0            // words and phrases left out (-word): the engine does that, nothing is marked here
+    // in quotes: exactly this, whole words (marked with \u0001, as in mkbibfind)
+    fun push(opening: Boolean) {
+        var t = cur.toString().trim()
+        if (!inQ && t.length > 1 && t[0] == '-' && t[1] !in '0'..'9' && t[1] != '-') { t = t.substring(1); exNext = true }
+        if (t.isNotEmpty() && items.size + excluded < 8) {
+            if (exNext) excluded++ else items.add(if (inQ) "\u0001" + t else t)
+        }
+        if (!opening) exNext = false
+        cur.setLength(0)
+    }
     for (c in term) {
-        if (c == '"') { push(); inQ = !inQ; quoted = true }
-        else if (c <= ' ' && !inQ) push()
+        if (c == '"') {
+            if (!inQ && cur.toString() == "-") { exNext = true; cur.setLength(0) }
+            push(!inQ); inQ = !inQ; quoted = true
+        }
+        else if (c <= ' ' && !inQ) push(false)
         else cur.append(c)
     }
-    push()
-    return if (items.isEmpty() || (items.size == 1 && !quoted)) listOf(term) else items
+    push(false)
+    if (excluded == 0 && (items.isEmpty() || (items.size == 1 && !quoted))) return listOf(term)
+    if (items.isEmpty()) return listOf(term)      // only exclusions: the words as typed
+    // NEAR / NEAR/5 between the words (the engine finds them close together): only the words are marked
+    val isNear = { t: String -> t == "NEAR" || (t.startsWith("NEAR/") && t.substring(5).toIntOrNull() != null) }
+    if (items.size >= 3 && items.any(isNear) && !isNear(items.first()) && !isNear(items.last())) {
+        val words = items.filterNot(isNear)
+        if (words.size >= 2) return words
+    }
+    return items
 }
 
 /** The expression a search of this kind matches with (also used to highlight), null if it is not a valid regular expression.
@@ -236,7 +261,25 @@ private val formCache = HashMap<String, List<String>>()
 
 /** The pattern of one word of a search: the word as typed (inside words, as ever) or any of its other forms (loving: love, loved;
  *  ran: run): a short form only as a whole word.  With Words on, exactly the word. */
+/** lov*, *ing, l*ve, "the * of God": * is any letters in a word, a * between spaces is any one word (whole words) */
+fun wildPattern(t: String): String {
+    val sb = StringBuilder()
+    val wc = "[\\p{L}\\p{N}']"
+    for ((i, c) in t.withIndex()) when {
+        c == '*' -> sb.append(if ((i == 0 || t[i - 1] == ' ') && (i == t.length - 1 || t[i + 1] == ' ') && ' ' in t) "$wc+" else "$wc*")
+        c == ' ' -> sb.append("\\s+")
+        else -> sb.append(Regex.escape(c.toString()))
+    }
+    return (if (t.first().isLetterOrDigit() || t.first() == '*') "\\b" else "") + sb + (if (t.last().isLetterOrDigit() || t.last() == '*') "\\b" else "")
+}
+
 fun itemPattern(item: String, flags: Int): String {
+    val plain = item.removePrefix("\u0001")
+    if ('*' in plain && plain.length > 1) return wildPattern(plain)
+    if (item.startsWith("\u0001")) {
+        val t = item.substring(1)
+        return (if (t.first().isLetterOrDigit()) "\\b" else "") + Regex.escape(t) + (if (t.last().isLetterOrDigit()) "\\b" else "")
+    }
     val esc = Regex.escape(item)
     if (flags and SEARCH_WORDS != 0 || ' ' in item) return esc
     val forms = formCache.getOrPut(item) { Native.forms(item).lines().firstOrNull()?.split('\t')?.drop(1)?.filter { it.isNotBlank() } ?: emptyList() }
@@ -280,4 +323,27 @@ fun highlighted(text: AnnotatedString, term: String, color: Color, flags: Int = 
         append(text)
         for (m in re.findAll(text.text)) if (m.range.last >= m.range.first) addStyle(SpanStyle(background = color), m.range.first, m.range.last + 1)
     }
+}
+
+/** A verse of the results that also matches a search made within them: the words and phrases of it, none of the -words */
+fun refineMatches(text: String, term: String, flags: Int): Boolean {
+    val keep = ArrayList<String>()
+    val drop = ArrayList<String>()
+    var inQ = false
+    val cur = StringBuilder()
+    var neg = false
+    fun push() {
+        val t = cur.toString().trim()
+        if (t.isNotEmpty()) { if (neg) drop.add(t) else keep.add(t) }
+        neg = false; cur.setLength(0)
+    }
+    for (c in term) {
+        if (c == '"') { if (!inQ && cur.toString() == "-") { neg = true; cur.setLength(0) } else if (inQ) { val t = cur.toString().trim(); cur.setLength(0); if (t.isNotEmpty()) { if (neg) drop.add("\"$t\"") else keep.add("\"$t\"") }; neg = false } else push(); inQ = !inQ }
+        else if (c <= ' ' && !inQ) push()
+        else cur.append(c)
+    }
+    push()
+    val keep2 = keep.map { if (it.length > 1 && it[0] == '-' && it[1].isLetter()) { drop.add(it.substring(1)); "" } else it }.filter { it.isNotEmpty() }
+    val ms = { w: String -> searchMatchers(w, flags) }
+    return keep2.all { w -> ms(w).all { it.containsMatchIn(text) } } && drop.none { w -> ms(w).any { it.containsMatchIn(text) } }
 }

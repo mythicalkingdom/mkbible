@@ -87,6 +87,7 @@ type
     Truncated: Boolean;             { more than were listed }
     AnyWord: Boolean;               { no verse has all the words: these have some of them }
     TopicName: String;              { the words are a subject (Anxiety): the first verses are about it }
+    Fuzzy: Boolean;                 { the phrase in quotes is not in any verse as typed: these have its words near each other }
     IsRef: Boolean;                 { the words were a place (John 3:16): its verses are listed }
     ViaFallback: Boolean;           { nothing in the module itself: the verses of the fallback Bible (the King James) }
     FallbackName: String;
@@ -934,7 +935,7 @@ begin
   Result := False;
   SetLength(R.Hits, 0);
   SetLength(R.Suggestions, 0);
-  R.Truncated := False; R.AnyWord := False; R.ViaFallback := False; R.IsRef := False; R.TopicName := ''; R.FallbackName := ''; R.Err := ''; R.ModLabel := ModName;
+  R.Truncated := False; R.AnyWord := False; R.ViaFallback := False; R.IsRef := False; R.Fuzzy := False; R.TopicName := ''; R.FallbackName := ''; R.Err := ''; R.ModLabel := ModName;
   Mi := FindModule(Mods, ModName);
   if Mi < 0 then begin R.Err := 'Choose a module.'; Exit; end;
   R.ModLabel := Abbrev(Mods[Mi].Name);
@@ -1026,6 +1027,7 @@ begin
       R.Truncated := SR.Truncated;
       R.AnyWord := SR.AnyWord;
       R.TopicName := SR.TopicName;
+      R.Fuzzy := SR.Fuzzy;
       SetLength(R.Hits, Length(SR.Hits));
       for i := 0 to High(SR.Hits) do
       begin
@@ -1333,6 +1335,7 @@ begin
   O.Add('count', Length(R.Hits));
   O.Add('truncated', R.Truncated);
   O.Add('anyWord', R.AnyWord);
+  O.Add('fuzzy', R.Fuzzy);
   if R.TopicName <> '' then O.Add('topic', R.TopicName) else O.Add('topic', TJSONNull.Create);
   if R.ViaFallback then O.Add('fallback', R.FallbackName) else O.Add('fallback', TJSONNull.Create);
   L := TJSONArray.Create;

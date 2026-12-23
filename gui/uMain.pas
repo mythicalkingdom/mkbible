@@ -56,6 +56,7 @@ type
     Book, Chap, ScrollY: Integer;
     SearchMode: Boolean;
     HitTerm, HitInfo: String;
+    HitFuzzy: Boolean;
     HitFlags: Integer;
     Hits: array of THit;
     PendV: Integer;             { verse to scroll to the first time the tab is shown }
@@ -125,6 +126,9 @@ type
     HitAllN: Integer;               { how many Bibles the last search of all of them looked in }
     HitTopic: String;               { the search was a subject (Anxiety): the first HitTopicN hits are about it }
     HitTopicN: Integer;
+    SrchWithin: Boolean;            { a new search looks only in the verses of the last one }
+    HitExtra: array of String;      { the searches made within the results (HitTerm is the first search) }
+    HitFuzzy, SrchFuzzy: Boolean;   { the phrase in quotes was matched loosely (no verse has it as typed) }
     SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
     Tabs: TList;
     ActiveTab: Integer;
@@ -221,6 +225,7 @@ type
     procedure AddPlainToks(const S: String; Ref: Integer);
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
+    procedure RefineHits(const Term: String);
     procedure MakeSuggestions(const Term: String);
     function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String; const Strong: String = ''): Boolean;
     procedure ClampScroll;
@@ -719,7 +724,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   T.Bib := Bib; T.ModSpec := ModSpec; T.ModName := ModName;
   T.Book := CurBook; T.Chap := CurChap; T.ScrollY := ScrollY;
-  T.SearchMode := SearchMode; T.HitTerm := HitTerm; T.HitInfo := HitInfo; T.HitFlags := HitFlags; T.Hits := Hits;
+  T.SearchMode := SearchMode; T.HitTerm := HitTerm; T.HitInfo := HitInfo; T.HitFlags := HitFlags; T.Hits := Hits; T.HitFuzzy := HitFuzzy;
 end;
 
 procedure TMainForm.LoadTabState;
@@ -730,7 +735,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   Bib := T.Bib; ModSpec := T.ModSpec; ModName := T.ModName;
   CurBook := T.Book; CurChap := T.Chap;
-  Hits := T.Hits; HitTerm := T.HitTerm; HitInfo := T.HitInfo; HitFlags := T.HitFlags;
+  Hits := T.Hits; HitTerm := T.HitTerm; HitInfo := T.HitInfo; HitFlags := T.HitFlags; HitFuzzy := T.HitFuzzy;
   ClearSel;
   HoverRun := -1;
   UpdateModCaption;
@@ -901,6 +906,7 @@ begin
   X := S_(10);
   Chip(30, 'Well known first', SrchPopular);
   Chip(31, 'All Bibles', SrchAll);
+  Chip(32, 'Within results', SrchWithin);
   X := X + S_(8);
   Chip(20, 'Starts', (SrchFlags and 8) <> 0);
   Chip(21, 'Words', (SrchFlags and 2) <> 0);
@@ -924,6 +930,12 @@ begin
       else if Id = 21 then begin SrchFlags := (SrchFlags xor 2) and not 8; end
       else if Id = 22 then SrchFlags := SrchFlags xor 4
       else if Id = 23 then SrchFlags := SrchFlags xor 1
+      else if Id = 32 then
+        begin
+        SrchWithin := not SrchWithin;
+        if SrchWithin then begin Redraw; Exit; end;                 { the next search looks in these verses }
+        if Length(HitExtra) = 0 then begin Redraw; Exit; end;       { off again: the whole search }
+        end
       else if Id = 31 then begin SrchAll := not SrchAll; PutSetting('gui.search.all', IfThen(SrchAll, '1', '0')); end
       else if Id = 30 then begin SrchPopular := not SrchPopular; PutSetting('gui.search.popular', IfThen(SrchPopular, '1', '0')); end;
       Screen.Cursor := crHourGlass;
@@ -1412,10 +1424,10 @@ end;
 
 procedure TMainForm.AddPlainToks(const S: String; Ref: Integer);
 var
-  i, St: Integer;
+  i, St, k: Integer;
   W: String;
   T: TTok;
-  Spans: TSpans;
+  Spans, More: TSpans;
 
   function Covered(A, B: Integer): Boolean;
   var k: Integer;
@@ -1437,7 +1449,13 @@ var
 
 begin
   SetLength(Spans, 0);
+  FuzzyPhrases := HitFuzzy;
   if (HitTerm <> '') and not ((HitTopicN > 0) and (Ref < HitTopicN)) then FindSpans(S, HitTerm, HitFlags, Spans);
+  for k := 0 to High(HitExtra) do
+    begin
+    FindSpans(S, HitExtra[k], HitFlags, More);
+    for St := 0 to High(More) do begin SetLength(Spans, Length(Spans) + 1); Spans[High(Spans)] := More[St]; end;
+    end;
   W := ''; St := 1;
   for i := 1 to Length(S) do
     if S[i] in [' ', #9, #10, #13] then Emit
@@ -1633,6 +1651,14 @@ begin
     else Result := BGRA(255, 170, 60, 0);
   end;
   if Dark then Result.alpha := 90 else Result.alpha := 110;
+end;
+
+function HasPhraseItem(const Items: TFindItems): Boolean;
+var i: Integer;
+begin
+  Result := False;
+  for i := 0 to High(Items) do
+    if Pos(' ', Items[i]) > 0 then Exit(True);
 end;
 
 { what to try when a search finds nothing: the options that narrow it down first, then the words }
@@ -2120,7 +2146,8 @@ procedure TMainForm.SearchKey(Sender: TObject; var Key: Word; Shift: TShiftState
 begin
   if Key = VK_RETURN then
     begin
-    RunSearch(SearchText);
+    if SrchWithin and SearchMode and (Length(Hits) > 0) and (SearchText <> '') then RefineHits(SearchText)
+    else RunSearch(SearchText);
     Key := 0;
     end
   else if (Key = VK_DOWN) and (Trim(SearchEd.Text) = '') then
@@ -2294,6 +2321,39 @@ begin
   end;
 end;
 
+{ the verses of the last search that also have the words of a new one (an exclusion, a phrase, NEAR... all work) }
+procedure TMainForm.RefineHits(const Term: String);
+var
+  Items: TFindItems;
+  Kept: array of THit;
+  i: Integer;
+  Spans: TSpans;
+  Ok: Boolean;
+begin
+  if (SrchFlags and 4) = 0 then SplitFindTerm(Term, Items)
+  else if not SrchCompile(Term, SrchFlags) then
+    begin
+    InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
+    Exit;
+    end;
+  SetLength(Kept, 0);
+  for i := 0 to High(Hits) do
+    begin
+    if (SrchFlags and 4) = 0 then Ok := FindCount(Hits[i].Txt, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0, (SrchFlags and 8) <> 0) = Length(Items)
+    else Ok := FindSpans(Hits[i].Txt, Term, SrchFlags, Spans);
+    if not Ok then Continue;
+    SetLength(Kept, Length(Kept) + 1);
+    Kept[High(Kept)] := Hits[i];
+    end;
+  Hits := Kept;
+  HitTopic := ''; HitTopicN := 0;
+  SetLength(HitExtra, Length(HitExtra) + 1);
+  HitExtra[High(HitExtra)] := Term;
+  HitInfo := HitInfo + ', within the results: “' + Term + '”';
+  SetLength(HitSuggest, 0);
+  ShowHits;
+end;
+
 procedure TMainForm.RunSearch(const Term: String);
 const
   ScopeNames: array[0..9] of String = ('', 'Old Testament', 'New Testament', '', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters');
@@ -2314,6 +2374,8 @@ var
 begin
   if (Bib = nil) or (Term = '') then Exit;
   HitTopic := ''; HitTopicN := 0; HitAllN := 0;
+  SetLength(HitExtra, 0);
+  FuzzyPhrases := SrchFuzzy;
   { a place (John 3:16) goes there; a Strong's number (G26) finds the verses with it }
   if ReferenceTerm(Bib, Term, RefR) and not StrongsTerm(Term, SNum) then
     begin
@@ -2334,7 +2396,7 @@ begin
   if Multi then
     begin
     SplitFindTerm(Term, Items);
-    Multi := Length(Items) > 1;
+    Multi := (Length(Items) > 1) or (Length(ExcludeItems) > 0) or (Pos('*', Term) > 0);     { words left out and wildcards are counted like several words }
     end;
   ScopeBooks(SrchScope, CurBook, Min(66, Bib^.GetBookCount), B1, B2);
   Screen.Cursor := crHourGlass;
@@ -2413,6 +2475,20 @@ begin
           end;
         if Length(Hits) >= HitCap then Break;
         end;
+    { a phrase in quotes that no verse has as typed: the verses that have its words near each other, in order }
+    if (Length(Hits) = 0) and (not SrchFuzzy) and ((SrchFlags and 4) = 0) and HasPhraseItem(Items) then
+      begin
+      SrchFuzzy := True;
+      try
+        RunSearch(Term);
+      finally
+        SrchFuzzy := False;
+      end;
+      Exit;
+      end;
+    HitFuzzy := SrchFuzzy;
+    FuzzyPhrases := SrchFuzzy;
+    if HitFuzzy and (Length(Hits) > 0) then HitInfo := HitInfo + ', the words of the phrase in order';
     RankHitList;
     if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'well known verses first', 'Bible order');
     AddTopicHits(Term, B1, B2, Multi and (Length(Hits) = 0) and (Length(AnyHits) > 0));
@@ -2594,7 +2670,7 @@ var
   Old: array of THit;
 begin
   HitTopic := ''; HitTopicN := 0;
-  if (SrchFlags and 15) <> 0 then Exit;                      { regular expression or exact words asked for: no subject }
+  if ((SrchFlags and 15) <> 0) or IsNearTerm(Term) then Exit;                      { regular expression or exact words asked for: no subject }
   if not TopicMatch(Term, False, TName, TV) then
     begin
     if (Length(Hits) > 0) and not Partial then Exit;

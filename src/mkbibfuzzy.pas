@@ -265,6 +265,7 @@ var
 begin
   SetLength(Queries, 0);
   SplitFindTerm(Term, Items);
+  for i := 0 to High(Items) do Items[i] := ItemText(Items[i]);
   if (Length(Items) = 0) or (Words.Count = 0) then Exit;
   SetLength(Cand, Length(Items));
   Unknown := False;

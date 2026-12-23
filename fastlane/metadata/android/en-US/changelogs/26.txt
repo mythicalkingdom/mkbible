@@ -1,1 +1,0 @@
-New: "All Bibles" search looks in every installed Bible at once and shows which Bibles have each verse (also in the MKBible Helper for MKWrite). Searches are much faster: the plain text of each Bible is kept in a cache. Nothing-found help, and a row of search chips on the desktop.

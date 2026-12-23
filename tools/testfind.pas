@@ -69,13 +69,42 @@ begin
 end;
 
 
+
+function Occ(const S, Phrase: String; CaseSens, Whole: Boolean): Boolean;
+var It: TFindItems;
+begin
+  SetLength(It, 1);
+  It[0] := Phrase;
+  Result := FindCount(S, It, CaseSens, Whole) = 1;
+end;
+
+
+
+function NearCount(const S, Term: String): Integer;
+var It: TFindItems;
+begin
+  SplitFindTerm(Term, It);
+  Result := FindCount(S, It, False, False);
+  NearDist := 0;
+end;
+
+
+
+function OccQ(const S, Term: String; CaseSens, Whole: Boolean): Boolean;
+var It: TFindItems;
+begin
+  SplitFindTerm(Term, It);
+  Result := FindCount(S, It, CaseSens, Whole) = Length(It);
+end;
+
+
 begin
   Check('one word stays as typed', Split('love') = 'love');
   Check('one word keeps its blanks', Split(' the ') = ' the ');
   Check('two words', Split('Pharisee Moses') = 'Pharisee|Moses');
   Check('extra blanks between words', Split('  Pharisee    Moses ') = 'Pharisee|Moses');
-  Check('a quoted phrase is one item', Split('"in the beginning"') = 'in the beginning');
-  Check('phrase and words', Split('"the Lord" God  loved') = 'the Lord|God|loved');
+  Check('a quoted phrase is one item (marked exact)', Split('"in the beginning"') = ExactMark + 'in the beginning');
+  Check('phrase and words', Split('"the Lord" God  loved') = ExactMark + 'the Lord|God|loved');
   Check('empty term', Split('') = '');
   Check('at most eight items', Split('a b c d e f g h i j') = 'a|b|c|d|e|f|g|h');
 
@@ -198,6 +227,50 @@ begin
   Check('topic: ordinary words are not', (Topic('Pharisee') = '') and (Topic('Moses') = '') and (Topic('chariot') = ''));
   Check('topic: two subjects need loose', (Topic('forgive my husband') = '') and (Topic('forgive my husband', True) = 'Forgiveness'));
   Check('topic: the topics are there', TopicCount >= 80);
+
+  { a phrase matched loosely }
+  FuzzyPhrases := False;
+  Check('fuzzy off: a phrase must match exactly', not Occ('created the heavens and the earth', 'created heaven and earth', False, False));
+  FuzzyPhrases := True;
+  Check('fuzzy: words in order with other words between', Occ('In the beginning God created the heaven and the earth.', 'created heavens and earth', False, False));
+  Check('fuzzy: another form of a word', Occ('Who created the heavens', 'created heaven', False, False));
+  Check('fuzzy: a letter wrong', Occ('The LORD is my shepherd; I shall not want.', 'the lord is my sheperd', False, False));
+  Check('fuzzy: a word missing (3 of 4)', Occ('Love your enemies, bless them that curse you, and pray', 'love your enemies sincerely pray', False, False));
+  Check('fuzzy: the wrong order is not it', not Occ('The earth and the heaven were created', 'created heaven and earth', False, False));
+  Check('fuzzy: too far apart is not it', not Occ('God created man. Then there were many days and years and long ages before the earth was filled and the heaven', 'created heaven earth', False, False));
+  Check('fuzzy: one word that matters is left to the plain search', not Occ('Mercy and truth', 'the mercy', False, False));
+  FuzzyPhrases := False;
+
+  { NEAR }
+  Check('near: close together, any order', NearCount('Thou shalt love thy neighbour as thyself', 'love NEAR neighbour') = 2);
+  Check('near: the other order', NearCount('Thy neighbour you shall love', 'love NEAR neighbour') = 2);
+  Check('near: too far apart', NearCount('Love is patient and kind and does not envy or boast or ever stop being near its neighbour', 'love NEAR neighbour') = 0);
+  Check('near: a distance', (NearCount('love thy good neighbour', 'love NEAR/1 neighbour') = 0) and (NearCount('love thy good neighbour', 'love NEAR/3 neighbour') = 2));
+  Check('near: a phrase and a word', NearCount('The LORD is my shepherd; I shall not want', '"the lord" NEAR shepherd') = 2);
+  Check('near: three words', (NearCount('God so loved the world', 'God NEAR/2 loved NEAR/2 world') = 3) and (NearCount('God so loved the big wide world', 'God NEAR/2 loved NEAR/2 world') = 0));
+  Check('near: lower case near is a word', NearCount('He was near the city', 'near city') = 2);
+  Check('near: NEAR at an end is a word', NearDist = 0);
+
+  { in quotes: exactly this (like Google) }
+  FuzzyPhrases := False;
+  Check('quoted word: only the word', OccQ('Greater love hath no man', '"love"', False, False) and not OccQ('He loved them', '"love"', False, False) and not OccQ('the beloved', '"love"', False, False));
+  Check('unquoted word: other forms and parts of words', OccQ('He loved them', 'love', False, False) and OccQ('the beloved', 'love', False, False));
+  Check('quoted word: case does not matter', OccQ('LOVE never fails', '"love"', False, False) and not OccQ('LOVE never fails', '"love"', True, False));
+  Check('quoted phrase: whole words', OccQ('Thus saith the LORD, is love', '"is love"', False, False) and not OccQ('this love', '"is love"', False, False));
+  Check('quoted phrase with a comma at its end', OccQ('Whoever loves, and trusts', '"loves,"', False, False));
+  Check('quoted word with another word', NearCount('love thy neighbour', '"love" NEAR neighbour') = 2);
+
+  { exclusions and wildcards }
+  Check('exclude: the word is left out', (OccQ('Love is kind', 'love -brotherly', False, False)) and not OccQ('Love and brotherly kindness', 'love -brotherly', False, False));
+  Check('exclude: a phrase in quotes', not OccQ('the brotherly love of all', 'love -"brotherly love"', False, False) and OccQ('Love one another, brotherly', 'love -"brotherly love"', False, False));
+  Check('exclude: only exclusions are the words as typed', Split('-love') = '-love');
+  Check('exclude: the words searched for stay', Split('faith -works hope') = 'faith|hope');
+  Check('exclude: a hyphen inside a word is not one', Split('God-fearing') = 'God-fearing');
+  Check('wildcard: the end of a word', OccQ('He loved them', 'lov*', False, False) and OccQ('a lovely day', 'lov*', False, False) and not OccQ('the beloved', 'lov*', False, False));
+  Check('wildcard: the start of a word', OccQ('he was running', '*ing', False, False) and not OccQ('ingot', '*ing', False, False));
+  Check('wildcard: the middle of a word', OccQ('I love you', 'l*ve', False, False) and OccQ('live and let live', 'l*ve', False, False));
+  Check('wildcard: a word of a phrase', OccQ('the Spirit of God moved', '"the * of God"', False, False) and not OccQ('the of God', '"the * of God"', False, False));
+  Check('wildcard: case', OccQ('LOVED', 'lov*', False, False) and not OccQ('LOVED', 'lov*', True, False));
 
   WriteLn(Fails, ' failed');
   if Fails > 0 then Halt(1);

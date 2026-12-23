@@ -180,6 +180,7 @@ begin
     SearchBible(B, Pat, SO, SR);
     if SR.Err <> '' then Exit(Ret(Env, '!' + Clean(SR.Err) + #10));
     if SR.AnyWord then Out := '~' + #10;
+    if SR.Fuzzy then Out := '=' + #10;                    // the phrase in quotes is matched loosely
     for Bk := 0 to High(SR.Hits) do
       Out := Out + IntToStr(SR.Hits[Bk].B) + #9 + IntToStr(SR.Hits[Bk].C) + #9 + IntToStr(SR.Hits[Bk].V) + #9 + Clean(SR.Hits[Bk].Txt) + #10;
   except
@@ -208,7 +209,7 @@ begin
   try
     B := Bib(H);
     T := JStr(Env, Txt);
-    if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) then Exit(Ret(Env, ''));
+    if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) or IsNearTerm(T) then Exit(Ret(Env, ''));
     if not TopicMatch(T, False, Name, TV) then
       if (Loose = 0) or not TopicMatch(T, True, Name, TV) then Exit(Ret(Env, ''));
     Sc := Scope; Cur := 1;

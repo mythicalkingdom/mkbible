@@ -1,0 +1,1 @@
+Search like Google: "quotes" mean exactly that word or phrase, -word leaves verses out, * is a wildcard (lov*, "the * of God"), NEAR finds words close together, and a "Within results" chip narrows the list step by step. Phrases with a slightly different wording are found too.

@@ -265,6 +265,49 @@ if kj:
         r = subprocess.run([BIN, 'search', q, '--module', kj, '--max', '2000', '--bible-order'], capture_output=True, text=True, env=env)
         b = json.loads(r.stdout)
         check('cache: same verses with and without it (%s)' % q, [x['ref'] for x in a['hits']] == [x['ref'] for x in b['hits']] and a['anyWord'] == b['anyWord'], (a['count'], b['count']))
+
+# ---- phrases in quotes, matched loosely when no verse has them as typed
+if kj:
+    a = search('"created heavens and earth"', '--module', kj, '--max', '10')
+    check('search: a quoted phrase no verse has is matched loosely', a['ok'] and a['fuzzy'] and 'Genesis 1:1' in [x['ref'] for x in a['hits']], (a['fuzzy'], [x['ref'] for x in a['hits']]))
+    a = search('"the Lord is my shepherd"', '--module', kj, '--max', '10')
+    check('search: a phrase some verse has is not loose', a['ok'] and not a['fuzzy'] and a['hits'][0]['ref'] == 'Psalms 23:1', a['fuzzy'])
+    a = search('created heavens and earth', '--module', kj, '--max', '10')
+    check('search: words without quotes are not a phrase', a['ok'] and not a['fuzzy'])
+
+# ---- NEAR
+if kj:
+    a = search('faith NEAR/3 works', '--module', kj, '--max', '50')
+    check('search: NEAR finds words close together', a['ok'] and a['count'] > 0 and all('faith' in x['text'].lower() and 'work' in x['text'].lower() for x in a['hits']), a['count'])
+    b = search('"the Lord" NEAR shepherd', '--module', kj, '--max', '50')
+    check('search: NEAR with a phrase', 'Psalms 23:1' in [x['ref'] for x in b['hits']] and b['topic'] is None, [x['ref'] for x in b['hits']][:5])
+    c = search('God NEAR/2 love NEAR/6 world', '--module', kj, '--max', '50')
+    check('search: NEAR chain', [x['ref'] for x in c['hits']] == ['John 3:16'], [x['ref'] for x in c['hits']])
+    d2 = search('near', '--module', kj, '--max', '5')
+    check('search: lower case near is an ordinary word', d2['count'] == 5)
+
+# ---- quotes mean exactly this, like Google
+if kj:
+    q = search('"love"', '--module', kj, '--max', '3000', '--bible-order')
+    w = search('love', '--module', kj, '--max', '3000', '--words', '--bible-order')
+    u = search('love', '--module', kj, '--max', '3000', '--bible-order')
+    check('search: a word in quotes is exactly the word', [x['ref'] for x in q['hits']] == [x['ref'] for x in w['hits']] and u['count'] > q['count'], (q['count'], w['count'], u['count']))
+    p2 = search('"is love"', '--module', kj, '--max', '100')
+    check('search: a phrase in quotes is whole words', p2['count'] > 0 and all(' is love' in (' ' + x['text'].lower()) for x in p2['hits']), p2['count'])
+
+# ---- exclusions and wildcards
+if kj:
+    a = search('love -brotherly', '--module', kj, '--max', '300', '--bible-order')
+    check('search: -word leaves verses out', a['count'] > 0 and all('brotherly' not in x['text'].lower() for x in a['hits']) and any('Hebrews 13:1' != x['ref'] for x in a['hits']), a['count'])
+    b = search('love', '--module', kj, '--max', '300', '--bible-order')
+    check('search: without -word the verse is there', 'Hebrews 13:1' in [x['ref'] for x in search('brotherly love', '--module', kj, '--max', '300')['hits']] and a['count'] <= b['count'])
+    w = search('lov*', '--module', kj, '--max', '300')
+    import re
+    check('search: lov* is words that begin with lov', w['count'] > 0 and all(re.search(r"\blov\w*", x['text'], re.I) for x in w['hits']), w['count'])
+    p3 = search('"the * of God"', '--module', kj, '--max', '300')
+    check('search: * in a phrase is any word', p3['count'] > 0 and all(re.search(r"the \w+ of God", x['text'], re.I) for x in p3['hits']), p3['count'])
+    o = search('-love', '--module', kj, '--max', '5')
+    check('search: only exclusions is not one', o['ok'])
 check('describe lists the three actions', [x['id'] for x in d['actions']] == ['insert-verse', 'search-verse', 'insert-strongs'], d)
 check('mkbible.cfg is untouched', digest() == before)
 print('%d failed' % fails)
