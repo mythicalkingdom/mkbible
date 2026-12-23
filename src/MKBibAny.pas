@@ -16,10 +16,27 @@ Function DetectBibKind(Path: String): BibKind;
 Function NewBibObj(Path: String): AbsBibPtr;
   {A new, initialised object of the right kind with SetBibPath(Path) done.  Dispose with FreeBibObj.}
 Procedure FreeBibObj(Var B: AbsBibPtr);
+Function BibPathOf(B: AbsBibPtr): String;
+  {The Path an object was made with by NewBibObj ('' when it was not made by it).}
 
 Implementation
 
 Uses SysUtils;
+
+Var
+  RegLock: TRTLCriticalSection;
+  RegObj: Array Of Pointer;
+  RegPath: Array Of String;
+
+Function BibPathOf(B: AbsBibPtr): String;
+  Var I: LongInt;
+  Begin
+  BibPathOf := '';
+  EnterCriticalSection(RegLock);
+  For I := 0 To High(RegObj) Do
+    If RegObj[I] = Pointer(B) Then BibPathOf := RegPath[I];
+  LeaveCriticalSection(RegLock);
+  End;
 
 { the first 3 KB of a file, lower case, for telling the XML Bible formats apart }
 Function Sniff(Const Path: String): BibStr;
@@ -127,32 +144,52 @@ Function NewBibObj(Path: String): AbsBibPtr;
     Y: UsxBibPtr;
     Be: BebliaBibPtr;
     Ub: UnboundBibPtr;
+    Res: AbsBibPtr;
   Begin
   Case DetectBibKind(Path) Of
-    bkMySword: Begin New(M, Init); NewBibObj := M; End;
-    bkStep: Begin New(T, Init); NewBibObj := T; End;
-    bkTheWord: Begin New(W, Init); NewBibObj := W; End;
-    bkVpl: Begin New(P, Init); NewBibObj := P; End;
-    bkOsis: Begin New(O, Init); NewBibObj := O; End;
-    bkZefania: Begin New(Z, Init); NewBibObj := Z; End;
-    bkUsfx: Begin New(X, Init); NewBibObj := X; End;
-    bkUsfm: Begin New(U, Init); NewBibObj := U; End;
-    bkUsx: Begin New(Y, Init); NewBibObj := Y; End;
-    bkBeblia: Begin New(Be, Init); NewBibObj := Be; End;
-    bkUnbound: Begin New(Ub, Init); NewBibObj := Ub; End;
-    Else Begin New(S, Init); NewBibObj := S; End;
+    bkMySword: Begin New(M, Init); Res := M; End;
+    bkStep: Begin New(T, Init); Res := T; End;
+    bkTheWord: Begin New(W, Init); Res := W; End;
+    bkVpl: Begin New(P, Init); Res := P; End;
+    bkOsis: Begin New(O, Init); Res := O; End;
+    bkZefania: Begin New(Z, Init); Res := Z; End;
+    bkUsfx: Begin New(X, Init); Res := X; End;
+    bkUsfm: Begin New(U, Init); Res := U; End;
+    bkUsx: Begin New(Y, Init); Res := Y; End;
+    bkBeblia: Begin New(Be, Init); Res := Be; End;
+    bkUnbound: Begin New(Ub, Init); Res := Ub; End;
+    Else Begin New(S, Init); Res := S; End;
     End;
-  NewBibObj^.SetBibPath(Path);
+  Res^.SetBibPath(Path);
+  NewBibObj := Res;
+  EnterCriticalSection(RegLock);
+  SetLength(RegObj, Length(RegObj) + 1);
+  SetLength(RegPath, Length(RegObj));
+  RegObj[High(RegObj)] := Pointer(Res);
+  RegPath[High(RegObj)] := Path;
+  LeaveCriticalSection(RegLock);
   End;
 
 Procedure FreeBibObj(Var B: AbsBibPtr);
+  Var I, J: LongInt;
   Begin
   If B <> Nil Then
     Begin
+    EnterCriticalSection(RegLock);
+    For I := High(RegObj) DownTo 0 Do
+      If RegObj[I] = Pointer(B) Then
+        Begin
+        For J := I To High(RegObj) - 1 Do Begin RegObj[J] := RegObj[J + 1]; RegPath[J] := RegPath[J + 1]; End;
+        SetLength(RegObj, Length(RegObj) - 1);
+        SetLength(RegPath, Length(RegObj));
+        End;
+    LeaveCriticalSection(RegLock);
     B^.Done;
     FreeMem(B);
     B := Nil;
     End;
   End;
 
+Begin
+  InitCriticalSection(RegLock);
 End.

@@ -21,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics;
+  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -158,110 +158,33 @@ end;
 function Search(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope, Flags, Max: jint): jstring; cdecl;
 var
   B: AbsBibPtr;
-  Out, Pat, Q: String;
-  N, Pass: Integer;
-  Items: TFindItems;
-  Bk, B1, B2, Ch, Vs: Integer;
+  Out, Pat: String;
+  Bk: Integer;
   SO: TSearchOpts;
   SR: TSearchResult;
 begin
   Out := '';
-  N := 0;
   Pat := JStr(Env, Txt);
   try
     B := Bib(H);
-    if Scope >= 200 then
-    begin
-      // Law, History, Wisdom, Prophets, Gospels, Letters (scope 200 + the scope number of mkbibsearch)
-      SO := DefaultSearchOpts;
-      SO.Scope := Scope - 200; SO.Max := Max;
-      SO.CaseSens := (Flags and 1) <> 0; SO.Whole := (Flags and 2) <> 0;
-      SO.Regex := (Flags and 4) <> 0; SO.Starts := (Flags and 8) <> 0;
-      SearchBible(B, Pat, SO, SR);
-      if SR.Err <> '' then Exit(Ret(Env, '!' + Clean(SR.Err) + #10));
-      if SR.AnyWord then Out := '~' + #10;
-      for Bk := 0 to High(SR.Hits) do
-        Out := Out + IntToStr(SR.Hits[Bk].B) + #9 + IntToStr(SR.Hits[Bk].C) + #9 + IntToStr(SR.Hits[Bk].V) + #9 + Clean(SR.Hits[Bk].Txt) + #10;
-      Exit(Ret(Env, Out));
-    end;
-    if StrongsTerm(Pat, Q) then
-    begin
-      // a Strong's number (G26): the verses that have it on a word
-      B1 := 1; B2 := B^.GetBookCount;
-      if Scope >= 100 then begin B1 := Scope - 100; B2 := B1; end
-      else if Scope = 1 then begin if B2 > 39 then B2 := 39; end
-      else if Scope = 2 then B1 := 40;
-      for Bk := B1 to B2 do
-        for Ch := 1 to B^.GetChapterCount(Bk) do
-          for Vs := 1 to B^.GetVerseCount(Bk, Ch) do
-          begin
-            if N >= Max then Break;
-            if not B^.SetRef(Bk, Ch, Vs) then Continue;
-            if not VerseHasStrongs(B, Q) then Continue;
-            Out := Out + IntToStr(Bk) + #9 + IntToStr(Ch) + #9 + IntToStr(Vs) + #9 + Clean(B^.GetVerseText) + #10;
-            Inc(N);
-          end;
-      Exit(Ret(Env, Out));
-    end;
-    if Scope >= 100 then
-    begin
-      B^.SetRef(Scope - 100, 1, 1);
-      B^.SetSearchScope(bsBook);
-    end
-    else case Scope of
-      1: B^.SetSearchScope(bsOT);
-      2: B^.SetSearchScope(bsNT);
-    else B^.SetSearchScope(bsAll);
-    end;
-    BibMatchHook := nil;
-    SplitFindTerm(Pat, Items);
-    if (Flags and 4) <> 0 then
-    begin
-      // a regular expression
-      if SearchRe = nil then SearchRe := TRegExpr.Create;
-      SearchRe.ModifierI := (Flags and 1) = 0;
-      SearchRe.Expression := Pat;
-      SearchRe.Compile;
-      BibMatchHook := @ReHook;
-      B^.SearchFirst(Pat, (Flags and 1) <> 0);
-      while B^.SearchFound and (N < Max) do
-      begin
-        Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
-          Clean(B^.GetVerseText) + #10;
-        Inc(N);
-        B^.SearchNext;
-      end;
-    end
-    else
-    begin
-      // words (and their other forms, mkbibforms): all of them in the verse; with several words, if no verse has them all,
-      // the verses with any of them (the answer then starts with a line "~": some of the words)
-      BibMatchHook := @FindHook;
-      for Pass := 0 to Min(1, Length(Items) - 1) do
-      begin
-        SetFindQuery(Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Pass = 1, (Flags and 8) <> 0);
-        Out := '';
-        N := 0;
-        B^.SearchFirst(Items[0], (Flags and 1) <> 0);
-        while B^.SearchFound and (N < Max) do
-        begin
-          Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
-            Clean(B^.GetVerseText) + #10;
-          Inc(N);
-          B^.SearchNext;
-        end;
-        if N > 0 then
-        begin
-          if Pass = 1 then Out := '~' + #10 + Out;
-          Break;
-        end;
-      end;
-      BibMatchHook := nil;
-    end;
+    // words (and their other forms), Strong's numbers and regular expressions, in the plain text of the Bible kept in the
+    // cache (mkbibcache); with several words, if no verse has them all, the verses with any of them (the answer then starts
+    // with a line "~": some of the words).  Scope: 0 Bible, 1 OT, 2 NT, 100 + book, 200 + the scope number of mkbibsearch
+    SO := DefaultSearchOpts;
+    SO.Max := Max;
+    if Scope >= 200 then SO.Scope := Scope - 200
+    else if Scope >= 100 then begin SO.Scope := 3; SO.Book := Scope - 100; end
+    else SO.Scope := Scope;
+    SO.CaseSens := (Flags and 1) <> 0; SO.Whole := (Flags and 2) <> 0;
+    SO.Regex := (Flags and 4) <> 0; SO.Starts := (Flags and 8) <> 0;
+    SearchBible(B, Pat, SO, SR);
+    if SR.Err <> '' then Exit(Ret(Env, '!' + Clean(SR.Err) + #10));
+    if SR.AnyWord then Out := '~' + #10;
+    for Bk := 0 to High(SR.Hits) do
+      Out := Out + IntToStr(SR.Hits[Bk].B) + #9 + IntToStr(SR.Hits[Bk].C) + #9 + IntToStr(SR.Hits[Bk].V) + #9 + Clean(SR.Hits[Bk].Txt) + #10;
   except
     on E: Exception do Out := '!' + Clean(E.Message) + #10;
   end;
-  BibMatchHook := nil;
   Result := Ret(Env, Out);
 end;
 

@@ -123,7 +123,7 @@ if kj:
     a = search('heart', '--module', kj, '--max', '5')
     check('search: ok, five hits, truncated', a and a['ok'] and a['count'] == 5 and a['truncated'] is True, a)
     h0 = a['hits'][0] if a else {}
-    check('search: a hit has ref, book, chapter, verse and text', set(h0) == {'ref', 'book', 'chapter', 'verse', 'text', 'popular', 'topic'} and 'heart' in h0['text'].lower(), h0)
+    check('search: a hit has ref, book, chapter, verse and text', set(h0) == {'ref', 'book', 'chapter', 'verse', 'text', 'popular', 'topic', 'bibles'} and 'heart' in h0['text'].lower(), h0)
     anywhere = search('own', '--module', kj, '--max', '300')
     starts = search('own', '--module', kj, '--max', '300', '--starts')
     whole = search('own', '--module', kj, '--max', '300', '--words')
@@ -158,7 +158,7 @@ if kj:
     if a and a.get('ok'):
         picked = s1['hits'][:3]
         check('search-verse: the answer is the quote of the chosen verses (their references are there)', all(h['text'][:20] in text(a) for h in picked), text(a)[:200])
-        check('search-verse: the data keeps the search', a['data']['search'] == {'query': 'Zebulun', 'scope': 0, 'starts': False, 'popular': True, 'words': False, 'case': False}, a['data'])
+        check('search-verse: the data keeps the search', a['data']['search'] == {'query': 'Zebulun', 'scope': 0, 'starts': False, 'popular': True, 'all': False, 'words': False, 'case': False}, a['data'])
         code, b, raw, err = run(['run', 'search-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
         check('search-verse edit: the stored data gives the same text', b and b['ok'] and b['paragraphs'] == a['paragraphs'] and b['data']['search'] == a['data']['search'], raw[:200])
         code, c, raw, err = run(['run', 'insert-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
@@ -245,6 +245,26 @@ if kj:
     check('search: loose topic when the words are not together', a['topic'] == 'Forgiveness', a['topic'])
     a = search('Zebulun', '--module', kj, '--max', '5')
     check('search: no topic for a name', a['topic'] is None)
+
+# ---- all Bibles
+if kj and nk:
+    a = search('mercy', '--module', nk, '--all', '--max', '5')
+    check('search --all: verses with the Bibles that have them, most first', a['ok'] and len(a['hits'][0]['bibles']) >= 2 and nk.upper() in a['hits'][0]['bibles']
+          and [len(x['bibles']) for x in a['hits']] == sorted([len(x['bibles']) for x in a['hits']], reverse=True), [(x['ref'], x['bibles']) for x in a['hits']])
+    b = search('mercy', '--module', nk, '--max', '5')
+    check('search: without --all no Bibles are listed', all(x['bibles'] == [] for x in b['hits']))
+    a = search('charity', '--module', nk, '--all', '--max', '300')
+    check('search --all: a verse is listed once', len({x['ref'] for x in a['hits']}) == len(a['hits']), a['count'])
+
+# ---- the plain-text cache gives the same answers as reading the module (MKBIBLE_NOCACHE=1)
+if kj:
+    import os
+    for q in ('mercy', 'love one another', 'loving', 'Pharisees Moses'):
+        a = search(q, '--module', kj, '--max', '2000', '--bible-order')
+        env = dict(os.environ, MKBIBLE_NOCACHE='1')
+        r = subprocess.run([BIN, 'search', q, '--module', kj, '--max', '2000', '--bible-order'], capture_output=True, text=True, env=env)
+        b = json.loads(r.stdout)
+        check('cache: same verses with and without it (%s)' % q, [x['ref'] for x in a['hits']] == [x['ref'] for x in b['hits']] and a['anyWord'] == b['anyWord'], (a['count'], b['count']))
 check('describe lists the three actions', [x['id'] for x in d['actions']] == ['insert-verse', 'search-verse', 'insert-strongs'], d)
 check('mkbible.cfg is untouched', digest() == before)
 print('%d failed' % fails)

@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         // the USFM / USX zip readers unpack into the temp folder, which Android does not provide by itself
         android.system.Os.setenv("TMPDIR", cacheDir.absolutePath, true)
         android.system.Os.setenv("TMP", cacheDir.absolutePath, true)
+        android.system.Os.setenv("XDG_CACHE_HOME", cacheDir.absolutePath, true)      // the plain text of the Bibles for searching (mkbibcache)
         val root = File(filesDir, "sword")
         val prefs = getSharedPreferences("mkbible", MODE_PRIVATE)
         // a brand new install gets the first-run download screen (decided once: an update never shows it)
@@ -591,7 +592,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     // the fallback Bible (the KJV until the user chooses another, if it is installed) as the second place to look when a search finds nothing
     val kjvForSearch = if (searching) mods.firstOrNull { it.name.equals(fallback, true) || it.label.equals(fallback, true) }
         ?.takeIf { it.name != curModule }?.let { bibleFor(it.name) } else null
-    if (searching) SearchScreen(bible, kjvForSearch, book, prefs, searchStart, { searching = false; searchStart = "" }) { list, i, term, fl, nt -> searching = false; searchStart = ""; pickHit(list, i, term, fl, nt) }
+    if (searching) SearchScreen(bible, kjvForSearch, book, prefs, searchStart, curModule.uppercase(), { mods.filter { it.name != curModule }.mapNotNull { m -> bibleFor(m.name)?.let { m.name.uppercase() to it } } }, { searching = false; searchStart = "" }) { list, i, term, fl, nt -> searching = false; searchStart = ""; pickHit(list, i, term, fl, nt) }
 }
 
 @Composable
@@ -643,7 +644,7 @@ fun scopeCode(scope: Int, book: Int): Int = when { scope == 3 -> 100 + book; sco
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferences, initial: String, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
+fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferences, initial: String, curName: String, otherBibles: () -> List<Pair<String, Bible>>, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
     var query by remember { mutableStateOf(initial) }
     var history by remember { mutableStateOf(prefs.getString("searchHistory", "")!!.split('\t').filter { it.isNotBlank() }) }
     fun rememberSearch(q: String) {
@@ -667,10 +668,14 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
     var showKjv by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf("") }          // the text the list was searched with
     var run by remember { mutableIntStateOf(0) }
+    var allBibles by remember { mutableStateOf(prefs.getBoolean("searchAll", false)) }   // search every installed Bible, not only the open one
+    var fetchedAll by remember { mutableStateOf(false) }
+    var allTotal by remember { mutableIntStateOf(0) }
+    fun allOn() = allBibles && flags and SEARCH_REGEX == 0
     // The engine is asked for the wide list (any case, parts of words); Case and Words then only mark which of those verses
     // still match, so turning them on or off changes the list at once.  Regex changes the meaning of the text: a new search.
-    fun usable(): Boolean = fetched != null && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) &&
-        (fetchedWith == flags || (!truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
+    fun usable(): Boolean = fetched != null && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() &&
+        (fetchedWith == flags || (!allOn() && !truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run++ }
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
@@ -693,6 +698,40 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                     searched = q
                     val sc = scopeCode(scope, curBook)
                     var used = flags and SEARCH_REGEX
+                    // all the Bibles: the verses found in any of them, once each, with the Bibles that have the words
+                    val wantAll = allOn() && strongsNumber(q) == null
+                    fetchedAll = allOn()
+                    if (wantAll) {
+                        val src = LinkedHashMap<Triple<Int, Int, Int>, MutableList<String>>()
+                        val txt = HashMap<Triple<Int, Int, Int>, String>()
+                        val list = listOf(curName to bible) + otherBibles()
+                        allTotal = list.size
+                        val ob = if (scope == 3) bible.books.getOrNull(curBook - 1)?.osis else null
+                        for ((nm, b) in list) {
+                            val kb = if (b === bible) curBook else if (ob != null) b.books.indexOfFirst { it.osis == ob } + 1 else 0
+                            if (scope == 3 && kb == 0) continue
+                            val br = try { b.search(q, scopeCode(scope, kb), flags, SEARCH_MAX) } catch (e: Exception) { emptyList() }
+                            if (b.lastSearchPartial) continue
+                            for (k in br) {
+                                val bk = if (b === bible) k.book else bible.books.indexOfFirst { it.osis == b.books.getOrNull(k.book - 1)?.osis } + 1
+                                if (bk == 0) continue
+                                val key = Triple(bk, k.chapter, k.verse)
+                                if (key !in txt) {
+                                    val t = if (b === bible) k.text else bible.verseText(bk, k.chapter, k.verse).trimStart('\u00B6', ' ')
+                                    if (t.isBlank()) continue
+                                    txt[key] = t
+                                }
+                                src.getOrPut(key) { mutableListOf() }.add(nm)
+                            }
+                        }
+                        if (src.isNotEmpty()) {
+                            partial = false
+                            truncated = false
+                            fetchedWith = flags
+                            fetched = src.map { (k, v) -> Hit(k.first, k.second, k.third, txt[k]!!, v) }
+                            return@withContext
+                        }
+                    }
                     var r = bible.search(q, sc, used, SEARCH_MAX)
                     if (r.size >= SEARCH_MAX && (flags and SEARCH_NARROW) != 0) { used = flags; r = bible.search(q, sc, used, SEARCH_MAX) }
                     partial = bible.lastSearchPartial
@@ -719,10 +758,11 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
             } catch (e: IllegalArgumentException) { error = "Not a valid expression: ${e.message}"; fetched = emptyList(); fetchedWith = flags; truncated = false }
         }
     }
-    LaunchedEffect(flags) { if (run > 0 && query.isNotBlank() && fetched != null && !usable()) run++ }
-    val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error, popular) {
+    LaunchedEffect(flags, allBibles) { if (run > 0 && query.isNotBlank() && fetched != null && !usable()) run++ }
+    val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error, popular, allBibles) {
         val f0 = fetched
-        val f = if (f0 != null && popular && !partial && error == null) rankHits(f0) else f0
+        val f1 = if (f0 != null && popular && !partial && error == null) rankHits(f0) else f0
+        val f = if (f1 != null && f1.any { it.src.isNotEmpty() }) f1.sortedByDescending { it.src.size } else f1      // all Bibles: found in most of them first
         if (f == null) null
         else if (fetchedWith == flags || error != null || (flags and SEARCH_NARROW) == 0) f
         else {
@@ -760,6 +800,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                                 if (f and bit == 0) f else when (bit) { SEARCH_START -> f and SEARCH_WORDS.inv(); SEARCH_WORDS -> f and SEARCH_START.inv(); else -> f } }
                         }, { Text(n, maxLines = 1) })
                     }
+                    androidx.compose.material3.FilterChip(allBibles, { allBibles = !allBibles; prefs.edit().putBoolean("searchAll", allBibles).apply() }, { Text("All Bibles", maxLines = 1) })
                 }
                 val own = if (usable()) hits else null
                 val viaKjv = (topicName == null || (flags and SEARCH_NARROW) != 0) && own != null && kjv != null && kjvHits.isNotEmpty() && (own.isEmpty() || (partial && showKjv))
@@ -803,7 +844,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                             else {
                                 if (on.isNotEmpty()) add("Turn off ${on.joinToString(" and ")}: they only allow the exact words.")
                                 if (scope != 0) add("Search the whole Bible: only part of it is searched now.")
-                                add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try part of the word with a ~ before it (~merc finds mercy).")
+                                add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try a shorter part of the word (merc finds mercy).")
                                 add("The words may differ in this Bible: try another one, or a subject (anxiety), a Strong's number (G26) or a place (John 3:16).")
                             }
                         }
@@ -819,7 +860,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                                 onClick = { onPick(h, idx, query.trim(), flags, false) },
                                 onLongClick = { onPick(h, idx, query.trim(), flags, true) }).padding(vertical = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${bible.bookName(x.book)} ${x.chapter}:${x.verse}", Modifier.weight(1f),
+                                    Text("${bible.bookName(x.book)} ${x.chapter}:${x.verse}" + (if (x.src.isEmpty()) "" else "   " + (if (x.src.size > 4) "${x.src.size} of $allTotal Bibles" else x.src.joinToString(" "))), Modifier.weight(1f),
                                         fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                                     TextButton({ onPick(h, idx, query.trim(), flags, true) }) { Text("New tab", fontSize = 13.sp) }
                                 }

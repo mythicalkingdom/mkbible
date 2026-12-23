@@ -69,7 +69,7 @@ var
   begin
     Over.Module := Opt('--module'); Over.Query := Opt('--query'); Over.Pick := Opt('--pick'); Over.Scope := Opt('--scope');
     Over.Numbers := Opt('--numbers'); Over.Layout := Opt('--layout'); Over.RefPos := Opt('--refpos');
-    Over.Starts := Flag('--starts'); Over.Words := Flag('--words'); Over.CaseOn := Flag('--case'); Over.BibleOrder := Flag('--bible-order');
+    Over.Starts := Flag('--starts'); Over.Words := Flag('--words'); Over.CaseOn := Flag('--case'); Over.BibleOrder := Flag('--bible-order'); Over.All := Flag('--all');
     Over.Max := StrToIntDef(Opt('--max'), 0);
   end;
 

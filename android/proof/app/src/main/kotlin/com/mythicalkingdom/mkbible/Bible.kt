@@ -20,7 +20,7 @@ class NoteItem(val verse: Int, val crossRef: Boolean, val text: String, val refs
 
 class ChapterView(val text: AnnotatedString, val notes: List<NoteItem>, val verseOffsets: Map<Int, Int>)
 
-class Hit(val book: Int, val chapter: Int, val verse: Int, val text: String)
+class Hit(val book: Int, val chapter: Int, val verse: Int, val text: String, val src: List<String> = emptyList())   // src: a search of all Bibles: the Bibles that have the words in this verse
 
 /** One opened module. Calls into the native library are serialized, the module object is not thread safe. */
 class Bible(val handle: Long, label: String = "", val commentary: Boolean = false) {

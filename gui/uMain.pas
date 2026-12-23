@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
@@ -39,6 +39,7 @@ type
   THit = record
     B, C, V: Integer;
     Txt: String;
+    Src: String;                    { search of all Bibles: the Bibles that have the words in this verse }
   end;
 
   { where a search matched inside a verse text (1 based position and length in bytes) }
@@ -120,6 +121,8 @@ type
     Vocab: TVocab;                { the words of the open module, for HitSuggest }
     VocabSpec: String;
     SrchPopular: Boolean;           { well known verses first }
+    SrchAll: Boolean;               { search all the Bibles that are installed, not only the open one }
+    HitAllN: Integer;               { how many Bibles the last search of all of them looked in }
     HitTopic: String;               { the search was a subject (Anxiety): the first HitTopicN hits are about it }
     HitTopicN: Integer;
     SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
@@ -194,7 +197,10 @@ type
     procedure StrongsSearch(const Term, Num: String);
     procedure StrongFind(const Num: String);
     function HitCap: Integer;
+    procedure WarmCaches;
     procedure RankHitList;
+    function SrcLabel(const Src: String): String;
+    function AllBibleSearch(const Term: String; B1, B2: Integer): Boolean;
     procedure AddTopicHits(const Term: String; B1, B2: Integer; Partial: Boolean);
     procedure SearchExit(Sender: TObject);
     function SearchText: String;
@@ -314,6 +320,7 @@ begin
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
   SrchScope := Max(0, Min(ScopeLast, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
   SrchPopular := GetSetting('gui.search.popular', '1') <> '0';
+  SrchAll := GetSetting('gui.search.all', '0') = '1';
   SrchFlags := 0;       { Match case / Whole words / Regular expression start off in every session }
   CurBook := 1; CurChap := 1;
   BuildUI;
@@ -380,6 +387,22 @@ begin
       begin ShowNote(CC, Runs[CC].X, Runs[CC].Y - ScrollY + 40); Break; end;
 end;
 
+{ the plain text of the installed Bibles is made ready in the background, so that the first search of each is quick too }
+procedure TMainForm.WarmCaches;
+var
+  Arr: TModEntries;
+  Paths: TStringArray;
+  Specs: array of String;
+  i: Integer;
+begin
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  SetLength(Specs, Length(Arr));
+  for i := 0 to High(Arr) do Specs[i] := Arr[i].Spec;
+  WarmTextCaches(Specs);
+end;
+
 procedure TMainForm.ShowOnce(Sender: TObject);
 var
   B, CC: Integer;
@@ -387,6 +410,7 @@ begin
   OnShow := nil;
   if Pane.CanFocus then Pane.SetFocus;
   Application.QueueAsyncCall(@FirstRunAsync, 0);
+  WarmCaches;
   { options for trying it out: --dark, --search WORD, --chapter BOOK CHAPTER }
   for B := 1 to ParamCount do
     begin
@@ -876,6 +900,7 @@ begin
   SetLength(ChipRects, 0); SetLength(ChipIds, 0);
   X := S_(10);
   Chip(30, 'Well known first', SrchPopular);
+  Chip(31, 'All Bibles', SrchAll);
   X := X + S_(8);
   Chip(20, 'Starts', (SrchFlags and 8) <> 0);
   Chip(21, 'Words', (SrchFlags and 2) <> 0);
@@ -899,6 +924,7 @@ begin
       else if Id = 21 then begin SrchFlags := (SrchFlags xor 2) and not 8; end
       else if Id = 22 then SrchFlags := SrchFlags xor 4
       else if Id = 23 then SrchFlags := SrchFlags xor 1
+      else if Id = 31 then begin SrchAll := not SrchAll; PutSetting('gui.search.all', IfThen(SrchAll, '1', '0')); end
       else if Id = 30 then begin SrchPopular := not SrchPopular; PutSetting('gui.search.popular', IfThen(SrchPopular, '1', '0')); end;
       Screen.Cursor := crHourGlass;
       try
@@ -1638,8 +1664,8 @@ begin
   if (Flags and 8) <> 0 then Narrow := Narrow + 'Word starts, ';
   if Narrow <> '' then Add('Turn off ' + Copy(Narrow, 1, Length(Narrow) - 2) + ' in the Search menu: they only allow the exact words.');
   if Scope <> 0 then Add('Search the whole Bible: the Search menu limits it to a part now.');
-  if Words > 0 then Add('Try fewer or different words: a verse has to have all of them (use ~ before a word to match part of it).')
-  else Add('Try part of the word with ~ before it (~merc finds mercy and merciful).');
+  if Words > 0 then Add('Try fewer or different words: a verse has to have all of them (a part of a word is enough: merc finds mercy).')
+  else Add('Try a shorter part of the word (merc finds mercy and merciful).');
   Add('The words of this Bible may differ from the one you remember: try another module in the first box,');
   Add('or a subject (anxiety, forgiveness), a Strong''s number (G26), or a place (John 3:16).');
 end;
@@ -2143,7 +2169,7 @@ begin
     SetLength(Toks, Length(Toks) + 1);
     with Toks[High(Toks)] do
       begin
-      Txt := Bib^.GetBookName(Hits[N].B) + ' ' + IntToStr(Hits[N].C) + ':' + IntToStr(Hits[N].V);
+      Txt := Bib^.GetBookName(Hits[N].B) + ' ' + IntToStr(Hits[N].C) + ':' + IntToStr(Hits[N].V) + IfThen(Hits[N].Src <> '', '     ' + SrcLabel(Hits[N].Src), '');
       Kind := tkHead; Ref := N; Red := False; Ital := False; Bold := True; Mark := False; Strong := ''; Glue := False; Note := ''; NoteX := False;
       end;
     AddPlainToks(Hits[N].Txt, N);
@@ -2203,6 +2229,8 @@ var
   i, B, KB, C, V: Integer;
   Ok: Boolean;
   H: THit;
+  KC: TTextCache;
+  KI: Integer;
 begin
   Result := False;
   KName := '';
@@ -2218,6 +2246,7 @@ begin
   if K = nil then Exit;
   try
     KName := K^.GetName;
+    KC := TextCacheFor(K);
     SetLength(Hits, 0);
     for B := B1 to B2 do
       begin
@@ -2227,11 +2256,22 @@ begin
         if SameText(K^.GetBookOSIS(i), Osis) then KB := i;
       if KB = 0 then Continue;
       for C := 1 to K^.GetChapterCount(KB) do
+        begin
+        if (KC <> nil) and (C = 1) then KI := KC.First[KC.BookOf(Osis)];
         for V := 1 to K^.GetVerseCount(KB, C) do
           begin
-          K^.SetRef(KB, C, V);
-          T := K^.GetVerseText;
-          TakePilcrow(T);
+          if (KC <> nil) and (Strong = '') then
+            begin
+            if (KI >= KC.After[KC.BookOf(Osis)]) or (KC.C[KI] <> C) or (KC.V[KI] <> V) then Continue;
+            T := KC.T[KI]; Inc(KI);
+            end
+          else
+            begin
+            K^.SetRef(KB, C, V);
+            if (Strong = '') and (not RawMayMatch(K^.GetRawVerse, Items, (SrchFlags and 2) <> 0)) then Continue;
+            T := K^.GetVerseText;
+            TakePilcrow(T);
+            end;
           if Strong <> '' then Ok := VerseHasStrongs(K, Strong)
           else if Multi then Ok := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0, (SrchFlags and 8) <> 0) = Length(Items)
           else Ok := FindSpans(T, Term, SrchFlags, Spans);
@@ -2245,6 +2285,7 @@ begin
           Hits[High(Hits)] := H;
           if Length(Hits) >= HitCap then Exit(True);
           end;
+        end;
       end;
     RankHitList;
     Result := Length(Hits) > 0;
@@ -2268,9 +2309,11 @@ var
   SaveHits: array of THit;
   SaveInfo, KName, SNum: String;
   RefR: BibRef;
+  Cache: TTextCache;
+  CI: Integer;
 begin
   if (Bib = nil) or (Term = '') then Exit;
-  HitTopic := ''; HitTopicN := 0;
+  HitTopic := ''; HitTopicN := 0; HitAllN := 0;
   { a place (John 3:16) goes there; a Strong's number (G26) finds the verses with it }
   if ReferenceTerm(Bib, Term, RefR) and not StrongsTerm(Term, SNum) then
     begin
@@ -2309,15 +2352,38 @@ begin
     if (SrchFlags and 4) <> 0 then HitInfo := HitInfo + ', regular expression';
     HitInfo := Trim(HitInfo);
     if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
+    if SrchAll and ((SrchFlags and 4) = 0) and AllBibleSearch(Term, B1, B2) then
+      begin
+      SetLength(HitSuggest, 0);
+      ShowHits;
+      if Pane.CanFocus then Pane.SetFocus;
+      Exit;
+      end;
+    Cache := TextCacheFor(Bib);
     for B := B1 to B2 do
       for C := 1 to Bib^.GetChapterCount(B) do
         begin
         N := Bib^.GetVerseCount(B, C);
+        if (Cache <> nil) and (C = 1) then CI := Cache.First[B - 1];
         for V := 1 to N do
           begin
-          Bib^.SetRef(B, C, V);
-          T := Bib^.GetVerseText;
-          TakePilcrow(T);
+          if Cache <> nil then
+            begin
+            { the plain text from the cache: the verses are in the order of the module }
+            if (CI >= Cache.After[B - 1]) or (Cache.C[CI] <> C) or (Cache.V[CI] <> V) then
+              begin
+              { a verse without text is not in the cache }
+              Continue;
+              end;
+            T := Cache.T[CI]; Inc(CI);
+            end
+          else
+            begin
+            Bib^.SetRef(B, C, V);
+            if ((SrchFlags and 4) = 0) and (not RawMayMatch(Bib^.GetRawVerse, Items, (SrchFlags and 2) <> 0)) then Continue;
+            T := Bib^.GetVerseText;
+            TakePilcrow(T);
+            end;
           if Multi then
             begin
             Cnt := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0, (SrchFlags and 8) <> 0);
@@ -2401,6 +2467,119 @@ begin
   if Length(L) > 400 then SetLength(L, 400);
   SetLength(Hits, Length(L));
   for i := 0 to High(L) do begin Hits[i].B := L[i].B; Hits[i].C := L[i].C; Hits[i].V := L[i].V; Hits[i].Txt := L[i].Txt; end;
+end;
+
+{ the Bibles of a verse found by a search of all of them: their names, or how many when there are many }
+function TMainForm.SrcLabel(const Src: String): String;
+var i, N: Integer;
+begin
+  N := 1;
+  for i := 1 to Length(Src) do if Src[i] = ' ' then Inc(N);
+  if N <= 4 then Result := Src else if HitAllN >= N then Result := IntToStr(N) + ' of ' + IntToStr(HitAllN) + ' Bibles' else Result := IntToStr(N) + ' Bibles';
+end;
+
+{ The words in every Bible that is installed: the verses are listed once, those found in most Bibles first, each with the Bibles
+  that have them (Src), and the text shown is the open Bible's.  Names of the Bibles are the short module names. }
+function TMainForm.AllBibleSearch(const Term: String; B1, B2: Integer): Boolean;
+var
+  Arr: TModEntries;
+  Paths: TStringArray;
+  Keys, Seen: TStringList;
+  Via: AbsBibPtr;
+  O: TSearchOpts;
+  R: TSearchResult;
+  i, j, k, Cnt, MaxCnt, Idx, NMods: Integer;
+  Key, Nm: String;
+  TH: array of THit;
+  L: TSearchHits;
+  Placed: array of Boolean;
+begin
+  Result := False;
+  O := DefaultSearchOpts;
+  O.Scope := SrchScope; O.Book := CurBook;
+  O.CaseSens := (SrchFlags and 1) <> 0; O.Whole := (SrchFlags and 2) <> 0; O.Starts := (SrchFlags and 8) <> 0;
+  O.Max := 3000; O.Popular := False; O.Topics := False;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  Keys := TStringList.Create;
+  Keys.Sorted := True; Keys.Duplicates := dupIgnore;
+  Seen := TStringList.Create;
+  try
+    NMods := 0;
+    SetLength(TH, 0);
+    for i := 0 to High(Arr) do
+      begin
+      if Seen.IndexOf(UpperCase(ModuleBaseName(Arr[i].Spec))) >= 0 then Continue;       { the same module in two folders }
+      Seen.Add(UpperCase(ModuleBaseName(Arr[i].Spec)));
+      if Arr[i].Spec = ModSpec then Via := Bib else Via := AcquireBib(Arr[i].Spec);
+      if Via = nil then Continue;
+      try
+        if Via^.IsCommentary or (Via^.GetBookCount < 39) then Continue;
+        Nm := UpperCase(ModuleBaseName(Arr[i].Spec));
+        Inc(NMods);
+        SearchBibleVia(Bib, Via, Term, O, R);
+        for j := 0 to High(R.Hits) do
+          begin
+          Key := Format('%.3d%.3d%.3d', [R.Hits[j].B, R.Hits[j].C, R.Hits[j].V]);
+          if Keys.Find(Key, Idx) then
+            begin
+            k := PtrInt(Keys.Objects[Idx]);
+            TH[k].Src := TH[k].Src + ' ' + Nm;
+            end
+          else
+            begin
+            SetLength(TH, Length(TH) + 1);
+            TH[High(TH)].B := R.Hits[j].B; TH[High(TH)].C := R.Hits[j].C; TH[High(TH)].V := R.Hits[j].V;
+            TH[High(TH)].Txt := R.Hits[j].Txt; TH[High(TH)].Src := Nm;
+            Keys.AddObject(Key, TObject(PtrInt(High(TH))));
+            end;
+          end;
+      finally
+        if Via <> Bib then ReleaseBib(Via);
+      end;
+      end;
+    if (NMods < 2) or (Length(TH) = 0) then Exit;
+    HitAllN := NMods;
+    { most Bibles first; inside that the well known verses (or Bible order) }
+    MaxCnt := 0;
+    SetLength(Placed, Length(TH));
+    for i := 0 to High(TH) do
+      begin
+      Cnt := 1;
+      for j := 1 to Length(TH[i].Src) do if TH[i].Src[j] = ' ' then Inc(Cnt);
+      if Cnt > MaxCnt then MaxCnt := Cnt;
+      end;
+    SetLength(Hits, 0);
+    for k := MaxCnt downto 1 do
+      begin
+      SetLength(L, 0);
+      for i := 0 to High(TH) do
+        begin
+        Cnt := 1;
+        for j := 1 to Length(TH[i].Src) do if TH[i].Src[j] = ' ' then Inc(Cnt);
+        if Cnt <> k then Continue;
+        SetLength(L, Length(L) + 1);
+        L[High(L)].B := TH[i].B; L[High(L)].C := TH[i].C; L[High(L)].V := TH[i].V; L[High(L)].Txt := TH[i].Src;     { Txt carries the Bibles }
+        end;
+      if SrchPopular and (Length(L) > 1) then RankHits(L);
+      for i := 0 to High(L) do
+        begin
+        if Keys.Find(Format('%.3d%.3d%.3d', [L[i].B, L[i].C, L[i].V]), Idx) then
+          begin
+          SetLength(Hits, Length(Hits) + 1);
+          Hits[High(Hits)] := TH[PtrInt(Keys.Objects[Idx])];
+          end;
+        if Length(Hits) >= HitCap then Break;
+        end;
+      if Length(Hits) >= HitCap then Break;
+      end;
+    HitInfo := 'all ' + IntToStr(NMods) + ' Bibles, ' + HitInfo;
+    Result := Length(Hits) > 0;
+  finally
+    Keys.Free;
+    Seen.Free;
+  end;
 end;
 
 { a search that is a subject (anxiety, when I am afraid): the verses about it go first, before the verses with the words }
@@ -2813,7 +2992,7 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43;
-  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
@@ -2946,6 +3125,7 @@ begin
        Add(CheckMark((SrchFlags and 1) <> 0) + 'Match case', '', cmCase);
        Add(CheckMark((SrchFlags and 8) <> 0) + 'Word starts (own: own, owner)', '', cmStarts);
        Add(CheckMark(SrchPopular) + 'Well known verses first', '', cmPopular);
+       Add(CheckMark(SrchAll) + 'Search all Bibles', '', cmAll);
        Add(CheckMark((SrchFlags and 2) <> 0) + 'Whole words', '', cmWords);
        Add(CheckMark((SrchFlags and 4) <> 0) + 'Regular expression', '', cmRegex);
        end;
@@ -3096,12 +3276,13 @@ begin
         end;
       end;
     cmFind: begin SearchEd.SetFocus; SearchEd.SelectAll; end;
-    cmScope0..cmScope0 + 3, cmScopeG..cmScopeG + ScopeLast - 4, cmCase, cmWords, cmRegex, cmStarts, cmPopular:
+    cmScope0..cmScope0 + 3, cmScopeG..cmScopeG + ScopeLast - 4, cmCase, cmWords, cmRegex, cmStarts, cmPopular, cmAll:
       begin
       if Cmd = cmCase then SrchFlags := SrchFlags xor 1
       else if Cmd = cmWords then begin SrchFlags := SrchFlags xor 2; SrchFlags := SrchFlags and not 8; end
       else if Cmd = cmStarts then begin SrchFlags := SrchFlags xor 8; SrchFlags := SrchFlags and not 2; end
       else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
+      else if Cmd = cmAll then begin SrchAll := not SrchAll; PutSetting('gui.search.all', IfThen(SrchAll, '1', '0')); end
       else if Cmd = cmPopular then begin SrchPopular := not SrchPopular; PutSetting('gui.search.popular', IfThen(SrchPopular, '1', '0')); end
       else if Cmd >= cmScopeG then SrchScope := Cmd - cmScopeG + 4
       else SrchScope := Cmd - cmScope0;

@@ -23,6 +23,10 @@ procedure SplitFindTerm(const Term: String; out Items: TFindItems);
 { how many of the Items occur in S }
 function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; Starts: Boolean = False): Integer;
 
+{ A quick look at the stored text of a verse (with its markup) before it is made into plain text, which is the slow part of
+  a search: False when none of the words (or their forms) can be in the verse.  True when unsure (phrases, signs, accents). }
+function RawMayMatch(const Raw: String; const Items: TFindItems; Whole: Boolean): Boolean;
+
 { the places of every item in S (in order of position, overlaps merged); False when there is none }
 function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 
@@ -190,6 +194,33 @@ begin
   F := FormsOf(Item, Whole);
   for i := 1 to High(F) do
     if ItemSpansOne(S, F[i], CaseSens, Length(F[i]) < 4, Spans, Starts and (Length(F[i]) >= 4)) then Result := True;
+end;
+
+function PlainWord(const W: String): Boolean;
+var i: Integer;
+begin
+  Result := W <> '';
+  for i := 1 to Length(W) do
+    if not (W[i] in ['a'..'z', 'A'..'Z']) then Exit(False);
+end;
+
+function RawMayMatch(const Raw: String; const Items: TFindItems; Whole: Boolean): Boolean;
+var
+  Low: String;
+  F: TWordForms;
+  i, j: Integer;
+begin
+  Result := True;
+  Low := LowerCase(Raw);
+  for i := 0 to High(Items) do
+  begin
+    if not PlainWord(Items[i]) then Exit;
+    F := FormsOf(Items[i], Whole);
+    for j := 0 to High(F) do
+      if not PlainWord(F[j]) then Exit
+      else if Pos(LowerCase(F[j]), Low) > 0 then Exit;
+  end;
+  Result := False;
 end;
 
 function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; Starts: Boolean = False): Integer;

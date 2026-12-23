@@ -68,7 +68,7 @@ procedure SearchBibleVia(B, Via: AbsBibPtr; const Term: String; const O: TSearch
 
 implementation
 
-uses SysUtils, RegExpr, mkbibfind, MKBibMkp, mkbibpopular, mkbibtopics;
+uses SysUtils, RegExpr, mkbibfind, MKBibMkp, mkbibpopular, mkbibtopics, mkbibcache;
 
 const
   OTBooks = 39;
@@ -209,6 +209,49 @@ var
   Osis, T, T2: String;
   H: TSearchHit;
   Ok: Boolean;
+  Cache: TTextCache;
+
+  { one verse: counts it, and keeps it when it has the words; True when the search is full }
+  function Visit(Bk, C, V: Integer; const T: String; Cached: Boolean): Boolean;
+  var
+    Cnt: Integer;
+    Ok: Boolean;
+    H: TSearchHit;
+    T2: String;
+  begin
+    Result := False;
+    if T = '' then Exit;
+    Cnt := 0;
+    if O.Regex then
+    begin
+      try Ok := Re.Exec(T); except Ok := False; end;
+      if Ok then Cnt := 1;
+    end
+    else if Cached and (not RawMayMatch(T, Items, O.Whole)) then Exit
+    else Cnt := FindCount(T, Items, O.CaseSens, O.Whole, O.Starts);
+    if Cnt = 0 then Exit;
+    H.B := Bk; H.C := C; H.V := V; H.Txt := T;
+    if Cached or (Src <> B) then
+    begin
+      if not B^.SetRef(Bk, C, V) then Exit;
+      T2 := CleanVerse(B^.GetVerseText);
+      if T2 = '' then Exit;
+      H.Txt := T2;
+    end;
+    if O.Regex or (Cnt = Length(Items)) then
+    begin
+      if Length(R.Hits) >= Limit then begin R.Truncated := True; Exit(True); end;
+      SetLength(R.Hits, Length(R.Hits) + 1);
+      R.Hits[High(R.Hits)] := H;
+    end
+    else if Multi and (Length(Any) <= Limit) then
+    begin
+      SetLength(Any, Length(Any) + 1);
+      SetLength(AnyCnt, Length(Any));
+      Any[High(Any)] := H;
+      AnyCnt[High(Any)] := Cnt;
+    end;
+  end;
 begin
   SetLength(R.Hits, 0);
   R.Truncated := False; R.AnyWord := False; R.Err := ''; R.TopicName := ''; R.TopicCount := 0;
@@ -268,8 +311,17 @@ begin
   end;
   try
     BookRange(B, O, B1, B2);
+    Cache := TextCacheFor(Src);                   { the plain text of every verse, when it can be had (fast) }
     for Bk := B1 to B2 do
     begin
+      if Cache <> nil then
+      begin
+        SB := Cache.BookOf(B^.GetBookOSIS(Bk));
+        if SB < 0 then Continue;
+        for I := Cache.First[SB] to Cache.After[SB] - 1 do
+          if Visit(Bk, Cache.C[I], Cache.V[I], Cache.T[I], True) then Exit;
+        Continue;
+      end;
       SB := Bk;
       if Src <> B then
       begin
@@ -283,37 +335,8 @@ begin
         for V := 1 to Src^.GetVerseCount(SB, C) do
         begin
           if not Src^.SetRef(SB, C, V) then Continue;
-          T := CleanVerse(Src^.GetVerseText);
-          if T = '' then Continue;
-          Cnt := 0;
-          if O.Regex then
-          begin
-            try Ok := Re.Exec(T); except Ok := False; end;
-            if Ok then Cnt := 1;
-          end
-          else Cnt := FindCount(T, Items, O.CaseSens, O.Whole, O.Starts);
-          if Cnt = 0 then Continue;
-          H.B := Bk; H.C := C; H.V := V; H.Txt := T;
-          if Src <> B then
-          begin
-            if not B^.SetRef(Bk, C, V) then Continue;
-            T2 := CleanVerse(B^.GetVerseText);
-            if T2 = '' then Continue;
-            H.Txt := T2;
-          end;
-          if O.Regex or (Cnt = Length(Items)) then
-          begin
-            if Length(R.Hits) >= Limit then begin R.Truncated := True; Exit; end;
-            SetLength(R.Hits, Length(R.Hits) + 1);
-            R.Hits[High(R.Hits)] := H;
-          end
-          else if Multi and (Length(Any) <= Limit) then
-          begin
-            SetLength(Any, Length(Any) + 1);
-            SetLength(AnyCnt, Length(Any));
-            Any[High(Any)] := H;
-            AnyCnt[High(Any)] := Cnt;
-          end;
+          if (not O.Regex) and (not RawMayMatch(Src^.GetRawVerse, Items, O.Whole)) then Continue;      { most verses: no plain text needed }
+          if Visit(Bk, C, V, CleanVerse(Src^.GetVerseText), False) then Exit;
         end;
     end;
     { no verse has all the words: the verses with some of them, those with most of the words first }

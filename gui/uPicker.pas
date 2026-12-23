@@ -551,7 +551,7 @@ type
     Sugg: array[0..2] of TBCButton;
     LbStatus, LbChosen, LbDid: TLabel;
     CbMod, CbScope, CbNum, CbLay, CbPos: TComboBox;
-    ChStart, ChWhole, ChCase, ChPop: TCheckBox;
+    ChStart, ChWhole, ChCase, ChPop, ChAll: TCheckBox;
     List: TCheckListBox;
     Memo: TMemo;
     Timer: TTimer;
@@ -652,6 +652,8 @@ begin
   ChCase := MkCheck(Self, 'Match case', 400, 190, 130, P.CaseSens, Th);
   ChPop := MkCheck(Self, 'Well known first', 540, 190, 150, P.Popular, Th);
   ChPop.OnChange := @ModeChange;
+  ChAll := MkCheck(Self, 'All Bibles', 580, 154, 110, P.All, Th);
+  ChAll.OnChange := @ModeChange;
   ChStart.OnChange := @ModeChange;
   ChWhole.OnChange := @ModeChange;
   ChCase.OnChange := @ModeChange;
@@ -787,7 +789,7 @@ begin
   Screen.Cursor := crHourGlass;
   try
     if ChStart.Checked and ChWhole.Checked then ChStart.Checked := False;
-    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, IndexToScope(CbScope.ItemIndex), ChCase.Checked, ChWhole.Checked, ChStart.Checked, ChPop.Checked, MaxFindHits, R);
+    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, IndexToScope(CbScope.ItemIndex), ChCase.Checked, ChWhole.Checked, ChStart.Checked, ChPop.Checked, MaxFindHits, R, ChAll.Checked);
   finally
     Screen.Cursor := crDefault;
     Busy := False;
@@ -799,7 +801,7 @@ begin
     Hits[i] := R.Hits[i];
     Line := Copy(R.Hits[i].Txt, 1, 110);
     if Length(R.Hits[i].Txt) > 110 then Line := Line + '…';
-    List.Items.Add(IfThen(R.Hits[i].Topic, '◆ ', '') + IfThen(R.Hits[i].Popular, '★ ', '') + R.Hits[i].Ref + '   ' + Line);
+    List.Items.Add(IfThen(R.Hits[i].Topic, '◆ ', '') + IfThen(R.Hits[i].Popular, '★ ', '') + R.Hits[i].Ref + IfThen(R.Hits[i].Bibles <> '', '   ' + Trim(R.Hits[i].Bibles), '') + '   ' + Line);
     List.Checked[i] := IsChosen(R.Hits[i].B, R.Hits[i].C, R.Hits[i].V) >= 0;
   end;
   LbDid.Visible := False;
@@ -899,6 +901,7 @@ begin
       P.Whole := F.ChWhole.Checked;
       P.Starts := F.ChStart.Checked;
       P.Popular := F.ChPop.Checked;
+      P.All := F.ChAll.Checked;
       P.RefText := RefTextOf(F.Chosen);
       P.Opts.Numbers := NumVals[Max(0, F.CbNum.ItemIndex)];
       P.Opts.Layout := LayVals[Max(0, F.CbLay.ItemIndex)];
