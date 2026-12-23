@@ -9,7 +9,7 @@ library mkbibjni;
     chapter(h, book, chap)    the chapter: "V TAB n" before each verse's events, "S TAB 0" starts a section
                               heading that comes before verse 1, then events as in MkpToEvents
     search(h, text, scope, flags, max)   per hit: book TAB chapter TAB verse TAB plain text
-                              scope 0 all, 1 OT, 2 NT, 100+n book n; flags 1 match case, 2 whole words, 4 regular expression;
+                              scope 0 all, 1 OT, 2 NT, 100+n book n; flags 1 match case, 2 whole words, 4 regular expression, 8 words that start with the text;
                               a bad regular expression gives one line "!" + the message
     suggest(h, text): String  "did you mean": other searches for text with the words the module does not have replaced by
                               close ones (a few letters off, or sounding alike), one per line, "" if there are none
@@ -178,12 +178,13 @@ begin
     else B^.SetSearchScope(bsAll);
     end;
     BibMatchHook := nil;
-    if (Flags and 6) <> 0 then
+    if (Flags and 14) <> 0 then
     begin
       // regular expression, or the text as whole words
       if SearchRe = nil then SearchRe := TRegExpr.Create;
       if (Flags and 4) <> 0 then Q := Pat else Q := QuoteRegExprMetaChars(Pat);
-      if (Flags and 2) <> 0 then Q := '\b' + Q + '\b';
+      if (Flags and 2) <> 0 then Q := '\b' + Q + '\b'
+      else if (Flags and 8) <> 0 then Q := '\b' + Q;
       SearchRe.ModifierI := (Flags and 1) = 0;
       SearchRe.Expression := Q;
       SearchRe.Compile;
@@ -197,7 +198,7 @@ begin
       BibMatchHook := @FindHook;
       for Pass := 0 to 1 do
       begin
-        SetFindQuery(Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Pass = 1);
+        SetFindQuery(Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Pass = 1, (Flags and 8) <> 0);
         Out := '';
         N := 0;
         B^.SearchFirst(Items[0], (Flags and 1) <> 0);

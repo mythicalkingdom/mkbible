@@ -81,6 +81,23 @@ begin
   Check('hook any: none', not FindHook('nothing here'));
   Check('hook on a long verse (past 255 bytes)', FindHook(StringOfChar('x', 400) + ' Pharisees Moses'));
 
+  { word starts: own finds own, owns, owner; not down }
+  SplitFindTerm('own', It);
+  Check('starts: own at the start of a word', FindCount('Do you own it', It, False, False, True) = 1);
+  Check('starts: owner, owns', (FindCount('the owner', It, False, False, True) = 1) and (FindCount('he owns it', It, False, False, True) = 1));
+  Check('starts: not inside a word (down, shown)', (FindCount('go down', It, False, False, True) = 0) and (FindCount('was shown', It, False, False, True) = 0));
+  Check('starts: any case', FindCount('Own it', It, False, False, True) = 1);
+  Check('starts: match case', (FindCount('Own it', It, True, False, True) = 0) and (FindCount('own it', It, True, False, True) = 1));
+  Check('starts: whole words are stricter', (FindCount('the owner', It, False, True, True) = 0) and (FindCount('his own', It, False, True, True) = 1));
+  Check('anywhere still finds down', FindCount('go down', It, False, False, False) = 1);
+  FindMarks('the owner owns down', It, False, False, Sp, True);
+  Check('starts: marks only the word starts', (Length(Sp) = 2) and (Sp[0].P = 5) and (Sp[0].L = 3) and (Sp[1].P = 11));
+  SplitFindTerm('own thing', It);
+  Check('starts: several words', (FindCount('he owns a thing', It, False, False, True) = 2) and (FindCount('he owns a something', It, False, False, True) = 1));
+  SplitFindTerm('own', It);
+  SetFindQuery(It, False, False, False, True);
+  Check('starts: the hook', FindHook('an owner') and not FindHook('shut down'));
+
   { did you mean }
   Voc := TVocab.Create;
   VocabBegin(Voc);

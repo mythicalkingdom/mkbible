@@ -1,1 +1,0 @@
-MKWrite helper (desktop): verse numbers are sent as their own text with the Verse Number style. Otherwise the same as 0.4.17.

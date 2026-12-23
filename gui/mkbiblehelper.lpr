@@ -4,7 +4,9 @@ program mkbiblehelper;
 { The helper of MKBible for the word processor mkwrite (protocol 1, docs/HELPERS.md in the mkwrite repository):
     mkbiblehelper describe
     mkbiblehelper run insert-verse      the request on stdin, the answer on stdout; a window asks for the verses
+    mkbiblehelper run search-verse      a window to find verses by their words, then the same answer as insert-verse
     mkbiblehelper run insert-strongs    the same for a Strong's definition (G26, H1254)
+    mkbiblehelper search "words" [--module NAME] [--scope all|ot|nt] [--starts] [--words] [--case] [--max N]   the hits as JSON
   For scripts and tests:  --no-window  and then  --module NAME --ref "Matthew 6:33" [--numbers auto|yes|no]
   [--layout one|verse] [--refpos after|before]; for Strong's  --no-window --number G26 [--parts pron,origin,usage|none];  --modules lists the Bibles found. }
 uses
@@ -61,6 +63,16 @@ var
   i, Code: Integer;
   Picker: TPicker;
   SPicker: TStrongsPicker;
+  FPicker: TFindPicker;
+
+  procedure FindOptions;
+  begin
+    Over.Module := Opt('--module'); Over.Query := Opt('--query'); Over.Pick := Opt('--pick'); Over.Scope := Opt('--scope');
+    Over.Numbers := Opt('--numbers'); Over.Layout := Opt('--layout'); Over.RefPos := Opt('--refpos');
+    Over.Starts := Flag('--starts'); Over.Words := Flag('--words'); Over.CaseOn := Flag('--case');
+    Over.Max := StrToIntDef(Opt('--max'), 0);
+  end;
+
 begin
   if (ParamCount >= 1) and (ParamStr(1) = 'describe') then
   begin
@@ -88,6 +100,26 @@ begin
     PutOut(Answer);
     Halt(Code);
   end;
+  if (ParamCount >= 2) and (ParamStr(1) = 'run') and (ParamStr(2) = ActionFind) then
+  begin
+    FindOptions;
+    FPicker := nil;
+    if not Flag('--no-window') then
+    begin
+      Application.Scaled := False;
+      Application.Initialize;
+      FPicker := @PickFind;
+    end;
+    Code := RunFind(ReadStdin, Over, FPicker, Answer);
+    PutOut(Answer);
+    Halt(Code);
+  end;
+  if (ParamCount >= 2) and (ParamStr(1) = 'search') then
+  begin
+    FindOptions;
+    PutOut(SearchAnswer(ParamStr(2), Over.Module, Over));
+    Halt(0);
+  end;
   if (ParamCount >= 2) and (ParamStr(1) = 'run') and (ParamStr(2) = ActionStrongs) then
   begin
     Over.Number := Opt('--number'); Over.Parts := Opt('--parts');
@@ -102,6 +134,6 @@ begin
     PutOut(Answer);
     Halt(Code);
   end;
-  PutOut('usage: mkbiblehelper describe | run insert-verse | run insert-strongs [--no-window ...]' + LineEnding);
+  PutOut('usage: mkbiblehelper describe | run insert-verse | run search-verse | run insert-strongs [--no-window ...] | search WORDS' + LineEnding);
   Halt(2);
 end.

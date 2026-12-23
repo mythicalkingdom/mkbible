@@ -21,13 +21,13 @@ const
 procedure SplitFindTerm(const Term: String; out Items: TFindItems);
 
 { how many of the Items occur in S }
-function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean): Integer;
+function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; Starts: Boolean = False): Integer;
 
 { the places of every item in S (in order of position, overlaps merged); False when there is none }
-function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans): Boolean;
+function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 
 { for BibMatchHook of the engine: SetFindQuery first, then the hook asks FindHook for every verse }
-procedure SetFindQuery(const Items: TFindItems; CaseSens, Whole, Any: Boolean);
+procedure SetFindQuery(const Items: TFindItems; CaseSens, Whole, Any: Boolean; Starts: Boolean = False);
 function FindHook(const T: AnsiString): Boolean;
 
 implementation
@@ -74,23 +74,24 @@ end;
 var
   ReKeys: TStringList = nil;           { compiled whole word expressions, by flags and item }
 
-function WholeRe(const Item: String; CaseSens: Boolean): TRegExpr;
+function WholeRe(const Item: String; CaseSens: Boolean; Starts: Boolean = False): TRegExpr;
 var Key: String; Idx: Integer;
 begin
   if ReKeys = nil then begin ReKeys := TStringList.Create; ReKeys.Sorted := True; ReKeys.OwnsObjects := True; end;
-  Key := IntToStr(Ord(CaseSens)) + '|' + Item;
+  Key := IntToStr(Ord(CaseSens) + 2 * Ord(Starts)) + '|' + Item;
   Idx := ReKeys.IndexOf(Key);
   if Idx >= 0 then Exit(TRegExpr(ReKeys.Objects[Idx]));
   if ReKeys.Count > 64 then ReKeys.Clear;
   Result := TRegExpr.Create;
   Result.ModifierI := not CaseSens;
-  Result.Expression := '\b(?:' + QuoteRegExprMetaChars(Item) + ')\b';
+  if Starts then Result.Expression := '\b(?:' + QuoteRegExprMetaChars(Item) + ')'      { a word that begins with it }
+  else Result.Expression := '\b(?:' + QuoteRegExprMetaChars(Item) + ')\b';
   Result.Compile;
   ReKeys.AddObject(Key, Result);
 end;
 
 { adds the places of Item in S to Spans (at most 300 in all); returns whether there was any }
-function ItemSpans(const S, Item: String; CaseSens, Whole: Boolean; var Spans: TFindSpans): Boolean;
+function ItemSpans(const S, Item: String; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 var
   Hay, Pat: String;
   P, L, N: Integer;
@@ -108,9 +109,9 @@ begin
   Result := False;
   N := Length(Spans);
   if Item = '' then Exit;
-  if Whole then
+  if Whole or Starts then
   begin
-    Re := WholeRe(Item, CaseSens);
+    Re := WholeRe(Item, CaseSens, Starts and not Whole);
     try
       if Re.Exec(S) then
         repeat
@@ -133,14 +134,14 @@ begin
   end;
 end;
 
-function Occurs(const S, Item: String; CaseSens, Whole: Boolean): Boolean;
+function Occurs(const S, Item: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
 var Hay, Pat: String; Tmp: TFindSpans;
 begin
   if Item = '' then Exit(False);
-  if Whole then
+  if Whole or Starts then
   begin
     SetLength(Tmp, 0);
-    Exit(ItemSpans(S, Item, CaseSens, True, Tmp));
+    Exit(ItemSpans(S, Item, CaseSens, Whole, Tmp, Starts));
   end;
   if CaseSens then Result := Pos(Item, S) > 0
   else
@@ -150,22 +151,22 @@ begin
   end;
 end;
 
-function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean): Integer;
+function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; Starts: Boolean = False): Integer;
 var i: Integer;
 begin
   Result := 0;
   for i := 0 to High(Items) do
-    if Occurs(S, Items[i], CaseSens, Whole) then Inc(Result);
+    if Occurs(S, Items[i], CaseSens, Whole, Starts) then Inc(Result);
 end;
 
-function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans): Boolean;
+function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 var
   i, j, k: Integer;
   T: TFindSpan;
   Out: TFindSpans;
 begin
   SetLength(Spans, 0);
-  for i := 0 to High(Items) do ItemSpans(S, Items[i], CaseSens, Whole, Spans);
+  for i := 0 to High(Items) do ItemSpans(S, Items[i], CaseSens, Whole, Spans, Starts);
   { by position, overlapping places merged into one }
   for i := 1 to High(Spans) do
   begin
@@ -192,10 +193,11 @@ end;
 
 var
   QItems: TFindItems;
-  QCase, QWhole, QAny: Boolean;
+  QCase, QWhole, QAny, QStarts: Boolean;
 
-procedure SetFindQuery(const Items: TFindItems; CaseSens, Whole, Any: Boolean);
+procedure SetFindQuery(const Items: TFindItems; CaseSens, Whole, Any: Boolean; Starts: Boolean = False);
 begin
+  QStarts := Starts;
   QItems := Copy(Items);
   QCase := CaseSens; QWhole := Whole; QAny := Any;
 end;
@@ -207,13 +209,13 @@ begin
   begin
     Result := False;
     for i := 0 to High(QItems) do
-      if Occurs(T, QItems[i], QCase, QWhole) then Exit(True);
+      if Occurs(T, QItems[i], QCase, QWhole, QStarts) then Exit(True);
   end
   else
   begin
     Result := True;
     for i := 0 to High(QItems) do
-      if not Occurs(T, QItems[i], QCase, QWhole) then Exit(False);
+      if not Occurs(T, QItems[i], QCase, QWhole, QStarts) then Exit(False);
   end;
 end;
 

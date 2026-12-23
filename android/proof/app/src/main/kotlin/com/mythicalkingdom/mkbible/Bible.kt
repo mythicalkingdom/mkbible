@@ -44,7 +44,7 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
 
     @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap, commentary)
 
-    /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_REGEX.  A bad regular expression throws. */
+    /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_START, SEARCH_REGEX.  A bad regular expression throws. */
     /** True when the last [search] found no verse with all the words and lists the verses with some of them. */
     @Volatile var lastSearchPartial = false
 
@@ -202,6 +202,8 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
 const val SEARCH_CASE = 1
 const val SEARCH_WORDS = 2
 const val SEARCH_REGEX = 4
+const val SEARCH_START = 8                  // words that start with the text: own finds own, owns, owner, not down
+const val SEARCH_NARROW = SEARCH_CASE or SEARCH_WORDS or SEARCH_START   // the options that only narrow a list found without them
 private val searchLock = Any()
 
 /** The words and "quoted phrases" of a search; one word or phrase is the term itself, as typed (the same rules as mkbibfind.pas). */
@@ -225,7 +227,7 @@ fun searchItems(term: String): List<String> {
 fun searchRegex(term: String, flags: Int): Regex? = try {
     val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
     var p = parts.joinToString("|")
-    if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b"
+    if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b" else if (flags and SEARCH_START != 0) p = "\\b(?:$p)"
     if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE)
 } catch (e: Exception) { null }
 
@@ -233,7 +235,7 @@ fun searchRegex(term: String, flags: Int): Regex? = try {
  *  a verse matches when it has them all (empty if the text is not a valid expression). */
 fun searchMatchers(term: String, flags: Int): List<Regex> = try {
     val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
-    parts.map { var p = it; if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b"
+    parts.map { var p = it; if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b" else if (flags and SEARCH_START != 0) p = "\\b(?:$p)"
         if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE) }
 } catch (e: Exception) { emptyList() }
 

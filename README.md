@@ -50,7 +50,7 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   another version". The tabs are restored next time.
 * **Go to:** the button next to the arrows (or Ctrl+G) opens every book as a grid with the chapters of the chosen book
   beside it: two clicks to any chapter.
-* **Search** (Ctrl+F) the whole Bible, the Old or New Testament or the current book, with match case, whole words and
+* **Search** (Ctrl+F) the whole Bible, the Old or New Testament or the current book, with match case, word starts (own finds own, owns, owner, not down), whole words and
   regular expression options; the hits are highlighted and a click goes there.
 * **Strong's numbers:** in a module that carries them (the Sword KJV with Strong's, for example) words with a number
   are underlined under the mouse, and a click opens the Greek or Hebrew dictionary entry.
@@ -139,7 +139,7 @@ time you open it. Everything stays on your device; the app goes online only when
   (the system fonts, Charis SIL and Atkinson Hyperlegible).
 * **Tabs:** several texts open at once; open any verse in another version in a new tab.
 * **Study:** tap a word for its Strong's entry; browse and search dictionaries and Sword commentaries; search the whole
-  Bible, a testament or one book, with match case, whole words and regular expressions, and step through the highlighted hits.
+  Bible, a testament or one book, with match case, word starts, whole words and regular expressions, and step through the highlighted hits.
 * **Your notes:** bookmark verses, highlight them in five colours, add notes. They belong to the verse, so they show in
   every version, and they export and import as a text file the desktop version reads too.
 * **Modules:** download Bibles, commentaries and dictionaries from the CrossWire and eBible.org repositories, add a

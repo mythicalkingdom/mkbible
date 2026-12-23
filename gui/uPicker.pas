@@ -5,15 +5,16 @@ unit uPicker;
 interface
 
 uses
-  Classes, SysUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Math, LCLType, BCButton,
+  Classes, SysUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, CheckLst, Math, LCLType, BCButton,
   uTheme, mkbibhelp;
 
 function PickVerse(const Mods: THelpMods; var P: TPick): Boolean;
 function PickStrongs(var P: TStrongsPick): Boolean;
+function PickFind(const Mods: THelpMods; var P: TFindPick): Boolean;
 
 implementation
 
-uses MKBibAbs, MKBibAny, MKBibMod;
+uses StrUtils, MKBibAbs, MKBibAny, MKBibMod;
 
 type
   TPickForm = class(TForm)
@@ -518,6 +519,370 @@ begin
     begin
       P.RefText := Trim(F.EdRef.Text);
       P.Module := Mods[F.CbMod.ItemIndex].Name;
+      P.Opts.Numbers := NumVals[Max(0, F.CbNum.ItemIndex)];
+      P.Opts.Layout := LayVals[Max(0, F.CbLay.ItemIndex)];
+      P.Opts.RefPos := PosVals[Max(0, F.CbPos.ItemIndex)];
+    end;
+  finally
+    F.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- finding verses by their words }
+
+type
+  TFindForm = class(TForm)
+  public
+    Th: TTheme;
+    Mods: THelpMods;
+    EdQ: TEdit;
+    BtFind, BtOk, BtCancel: TBCButton;
+    Sugg: array[0..2] of TBCButton;
+    LbStatus, LbChosen, LbDid: TLabel;
+    CbMod, CbScope, CbNum, CbLay, CbPos: TComboBox;
+    ChStart, ChWhole, ChCase: TCheckBox;
+    List: TCheckListBox;
+    Memo: TMemo;
+    Timer: TTimer;
+    Hits: array of THelpHit;
+    Chosen: THelpVerses;
+    Busy: Boolean;
+    constructor CreateFind(const AMods: THelpMods; const P: TFindPick);
+    procedure DoFind(Sender: TObject);
+    procedure Later(Sender: TObject);
+    procedure ModeChange(Sender: TObject);
+    procedure SuggClick(Sender: TObject);
+    procedure ListCheck(Sender: TObject);
+    procedure ListSelect(Sender: TObject; User: Boolean);
+    procedure KeyDownForm(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OkClick(Sender: TObject);
+    procedure CancelClick(Sender: TObject);
+    procedure ShowForm(Sender: TObject);
+    procedure ShowChosen;
+    function IsChosen(B, C, V: Integer): Integer;
+    procedure ToggleChosen(B, C, V: Integer; On: Boolean);
+  end;
+
+function FindBtn(F: TFindForm; const Cap: String; X, Y, W: Integer; Accent: Boolean; Click: TNotifyEvent; Right: Boolean): TBCButton;
+begin
+  Result := TBCButton.Create(F);
+  Result.Parent := F;
+  Result.Caption := Cap;
+  Result.SetBounds(S_(X), S_(Y), S_(W), S_(34));
+  StyleBtn(Result, F.Th, Accent);
+  Result.OnClick := Click;
+  if Right then Result.Anchors := [akRight, akBottom] else Result.Anchors := [akRight, akTop];
+end;
+
+constructor TFindForm.CreateFind(const AMods: THelpMods; const P: TFindPick);
+var
+  i: Integer;
+  Old: THelpVerses;
+begin
+  inherited CreateNew(nil);
+  Mods := AMods;
+  Sc := Max(1.0, Screen.PixelsPerInch / 96);
+  if MkbibleSetting('gui.dark', '0') = '1' then Th := DarkTheme else Th := LightTheme;
+  Scaled := False;
+  if P.Edit then Caption := 'Change Bible Verse (found by its words)' else Caption := 'Find Bible Verse';
+  BorderStyle := bsSizeable;
+  Position := poScreenCenter;
+  ClientWidth := S_(700);
+  ClientHeight := S_(660);
+  Constraints.MinWidth := S_(600);
+  Constraints.MinHeight := S_(560);
+  Color := Th.Bg;
+  Font.Name := Th.SansName;
+  Font.Color := Th.Text;
+  KeyPreview := True;
+  OnKeyDown := @KeyDownForm;
+  OnShow := @ShowForm;
+
+  MkLabel(Self, 'Words to look for (a "quoted phrase" must match exactly)', 20, 14, True, Th);
+  EdQ := TEdit.Create(Self);
+  EdQ.Parent := Self;
+  EdQ.SetBounds(S_(20), S_(34), S_(560), S_(32));
+  EdQ.Anchors := [akLeft, akTop, akRight];
+  EdQ.Font.Size := 12;
+  EdQ.Text := P.Query;
+  BtFind := FindBtn(Self, 'Find', 590, 32, 90, True, @DoFind, False);
+  LbStatus := MkLabel(Self, ' ', 20, 72, True, Th);
+  LbStatus.AutoSize := False;
+  LbStatus.SetBounds(S_(20), S_(72), S_(660), S_(22));
+  LbStatus.Anchors := [akLeft, akTop, akRight];
+  LbDid := MkLabel(Self, 'Did you mean', 20, 100, True, Th);
+  LbDid.Visible := False;
+  for i := 0 to 2 do
+  begin
+    Sugg[i] := TBCButton.Create(Self);
+    Sugg[i].Parent := Self;
+    Sugg[i].SetBounds(S_(120 + i * 190), S_(94), S_(180), S_(30));
+    StyleBtn(Sugg[i], Th, False);
+    Sugg[i].OnClick := @SuggClick;
+    Sugg[i].Tag := i;
+    Sugg[i].Visible := False;
+  end;
+
+  MkLabel(Self, 'Bible', 20, 132, True, Th);
+  CbMod := TComboBox.Create(Self);
+  CbMod.Parent := Self;
+  CbMod.Style := csDropDownList;
+  CbMod.SetBounds(S_(20), S_(152), S_(330), S_(30));
+  for i := 0 to High(Mods) do CbMod.Items.Add(Mods[i].Disp);
+  CbMod.ItemIndex := Max(0, FindModule(Mods, P.Module));
+  CbMod.OnChange := @ModeChange;
+  MkLabel(Self, 'Look in', 370, 132, True, Th);
+  CbScope := MkCombo(Self, 370, 152, 150, ['Whole Bible', 'Old Testament', 'New Testament']);
+  CbScope.ItemIndex := Max(0, Min(2, P.Scope));
+  CbScope.OnChange := @ModeChange;
+  ChStart := MkCheck(Self, 'Word starts (own: owner)', 20, 190, 220, P.Starts, Th);
+  ChWhole := MkCheck(Self, 'Whole words', 250, 190, 140, P.Whole, Th);
+  ChCase := MkCheck(Self, 'Match case', 400, 190, 130, P.CaseSens, Th);
+  ChStart.OnChange := @ModeChange;
+  ChWhole.OnChange := @ModeChange;
+  ChCase.OnChange := @ModeChange;
+
+  MkLabel(Self, 'Verses found (tick the ones to insert)', 20, 222, True, Th);
+  List := TCheckListBox.Create(Self);
+  List.Parent := Self;
+  List.SetBounds(S_(20), S_(244), S_(660), S_(170));
+  List.Anchors := [akLeft, akTop, akRight, akBottom];
+  List.Color := Th.Panel;
+  List.Font.Color := Th.Text;
+  List.BorderStyle := bsNone;
+  List.OnClickCheck := @ListCheck;
+  List.OnSelectionChange := @ListSelect;
+  Memo := TMemo.Create(Self);
+  Memo.Parent := Self;
+  Memo.SetBounds(S_(20), S_(422), S_(660), S_(64));
+  Memo.Anchors := [akLeft, akRight, akBottom];
+  Memo.ReadOnly := True;
+  Memo.ScrollBars := ssAutoVertical;
+  Memo.WordWrap := True;
+  Memo.Color := Th.Panel;
+  Memo.Font.Color := Th.Text;
+  Memo.Font.Size := 11;
+  Memo.BorderStyle := bsNone;
+  LbChosen := MkLabel(Self, ' ', 20, 494, False, Th);
+  LbChosen.AutoSize := False;
+  LbChosen.WordWrap := True;
+  LbChosen.SetBounds(S_(20), S_(494), S_(660), S_(40));
+  LbChosen.Anchors := [akLeft, akRight, akBottom];
+
+  with MkLabel(Self, 'Verse numbers', 20, 542, True, Th) do Anchors := [akLeft, akBottom];
+  CbNum := MkCombo(Self, 20, 562, 190, ['Automatic', 'Always', 'Never']);
+  CbNum.ItemIndex := IndexIn(NumVals, P.Opts.Numbers);
+  CbNum.Anchors := [akLeft, akBottom];
+  with MkLabel(Self, 'Paragraphs', 230, 542, True, Th) do Anchors := [akLeft, akBottom];
+  CbLay := MkCombo(Self, 230, 562, 190, ['One paragraph', 'One per verse']);
+  CbLay.ItemIndex := IndexIn(LayVals, P.Opts.Layout);
+  CbLay.Anchors := [akLeft, akBottom];
+  with MkLabel(Self, 'Reference', 440, 542, True, Th) do Anchors := [akLeft, akBottom];
+  CbPos := MkCombo(Self, 440, 562, 200, ['After the quote', 'Before the quote']);
+  CbPos.ItemIndex := IndexIn(PosVals, P.Opts.RefPos);
+  CbPos.Anchors := [akLeft, akBottom];
+
+  if P.Edit then BtOk := FindBtn(Self, 'Change', 450, 608, 110, True, @OkClick, True)
+  else BtOk := FindBtn(Self, 'Insert', 450, 608, 110, True, @OkClick, True);
+  BtCancel := FindBtn(Self, 'Cancel', 570, 608, 110, False, @CancelClick, True);
+
+  Timer := TTimer.Create(Self);
+  Timer.Enabled := False;
+  Timer.Interval := 300;
+  Timer.OnTimer := @Later;
+
+  { when changing: the verses of the stored quote are the chosen ones }
+  SetLength(Chosen, 0);
+  if (P.RefText <> '') and VersesOfRef(Mods, P.Module, P.RefText, Old) then Chosen := Old;
+  ShowChosen;
+end;
+
+procedure TFindForm.ShowForm(Sender: TObject);
+begin
+  EdQ.SetFocus;
+  EdQ.SelectAll;
+  if Trim(EdQ.Text) <> '' then DoFind(nil);
+end;
+
+function TFindForm.IsChosen(B, C, V: Integer): Integer;
+var i: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(Chosen) do
+    if (Chosen[i].B = B) and (Chosen[i].C = C) and (Chosen[i].V = V) then Exit(i);
+end;
+
+procedure TFindForm.ToggleChosen(B, C, V: Integer; On: Boolean);
+var i, j: Integer; T: THelpVerse;
+begin
+  i := IsChosen(B, C, V);
+  if (not On) and (i >= 0) then
+  begin
+    for j := i to High(Chosen) - 1 do Chosen[j] := Chosen[j + 1];
+    SetLength(Chosen, Length(Chosen) - 1);
+  end
+  else if On and (i < 0) then
+  begin
+    SetLength(Chosen, Length(Chosen) + 1);
+    Chosen[High(Chosen)].B := B; Chosen[High(Chosen)].C := C; Chosen[High(Chosen)].V := V;
+    { Bible order }
+    i := High(Chosen);
+    while (i > 0) and ((Chosen[i - 1].B > Chosen[i].B) or ((Chosen[i - 1].B = Chosen[i].B) and ((Chosen[i - 1].C > Chosen[i].C) or
+          ((Chosen[i - 1].C = Chosen[i].C) and (Chosen[i - 1].V > Chosen[i].V))))) do
+    begin
+      T := Chosen[i - 1]; Chosen[i - 1] := Chosen[i]; Chosen[i] := T;
+      Dec(i);
+    end;
+  end;
+end;
+
+procedure TFindForm.ShowChosen;
+var Txt: String; N, i: Integer;
+begin
+  if Length(Chosen) = 0 then
+  begin
+    LbChosen.Font.Color := Th.Muted;
+    LbChosen.Caption := 'Nothing chosen yet.';
+    BtOk.Enabled := False;
+    Exit;
+  end;
+  Txt := RefTextOf(Chosen);
+  N := 1;
+  for i := 1 to Length(Txt) - 1 do if (Txt[i] = ';') then Inc(N);
+  if (N > 20) or (Length(Chosen) > 300) then
+  begin
+    LbChosen.Font.Color := Th.Red;
+    LbChosen.Caption := 'Too many separate verses (at most 20 places and 300 verses): ' + Txt;
+    BtOk.Enabled := False;
+    Exit;
+  end;
+  LbChosen.Font.Color := Th.Text;
+  LbChosen.Caption := 'To insert (' + IntToStr(Length(Chosen)) + IfThen(Length(Chosen) = 1, ' verse', ' verses') + '): ' + Txt;
+  BtOk.Enabled := True;
+end;
+
+procedure TFindForm.DoFind(Sender: TObject);
+var
+  R: THelpFind;
+  i: Integer;
+  Line, Mn: String;
+begin
+  Timer.Enabled := False;
+  if (CbMod.ItemIndex < 0) or Busy then Exit;
+  Busy := True;
+  Screen.Cursor := crHourGlass;
+  try
+    if ChStart.Checked and ChWhole.Checked then ChStart.Checked := False;
+    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, CbScope.ItemIndex, ChCase.Checked, ChWhole.Checked, ChStart.Checked, MaxFindHits, R);
+  finally
+    Screen.Cursor := crDefault;
+    Busy := False;
+  end;
+  List.Items.Clear;
+  SetLength(Hits, Length(R.Hits));
+  for i := 0 to High(R.Hits) do
+  begin
+    Hits[i] := R.Hits[i];
+    Line := Copy(R.Hits[i].Txt, 1, 110);
+    if Length(R.Hits[i].Txt) > 110 then Line := Line + '…';
+    List.Items.Add(R.Hits[i].Ref + '   ' + Line);
+    List.Checked[i] := IsChosen(R.Hits[i].B, R.Hits[i].C, R.Hits[i].V) >= 0;
+  end;
+  LbDid.Visible := False;
+  for i := 0 to 2 do Sugg[i].Visible := False;
+  Mn := R.ModLabel;
+  if Mn = '' then Mn := Mods[CbMod.ItemIndex].Name;
+  if R.Err <> '' then
+  begin
+    LbStatus.Font.Color := Th.Red;
+    LbStatus.Caption := R.Err;
+  end
+  else
+  begin
+    LbStatus.Font.Color := Th.Muted;
+    if Length(R.Hits) = 0 then LbStatus.Caption := 'No verse has these words in ' + Mn + '.'
+    else if R.ViaFallback then
+      LbStatus.Caption := 'No verse of ' + Mn + ' has these words, but ' + R.FallbackName + ' does: its verses are shown here in ' + Mn + '.'
+    else if R.AnyWord then LbStatus.Caption := 'No verse has all the words; these have some of them.'
+    else LbStatus.Caption := IntToStr(Length(R.Hits)) + IfThen(Length(R.Hits) = 1, ' verse', ' verses') + ' in ' + Mn + '.';
+    if R.Truncated then LbStatus.Caption := LbStatus.Caption + '  Only the first ' + IntToStr(MaxFindHits) + ' are listed: add words, or use Word starts / Whole words.';
+    for i := 0 to High(R.Suggestions) do
+      if i <= 2 then
+      begin
+        Sugg[i].Caption := R.Suggestions[i];
+        Sugg[i].Visible := True;
+        LbDid.Visible := True;
+      end;
+  end;
+  if List.Count > 0 then begin List.ItemIndex := 0; ListSelect(nil, False); end else Memo.Text := '';
+end;
+
+procedure TFindForm.ModeChange(Sender: TObject);
+begin
+  { Word starts and Whole words exclude each other }
+  if (Sender = ChStart) and ChStart.Checked then ChWhole.Checked := False;
+  if (Sender = ChWhole) and ChWhole.Checked then ChStart.Checked := False;
+  Timer.Enabled := False;
+  Timer.Enabled := Trim(EdQ.Text) <> '';
+end;
+
+procedure TFindForm.Later(Sender: TObject);
+begin
+  DoFind(nil);
+end;
+
+procedure TFindForm.SuggClick(Sender: TObject);
+begin
+  EdQ.Text := (Sender as TBCButton).Caption;
+  DoFind(nil);
+end;
+
+procedure TFindForm.ListCheck(Sender: TObject);
+var i: Integer;
+begin
+  for i := 0 to High(Hits) do
+    if i < List.Count then ToggleChosen(Hits[i].B, Hits[i].C, Hits[i].V, List.Checked[i]);
+  ShowChosen;
+end;
+
+procedure TFindForm.ListSelect(Sender: TObject; User: Boolean);
+begin
+  if (List.ItemIndex >= 0) and (List.ItemIndex <= High(Hits)) then Memo.Text := Hits[List.ItemIndex].Ref + LineEnding + Hits[List.ItemIndex].Txt
+  else Memo.Text := '';
+end;
+
+procedure TFindForm.KeyDownForm(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then begin Key := 0; ModalResult := mrCancel; end
+  else if (Key = VK_RETURN) and (ActiveControl = EdQ) then begin Key := 0; DoFind(nil); end
+  else if (Key = VK_RETURN) and (ssCtrl in Shift) and BtOk.Enabled then begin Key := 0; ModalResult := mrOK; end;
+end;
+
+procedure TFindForm.OkClick(Sender: TObject);
+begin
+  if BtOk.Enabled then ModalResult := mrOK;
+end;
+
+procedure TFindForm.CancelClick(Sender: TObject);
+begin
+  ModalResult := mrCancel;
+end;
+
+function PickFind(const Mods: THelpMods; var P: TFindPick): Boolean;
+var F: TFindForm;
+begin
+  F := TFindForm.CreateFind(Mods, P);
+  try
+    Result := F.ShowModal = mrOK;
+    if Result then
+    begin
+      P.Module := Mods[F.CbMod.ItemIndex].Name;
+      P.Query := Trim(F.EdQ.Text);
+      P.Scope := F.CbScope.ItemIndex;
+      P.CaseSens := F.ChCase.Checked;
+      P.Whole := F.ChWhole.Checked;
+      P.Starts := F.ChStart.Checked;
+      P.RefText := RefTextOf(F.Chosen);
       P.Opts.Numbers := NumVals[Max(0, F.CbNum.ItemIndex)];
       P.Opts.Layout := LayVals[Max(0, F.CbLay.ItemIndex)];
       P.Opts.RefPos := PosVals[Max(0, F.CbPos.ItemIndex)];

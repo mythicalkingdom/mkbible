@@ -12,6 +12,14 @@ type
   TModEntries = array of TModEntry;
 
 procedure AddModEntry(var Arr: TModEntries; const Disp, Spec: String);
+
+{ The second Bible a search looks in when the open one has no verse with the words (people think in the words of the King James:
+  "charity", "thee").  The setting 'search.fallback' is the module's name (the conf file's name without .conf, lower case: kjv);
+  it is kjv until the user changes it, and 'none' turns it off. }
+function ModuleBaseName(const Spec: String): String;
+function SearchFallbackName: String;                      { '' = no fallback }
+procedure SaveSearchFallback(const Name: String);         { '' = no fallback }
+function FindSearchFallback(const Arr: TModEntries): Integer;   { the index of that module in Arr, -1 if there is none }
 procedure ScanDir(const Dir: String; var Arr: TModEntries);
 function FindDictByFeature(const Paths: array of String; const Feature: String): String;   { the first Sword .conf in the module paths with "Feature=<Feature>" (GreekDef, HebrewDef), '' = none }
 procedure ScanDictDir(const Dir: String; var Arr: TModEntries);   { the dictionaries in a module path: Sword zLD / RawLD, MySword .dct.mybible, theWord .dct.twm }
@@ -36,6 +44,37 @@ implementation
 
 uses
   SysUtils, Classes, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny, mkbiblecfg;
+
+function ModuleBaseName(const Spec: String): String;
+begin
+  Result := LowerCase(ChangeFileExt(ExtractFileName(ExcludeTrailingPathDelimiter(Spec)), ''));
+end;
+
+function SearchFallbackName: String;
+begin
+  Result := LowerCase(Trim(GetSetting('search.fallback', 'kjv')));
+  if Result = 'none' then Result := '';
+end;
+
+procedure SaveSearchFallback(const Name: String);
+begin
+  if Name = '' then PutSetting('search.fallback', 'none') else PutSetting('search.fallback', LowerCase(Name));
+end;
+
+function FindSearchFallback(const Arr: TModEntries): Integer;
+var
+  N: String;
+  i: Integer;
+begin
+  Result := -1;
+  N := SearchFallbackName;
+  if N = '' then Exit;
+  for i := 0 to High(Arr) do
+    if ModuleBaseName(Arr[i].Spec) = N then Exit(i);
+  if N = 'kjv' then
+    for i := 0 to High(Arr) do
+      if Copy(UpperCase(Arr[i].Disp), 1, 3) = 'KJV' then Exit(i);
+end;
 
 procedure AddModEntry(var Arr: TModEntries; const Disp, Spec: String);
 begin

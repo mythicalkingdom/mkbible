@@ -129,7 +129,7 @@ type
     Closed: array of TClosedTab;     { closed tabs, the last one closed at the end }
     DragFrom, DragX: Integer;
     TabDragging: Boolean;
-    ModMode: Integer;         { 0: the module list replaces the module of this tab, 1: opens the location in a new tab }
+    ModMode: Integer;         { 0: the module list replaces the module of this tab, 1: opens the location in a new tab, 2: chooses the search fallback Bible }
     PendB, PendC, PendV: Integer;
     PaneMenu: TPopupMenu;
     procedure ShowOnce(Sender: TObject);
@@ -204,7 +204,7 @@ type
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
     procedure MakeSuggestions(const Term: String);
-    function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer): Boolean;
+    function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String): Boolean;
     procedure ClampScroll;
     procedure Redraw;
     function AcquireBib(const Spec: String): AbsBibPtr;
@@ -1246,7 +1246,8 @@ begin
   if SrchRe = nil then SrchRe := TRegExpr.Create;
   try
     if (Flags and 4) <> 0 then P := Term else P := QuoteRegExprMetaChars(Term);
-    if (Flags and 2) <> 0 then P := '\b(?:' + P + ')\b';
+    if (Flags and 2) <> 0 then P := '\b(?:' + P + ')\b'
+    else if (Flags and 8) <> 0 then P := '\b(?:' + P + ')';
     SrchRe.ModifierI := (Flags and 1) = 0;
     SrchRe.Expression := P;
     SrchRe.Compile;
@@ -1274,7 +1275,7 @@ var
 begin
   SetLength(Spans, 0);
   N := 0;
-  if (Flags and 6) <> 0 then
+  if (Flags and 14) <> 0 then
     begin
     if not SrchCompile(Term, Flags) then begin Result := False; Exit; end;
     try
@@ -1289,7 +1290,7 @@ begin
     begin
     { plain text: every word or "phrase" of the term is marked (mkbibfind) }
     SplitFindTerm(Term, Items);
-    if FindMarks(S, Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Marks) then
+    if FindMarks(S, Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Marks, (Flags and 8) <> 0) then
       for P := 0 to High(Marks) do Add(Marks[P].P, Marks[P].L);
     end;
   Result := N > 0;
@@ -1978,9 +1979,10 @@ begin
   Vocab.Suggest(Term, HitSuggest);
 end;
 
-{ The King James words people think in: the verses of the KJV (when it is installed) that have what was searched for, with their
-  text in the open module, put in Hits.  False when there is no KJV, or no verse. }
-function TMainForm.KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer): Boolean;
+{ The words people think in (the King James, or the Bible chosen in Settings): the verses of that fallback module (when it is
+  installed) that have what was searched for, with their text in the open module, put in Hits.  False when there is no such
+  module, or no verse. }
+function TMainForm.KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String): Boolean;
 var
   Arr: TModEntries;
   Paths: TStringArray;
@@ -1992,18 +1994,19 @@ var
   H: THit;
 begin
   Result := False;
+  KName := '';
   if ((SrchFlags and 4) <> 0) or (Bib = nil) then Exit;
   Paths := LoadPaths;
   SetLength(Arr, 0);
   for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
-  Spec := '';
-  for i := 0 to High(Arr) do
-    if (LowerCase(ChangeFileExt(ExtractFileName(Arr[i].Spec), '')) = 'kjv') or (Copy(UpperCase(Arr[i].Disp), 1, 3) = 'KJV') then
-      begin Spec := Arr[i].Spec; Break; end;
-  if (Spec = '') or (Spec = ModSpec) then Exit;
+  i := FindSearchFallback(Arr);
+  if i < 0 then Exit;
+  Spec := Arr[i].Spec;
+  if Spec = ModSpec then Exit;
   K := AcquireBib(Spec);
   if K = nil then Exit;
   try
+    KName := K^.GetName;
     SetLength(Hits, 0);
     for B := B1 to B2 do
       begin
@@ -2018,7 +2021,7 @@ begin
           K^.SetRef(KB, C, V);
           T := K^.GetVerseText;
           TakePilcrow(T);
-          if Multi then Ok := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0) = Length(Items)
+          if Multi then Ok := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0, (SrchFlags and 8) <> 0) = Length(Items)
           else Ok := FindSpans(T, Term, SrchFlags, Spans);
           if not Ok then Continue;
           if not Bib^.SetRef(B, C, V) then Continue;
@@ -2050,10 +2053,10 @@ var
   AnyHits: array of THit;
   AnyCnt: array of Integer;
   SaveHits: array of THit;
-  SaveInfo: String;
+  SaveInfo, KName: String;
 begin
   if (Bib = nil) or (Term = '') then Exit;
-  if ((SrchFlags and 6) <> 0) and not SrchCompile(Term, SrchFlags) then
+  if ((SrchFlags and 14) <> 0) and not SrchCompile(Term, SrchFlags) then
     begin
     InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
     Exit;
@@ -2082,6 +2085,7 @@ begin
     if SrchScope = 3 then HitInfo := Bib^.GetBookName(CurBook);
     if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
     if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
+    if (SrchFlags and 8) <> 0 then HitInfo := HitInfo + ', word starts';
     if (SrchFlags and 4) <> 0 then HitInfo := HitInfo + ', regular expression';
     HitInfo := Trim(HitInfo);
     if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
@@ -2096,7 +2100,7 @@ begin
           TakePilcrow(T);
           if Multi then
             begin
-            Cnt := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0);
+            Cnt := FindCount(T, Items, (SrchFlags and 1) <> 0, (SrchFlags and 2) <> 0, (SrchFlags and 8) <> 0);
             if Cnt = 0 then Continue;
             H.B := B; H.C := C; H.V := V; H.Txt := T;
             if Cnt = Length(Items) then
@@ -2141,8 +2145,8 @@ begin
       begin
       SaveHits := Copy(Hits);
       SaveInfo := HitInfo;
-      if KjvFallback(Term, Multi, Items, B1, B2) then
-        HitInfo := 'found in the KJV, shown in ' + ModName
+      if KjvFallback(Term, Multi, Items, B1, B2, KName) then
+        HitInfo := 'found in ' + KName + ', shown in ' + ModName
       else
         begin
         Hits := SaveHits;
@@ -2239,6 +2243,17 @@ begin
     Screen.Cursor := crDefault;
   end;
   Pop.Items.Clear;
+  if ModMode = 2 then
+    begin
+    Mi := TMenuItem.Create(Pop);
+    if SearchFallbackName = '' then Mi.Caption := '✓  None: do not look in another Bible' else Mi.Caption := '    None: do not look in another Bible';
+    Mi.Tag := -1;
+    Mi.OnClick := @ModPicked;
+    Pop.Items.Add(Mi);
+    Mi := TMenuItem.Create(Pop);
+    Mi.Caption := '-';
+    Pop.Items.Add(Mi);
+    end;
   if Length(Mods) = 0 then
     begin
     Mi := TMenuItem.Create(Pop);
@@ -2256,11 +2271,12 @@ begin
       end;
     Mi := TMenuItem.Create(Pop);
     if i < NFav then Mi.Caption := '★  ' + Mods[i].Disp else Mi.Caption := Mods[i].Disp;
+    if (ModMode = 2) and (ModuleBaseName(Mods[i].Spec) = SearchFallbackName) then Mi.Caption := '✓  ' + Mods[i].Disp;
     Mi.Tag := i;
     Mi.OnClick := @ModPicked;
     Pop.Items.Add(Mi);
     end;
-  if ModMode = 1 then P := Mouse.CursorPos else P := BtnMod.ClientToScreen(Point(0, BtnMod.Height + 4));
+  if ModMode <> 0 then P := Mouse.CursorPos else P := BtnMod.ClientToScreen(Point(0, BtnMod.Height + 4));
   Pop.PopUp(P.X, P.Y);
 end;
 
@@ -2269,6 +2285,12 @@ var
   I: Integer;
 begin
   I := (Sender as TMenuItem).Tag;
+  if ModMode = 2 then
+    begin
+    ModMode := 0;
+    if I < 0 then SaveSearchFallback('') else SaveSearchFallback(ModuleBaseName(Mods[I].Spec));
+    Exit;
+    end;
   if ModMode = 1 then
     begin
     ModMode := 0;
@@ -2450,8 +2472,8 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19;
-  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43;
+  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 begin
@@ -2580,6 +2602,7 @@ begin
          Add(ScopeMark(i = SrchScope) + ScopeCaps[i], '', cmScope0 + i);
        Add('', '', 0);
        Add(CheckMark((SrchFlags and 1) <> 0) + 'Match case', '', cmCase);
+       Add(CheckMark((SrchFlags and 8) <> 0) + 'Word starts (own: own, owner)', '', cmStarts);
        Add(CheckMark((SrchFlags and 2) <> 0) + 'Whole words', '', cmWords);
        Add(CheckMark((SrchFlags and 4) <> 0) + 'Regular expression', '', cmRegex);
        end;
@@ -2589,6 +2612,8 @@ begin
        Add('Manage modules…', '', cmModules);
        Add('Reading font…', '', cmFont);
        Add('Strong''s dictionaries…', '', cmStrongs);
+       if SearchFallbackName = '' then Add('Search fallback Bible: none…', '', cmFallback)
+       else Add('Search fallback Bible: ' + UpperCase(SearchFallbackName) + '…', '', cmFallback);
        Add('', '', 0);
        if CopyNums then Add('Copy with verse numbers: on', '', cmCopyNums) else Add('Copy with verse numbers: off', '', cmCopyNums);
        end;
@@ -2692,6 +2717,7 @@ begin
     cmReopenTab: ReopenTab;
     cmPaths: DoPaths;
     cmDownload: DoDownload;
+    cmFallback: begin ModMode := 2; ShowModList; end;
     cmPin: if ModSpec <> '' then ToggleFavorite(ModSpec);
     cmCopySel: CopyClick(nil);
     cmCopyChap: CopyChapter;
@@ -2727,10 +2753,11 @@ begin
         end;
       end;
     cmFind: begin SearchEd.SetFocus; SearchEd.SelectAll; end;
-    cmScope0..cmScope0 + 3, cmCase, cmWords, cmRegex:
+    cmScope0..cmScope0 + 3, cmCase, cmWords, cmRegex, cmStarts:
       begin
       if Cmd = cmCase then SrchFlags := SrchFlags xor 1
-      else if Cmd = cmWords then SrchFlags := SrchFlags xor 2
+      else if Cmd = cmWords then begin SrchFlags := SrchFlags xor 2; SrchFlags := SrchFlags and not 8; end
+      else if Cmd = cmStarts then begin SrchFlags := SrchFlags xor 8; SrchFlags := SrchFlags and not 2; end
       else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
       else SrchScope := Cmd - cmScope0;
       PutSetting('gui.search.scope', IntToStr(SrchScope));

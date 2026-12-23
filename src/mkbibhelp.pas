@@ -13,12 +13,14 @@ unit mkbibhelp;
 
 interface
 
-uses SysUtils, Classes, MKBibAbs, mkbiblepass;
+uses SysUtils, Classes, MKBibAbs, mkbiblepass, mkbibfuzzy;
 
 const
   HelperName = 'MKBible Helper';          { stored in every document that uses it: never change it }
   ActionInsert = 'insert-verse';
   ActionStrongs = 'insert-strongs';
+  ActionFind = 'search-verse';
+  MaxFindHits = 50;                       { the most the picker lists: refine the search past that }
 
 type
   THelperOpts = record
@@ -46,6 +48,9 @@ type
   { overrides from the command line (tests, scripts) }
   THelperOver = record
     Module, Ref, Numbers, Layout, RefPos: String;
+    Query, Pick, Scope: String;   { search: the words, which hits to take (1,3 or all), all / ot / nt }
+    Starts, Words, CaseOn: Boolean;
+    Max: Integer;
     Number, Parts: String;        { Strong's: the number (G26) and the parts: any of pron, origin, usage, or none }
   end;
 
@@ -64,6 +69,36 @@ type
     Edit: Boolean;
   end;
   TStrongsPicker = function(var P: TStrongsPick): Boolean;     { False = cancelled }
+
+{ ---- finding verses by their words ---- }
+type
+  THelpVerse = record B, C, V: Integer; end;
+  THelpVerses = array of THelpVerse;
+
+  THelpHit = record
+    B, C, V: Integer;
+    Ref, Txt: String;               { 'Matthew 5:3' and the verse }
+  end;
+  THelpFind = record
+    Hits: array of THelpHit;
+    Truncated: Boolean;             { more than were listed }
+    AnyWord: Boolean;               { no verse has all the words: these have some of them }
+    ViaFallback: Boolean;           { nothing in the module itself: the verses of the fallback Bible (the King James) }
+    FallbackName: String;
+    ModLabel: String;               { the module as the user knows it: NKJV }
+    Suggestions: TSuggestions;      { "did you mean" }
+    Err: String;
+  end;
+
+  { what the search window is given and returns }
+  TFindPick = record
+    Module, RefText, Query: String;
+    Scope: Integer;                 { 0 the whole Bible, 1 Old Testament, 2 New Testament }
+    CaseSens, Whole, Starts: Boolean;
+    Opts: THelperOpts;
+    Edit: Boolean;
+  end;
+  TFindPicker = function(const Mods: THelpMods; var P: TFindPick): Boolean;      { False = cancelled }
 
 function DescribeJson: String;
 
@@ -85,6 +120,19 @@ function DefaultOpts: THelperOpts;
 function LoadHelperSetting(const Key, Def: String): String;
 procedure SaveHelperSetting(const Key, Value: String);
 
+{ the verses of a module that have the words (the fallback Bible and spelling suggestions when it has none); False when
+  the search cannot be done (R.Err says why) }
+function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts: Boolean;
+  Max: Integer; out R: THelpFind): Boolean;
+{ the verses a reference such as "Matthew 5:3-6; Psalm 23:1" stands for (at most 300) }
+function VersesOfRef(const Mods: THelpMods; const ModName, RefText: String; out V: THelpVerses): Boolean;
+{ "Matthew 5:3-6; Psalm 23:1" from verses in Bible order (neighbours become a range) }
+function RefTextOf(const V: THelpVerses): String;
+{ the answer to "run search-verse" }
+function RunFind(const Request: String; const Over: THelperOver; Picker: TFindPicker; out Answer: String): Integer;
+{ "mkbiblehelper search": the hits as one JSON answer, for any program }
+function SearchAnswer(const Term, ModName: String; const Over: THelperOver): String;
+
 { the answer to "run insert-verse"; the exit code of the program (0 even for a cancel) }
 function RunInsert(const Request: String; const Over: THelperOver; Picker: TPicker; out Answer: String): Integer;
 
@@ -101,7 +149,7 @@ function CancelAnswer: String;
 
 implementation
 
-uses StrUtils, fpjson, jsonparser, MKBibMod, MKBibAny, MKBibDic, MKDicAny, mkbiblescan, mkbibtext;
+uses StrUtils, fpjson, jsonparser, MKBibMod, MKBibAny, MKBibDic, MKDicAny, mkbiblescan, mkbibtext, mkbibsearch;
 
 { ---------------------------------------------------------------- answers }
 
@@ -139,6 +187,11 @@ begin
   A := TJSONObject.Create;
   A.Add('id', ActionInsert);
   A.Add('label', 'Bible Verse...');
+  A.Add('edit', True);
+  L.Add(A);
+  A := TJSONObject.Create;
+  A.Add('id', ActionFind);
+  A.Add('label', 'Find Bible Verse...');
   A.Add('edit', True);
   L.Add(A);
   A := TJSONObject.Create;
@@ -740,6 +793,403 @@ begin
     if B <> nil then begin B^.CloseBible; FreeBibObj(B); end;
     Parsed.Free;
   end;
+end;
+
+{ ---------------------------------------------------------------- finding verses }
+
+var
+  VocabOwner: String = '';
+  VocabWords: TVocab = nil;
+
+{ the words of a module, collected the first time (for "did you mean") and kept while the same module is searched }
+function VocabOf(const ModName: String; B: AbsBibPtr): TVocab;
+var Bk, C, V: Integer;
+begin
+  if (VocabWords <> nil) and (VocabOwner = ModName) then Exit(VocabWords);
+  FreeAndNil(VocabWords);
+  VocabWords := TVocab.Create;
+  VocabOwner := ModName;
+  for Bk := 1 to B^.GetBookCount do
+    for C := 1 to B^.GetChapterCount(Bk) do
+      for V := 1 to B^.GetVerseCount(Bk, C) do
+        if B^.SetRef(Bk, C, V) then VocabWords.AddText(B^.GetVerseText);
+  Result := VocabWords;
+end;
+
+function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts: Boolean;
+  Max: Integer; out R: THelpFind): Boolean;
+var
+  Mi, Fi, i: Integer;
+  B, Via: AbsBibPtr;
+  O: TSearchOpts;
+  SR, SV: TSearchResult;
+  FbName: String;
+begin
+  Result := False;
+  SetLength(R.Hits, 0);
+  SetLength(R.Suggestions, 0);
+  R.Truncated := False; R.AnyWord := False; R.ViaFallback := False; R.FallbackName := ''; R.Err := ''; R.ModLabel := ModName;
+  Mi := FindModule(Mods, ModName);
+  if Mi < 0 then begin R.Err := 'Choose a module.'; Exit; end;
+  R.ModLabel := Abbrev(Mods[Mi].Name);
+  if Trim(Term) = '' then begin R.Err := 'Type some words to look for.'; Exit; end;
+  B := NewBibObj(Mods[Mi].Spec);
+  try
+    if B^.OpenBible <> bibOk then begin R.Err := 'The module cannot be opened.'; Exit; end;
+    try
+      O := DefaultSearchOpts;
+      O.Scope := Scope; O.CaseSens := CaseSens; O.Whole := Whole; O.Starts := Starts;
+      O.Max := Max;
+      SearchBible(B, Term, O, SR);
+      if SR.Err <> '' then begin R.Err := SR.Err; Exit; end;
+      if (Length(SR.Hits) = 0) or SR.AnyWord then
+      begin
+        { the words people think in: the King James, or the Bible chosen in mkbible's Settings }
+        FbName := LowerCase(Trim(MkbibleSetting('search.fallback', 'kjv')));
+        Fi := -1;
+        if FbName <> 'none' then
+          for i := 0 to High(Mods) do if LowerCase(Mods[i].Name) = FbName then Fi := i;
+        if (Fi >= 0) and (Fi <> Mi) then
+        begin
+          Via := NewBibObj(Mods[Fi].Spec);
+          try
+            if Via^.OpenBible = bibOk then
+            begin
+              try
+                SearchBibleVia(B, Via, Term, O, SV);
+                if Length(SV.Hits) > 0 then
+                begin
+                  SR := SV;
+                  R.ViaFallback := True;
+                  R.FallbackName := Abbrev(Mods[Fi].Name);
+                end;
+              finally
+                Via^.CloseBible;
+              end;
+            end;
+          finally
+            FreeBibObj(Via);
+          end;
+        end;
+        if (not R.ViaFallback) and (not O.Regex) then
+          VocabOf(Mods[Mi].Name, B).Suggest(Term, R.Suggestions);
+      end;
+      R.Truncated := SR.Truncated;
+      R.AnyWord := SR.AnyWord;
+      SetLength(R.Hits, Length(SR.Hits));
+      for i := 0 to High(SR.Hits) do
+      begin
+        R.Hits[i].B := SR.Hits[i].B; R.Hits[i].C := SR.Hits[i].C; R.Hits[i].V := SR.Hits[i].V;
+        R.Hits[i].Txt := SR.Hits[i].Txt;
+        R.Hits[i].Ref := DisplayBookName(SR.Hits[i].B) + ' ' + IntToStr(SR.Hits[i].C) + ':' + IntToStr(SR.Hits[i].V);
+      end;
+      Result := True;
+    finally
+      B^.CloseBible;
+    end;
+  finally
+    FreeBibObj(B);
+  end;
+end;
+
+function VersesOfRef(const Mods: THelpMods; const ModName, RefText: String; out V: THelpVerses): Boolean;
+var
+  Mi, i, j: Integer;
+  B: AbsBibPtr;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Trunc: Boolean;
+  Err: String;
+begin
+  Result := False;
+  SetLength(V, 0);
+  Mi := FindModule(Mods, ModName);
+  if (Mi < 0) or (Trim(RefText) = '') then Exit;
+  B := NewBibObj(Mods[Mi].Spec);
+  try
+    if B^.OpenBible <> bibOk then Exit;
+    try
+      if not ParseRefs(B, RefText, 20, Ranges, Err) then Exit;
+      CollectVerses(B, Ranges, 300, Res, Trunc);
+      for i := 0 to High(Res) do
+        for j := 0 to High(Res[i].Verses) do
+        begin
+          SetLength(V, Length(V) + 1);
+          V[High(V)].B := Ranges[i].Book; V[High(V)].C := Res[i].Verses[j].Chapter; V[High(V)].V := Res[i].Verses[j].Verse;
+        end;
+      Result := Length(V) > 0;
+    finally
+      B^.CloseBible;
+    end;
+  finally
+    FreeBibObj(B);
+  end;
+end;
+
+function RefTextOf(const V: THelpVerses): String;
+var
+  i, First: Integer;
+
+  procedure Flush(From, Upto: Integer);
+  var S: String;
+  begin
+    S := DisplayBookName(V[From].B) + ' ' + IntToStr(V[From].C) + ':' + IntToStr(V[From].V);
+    if Upto > From then S := S + '-' + IntToStr(V[Upto].V);
+    if Result <> '' then Result := Result + '; ';
+    Result := Result + S;
+  end;
+
+begin
+  Result := '';
+  First := 0;
+  for i := 1 to Length(V) do
+    if (i = Length(V)) or (V[i].B <> V[i - 1].B) or (V[i].C <> V[i - 1].C) or (V[i].V <> V[i - 1].V + 1) then
+    begin
+      Flush(First, i - 1);
+      First := i;
+    end;
+end;
+
+function ScopeNumber(const S: String): Integer;
+begin
+  if (S = 'ot') or (S = '1') then Result := 1
+  else if (S = 'nt') or (S = '2') then Result := 2
+  else Result := 0;
+end;
+
+function RunFind(const Request: String; const Over: THelperOver; Picker: TFindPicker; out Answer: String): Integer;
+var
+  Req, Data, Opt, Srch, Out, Dt, S2: TJSONObject;
+  Parsed, Ans: TJSONData;
+  Pick: TFindPick;
+  Mods: THelpMods;
+  Mi, i, N: Integer;
+  R: THelpFind;
+  Ov: THelperOver;
+  Mode, Sel, Err, Tok, Lst: String;
+  Chosen: THelpVerses;
+  Idx: TStringList;
+begin
+  Result := 0;
+  Parsed := nil; Req := nil; Data := nil; Ans := nil;
+  try
+    if Trim(Request) <> '' then
+      try Parsed := GetJSON(Request); except Parsed := nil; end;
+    if (Parsed <> nil) and (Parsed.JSONType = jtObject) then Req := TJSONObject(Parsed);
+    Mode := 'new'; Sel := '';
+    if Req <> nil then
+    begin
+      Mode := Req.Get('mode', 'new');
+      Sel := Trim(Req.Get('selection', ''));
+      if Req.Find('data') <> nil then if Req.Find('data').JSONType = jtObject then Data := TJSONObject(Req.Find('data'));
+    end;
+    Mods := ListModules;
+    if Length(Mods) = 0 then
+    begin
+      Answer := ErrorAnswer('No Bible modules found. Open MKBible and use Settings, Download modules... first.');
+      Exit;
+    end;
+
+    { what to start from: the stored choice when editing, else the selection and the last search }
+    Pick.Opts := DefaultOpts;
+    Pick.Edit := (Mode = 'edit') and (Data <> nil);
+    Pick.Module := LoadHelperSetting('module', '');
+    Pick.Query := Sel;
+    Pick.RefText := '';
+    Pick.Scope := ScopeNumber(LoadHelperSetting('find.scope', 'all'));
+    Pick.CaseSens := LoadHelperSetting('find.case', 'no') = 'yes';
+    Pick.Whole := LoadHelperSetting('find.words', 'no') = 'yes';
+    Pick.Starts := LoadHelperSetting('find.starts', 'no') = 'yes';
+    if Pick.Edit then
+    begin
+      Pick.Module := Data.Get('module', Pick.Module);
+      Pick.RefText := Data.Get('ref', '');
+      if (Data.Find('options') <> nil) and (Data.Find('options').JSONType = jtObject) then
+      begin
+        Opt := TJSONObject(Data.Find('options'));
+        Pick.Opts.Numbers := Opt.Get('numbers', Pick.Opts.Numbers);
+        Pick.Opts.Layout := Opt.Get('layout', Pick.Opts.Layout);
+        Pick.Opts.RefPos := Opt.Get('refpos', Pick.Opts.RefPos);
+      end;
+      if (Data.Find('search') <> nil) and (Data.Find('search').JSONType = jtObject) then
+      begin
+        Srch := TJSONObject(Data.Find('search'));
+        Pick.Query := Srch.Get('query', '');
+        Pick.Scope := Srch.Get('scope', 0);
+        Pick.CaseSens := Srch.Get('case', False);
+        Pick.Whole := Srch.Get('words', False);
+        Pick.Starts := Srch.Get('starts', False);
+      end;
+    end;
+    if Over.Module <> '' then Pick.Module := Over.Module;
+    if Over.Query <> '' then Pick.Query := Over.Query;
+    if Over.Scope <> '' then Pick.Scope := ScopeNumber(Over.Scope);
+    if Over.Starts then Pick.Starts := True;
+    if Over.Words then Pick.Whole := True;
+    if Over.CaseOn then Pick.CaseSens := True;
+    if Over.Numbers <> '' then Pick.Opts.Numbers := Over.Numbers;
+    if Over.Layout <> '' then Pick.Opts.Layout := Over.Layout;
+    if Over.RefPos <> '' then Pick.Opts.RefPos := Over.RefPos;
+    if (Over.Module <> '') and (FindModule(Mods, Over.Module) < 0) then
+    begin
+      Answer := ErrorAnswer('The module ' + Over.Module + ' is not installed on this computer.');
+      Exit;
+    end;
+    if FindModule(Mods, Pick.Module) < 0 then
+    begin
+      if Pick.Edit and (Pick.Module <> '') and (not Assigned(Picker)) then
+      begin
+        Answer := ErrorAnswer('The module ' + Pick.Module + ' is not installed on this computer.');
+        Exit;
+      end;
+      Pick.Module := Mods[0].Name;
+    end;
+
+    { the choice }
+    if Assigned(Picker) then
+    begin
+      if not Picker(Mods, Pick) then begin Answer := CancelAnswer; Exit; end;
+    end
+    else if Pick.Edit and (Over.Query = '') then
+      { a script that changes a stored search: the stored verses stay }
+    else
+    begin
+      if Trim(Pick.Query) = '' then
+      begin
+        Answer := ErrorAnswer('No words to look for. Select some words in the document first (for example charity).');
+        Exit;
+      end;
+      if not FindVerses(Mods, Pick.Module, Pick.Query, Pick.Scope, Pick.CaseSens, Pick.Whole, Pick.Starts, MaxFindHits, R) then
+      begin
+        Answer := ErrorAnswer(R.Err);
+        Exit;
+      end;
+      if Length(R.Hits) = 0 then
+      begin
+        Answer := ErrorAnswer('No verse has these words.');
+        Exit;
+      end;
+      { which of the hits (the numbers in the order of the list, or all) }
+      Lst := LowerCase(Trim(Over.Pick));
+      if Lst = '' then Lst := '1';
+      Idx := TStringList.Create;
+      try
+        if Lst = 'all' then
+          for i := 1 to Length(R.Hits) do Idx.Add(IntToStr(i))
+        else
+        begin
+          Idx.Delimiter := ','; Idx.StrictDelimiter := True; Idx.DelimitedText := Lst;
+        end;
+        N := 0;
+        SetLength(Chosen, 0);
+        for i := 0 to Idx.Count - 1 do
+        begin
+          Tok := Trim(Idx[i]);
+          if (StrToIntDef(Tok, 0) < 1) or (StrToIntDef(Tok, 0) > Length(R.Hits)) then
+          begin
+            Answer := ErrorAnswer('There is no hit number ' + Tok + ' (the search found ' + IntToStr(Length(R.Hits)) + ').');
+            Exit;
+          end;
+          SetLength(Chosen, N + 1);
+          Chosen[N].B := R.Hits[StrToInt(Tok) - 1].B; Chosen[N].C := R.Hits[StrToInt(Tok) - 1].C; Chosen[N].V := R.Hits[StrToInt(Tok) - 1].V;
+          Inc(N);
+        end;
+      finally
+        Idx.Free;
+      end;
+      Pick.RefText := RefTextOf(Chosen);
+    end;
+
+    { the insert action does the rest: the quote of the chosen verses }
+    Ov := Over;
+    Ov.Module := Pick.Module;
+    Ov.Ref := Pick.RefText;
+    Ov.Numbers := Pick.Opts.Numbers;
+    Ov.Layout := Pick.Opts.Layout;
+    Ov.RefPos := Pick.Opts.RefPos;
+    Result := RunInsert('{"mode":"new"}', Ov, nil, Answer);
+    Ans := GetJSON(Answer);
+    if (Ans.JSONType = jtObject) and TJSONObject(Ans).Get('ok', False) then
+    begin
+      { what was searched for, so that Change starts from it }
+      Out := TJSONObject(Ans);
+      Dt := TJSONObject(Out.Find('data'));
+      S2 := TJSONObject.Create;
+      S2.Add('query', Pick.Query);
+      S2.Add('scope', Pick.Scope);
+      S2.Add('starts', Pick.Starts);
+      S2.Add('words', Pick.Whole);
+      S2.Add('case', Pick.CaseSens);
+      Dt.Add('search', S2);
+      Answer := Out.AsJSON;
+      if Assigned(Picker) then
+      begin
+        SaveHelperSetting('module', Pick.Module);
+        SaveHelperSetting('numbers', Pick.Opts.Numbers);
+        SaveHelperSetting('layout', Pick.Opts.Layout);
+        SaveHelperSetting('refpos', Pick.Opts.RefPos);
+        if Pick.Scope = 1 then SaveHelperSetting('find.scope', 'ot') else if Pick.Scope = 2 then SaveHelperSetting('find.scope', 'nt')
+        else SaveHelperSetting('find.scope', 'all');
+        SaveHelperSetting('find.case', IfThen(Pick.CaseSens, 'yes', 'no'));
+        SaveHelperSetting('find.words', IfThen(Pick.Whole, 'yes', 'no'));
+        SaveHelperSetting('find.starts', IfThen(Pick.Starts, 'yes', 'no'));
+      end;
+    end;
+  finally
+    Ans.Free;
+    Parsed.Free;
+  end;
+end;
+
+function SearchAnswer(const Term, ModName: String; const Over: THelperOver): String;
+var
+  Mods: THelpMods;
+  R: THelpFind;
+  O, H: TJSONObject;
+  L: TJSONArray;
+  Name: String;
+  i, Max: Integer;
+begin
+  Mods := ListModules;
+  Name := ModName;
+  if Name = '' then Name := LoadHelperSetting('module', '');
+  if (Length(Mods) > 0) and (FindModule(Mods, Name) < 0) then
+  begin
+    if ModName <> '' then begin Result := ErrorAnswer('The module ' + ModName + ' is not installed on this computer.'); Exit; end;
+    Name := Mods[0].Name;
+  end;
+  Max := Over.Max;
+  if Max < 1 then Max := MaxFindHits;
+  if Max > 300 then Max := 300;
+  if not FindVerses(Mods, Name, Term, ScopeNumber(Over.Scope), Over.CaseOn, Over.Words, Over.Starts, Max, R) then
+  begin
+    Result := ErrorAnswer(R.Err);
+    Exit;
+  end;
+  O := TJSONObject.Create;
+  O.Add('ok', True);
+  O.Add('module', Name);
+  O.Add('query', Term);
+  O.Add('count', Length(R.Hits));
+  O.Add('truncated', R.Truncated);
+  O.Add('anyWord', R.AnyWord);
+  if R.ViaFallback then O.Add('fallback', R.FallbackName) else O.Add('fallback', TJSONNull.Create);
+  L := TJSONArray.Create;
+  for i := 0 to High(R.Suggestions) do L.Add(R.Suggestions[i]);
+  O.Add('suggestions', L);
+  L := TJSONArray.Create;
+  for i := 0 to High(R.Hits) do
+  begin
+    H := TJSONObject.Create;
+    H.Add('ref', R.Hits[i].Ref);
+    H.Add('book', R.Hits[i].B);
+    H.Add('chapter', R.Hits[i].C);
+    H.Add('verse', R.Hits[i].V);
+    H.Add('text', R.Hits[i].Txt);
+    L.Add(H);
+  end;
+  O.Add('hits', L);
+  Result := JsonOf(O);
 end;
 
 { ---------------------------------------------------------------- Strong's }

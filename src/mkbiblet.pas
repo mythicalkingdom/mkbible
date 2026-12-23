@@ -38,6 +38,7 @@ const
   cmClearHi     = 12;
   cmColors      = 13;
   cmCase        = 14;
+  cmFallback    = 99;
   cmRegex       = 15;
   MaxHits       = 5000;
   BibOTBooksN   = 39;
@@ -110,12 +111,14 @@ begin
   SetLength(Menus[3].Items, 1);
   Menus[3].Items[0].Text := '&Copy Chapter  Alt+C'; Menus[3].Items[0].Cmd := cmCopy;
   Menus[4].Title := 'Se&ttings';
-  SetLength(Menus[4].Items, 3);
+  SetLength(Menus[4].Items, 4);
   if SearchCase then CaseMark := '[x]' else CaseMark := '[ ]';
   Menus[4].Items[0].Text := '&Colors...';                         Menus[4].Items[0].Cmd := cmColors;
   Menus[4].Items[1].Text := CaseMark + ' Case &Sensitive Search'; Menus[4].Items[1].Cmd := cmCase;
   if SearchRegex then CaseMark := '[x]' else CaseMark := '[ ]';
   Menus[4].Items[2].Text := CaseMark + ' &Regular Expression Search'; Menus[4].Items[2].Cmd := cmRegex;
+  if SearchFallbackName = '' then CaseMark := 'none' else CaseMark := UpperCase(SearchFallbackName);
+  Menus[4].Items[3].Text := 'Search &Fallback Bible (' + CaseMark + ')...'; Menus[4].Items[3].Cmd := cmFallback;
   Menus[5].Title := '&Help';
   SetLength(Menus[5].Items, 2);
   Menus[5].Items[0].Text := '&Keys  F1'; Menus[5].Items[0].Cmd := cmKeys;
@@ -756,9 +759,9 @@ begin
     end;
 end;
 
-{ The King James words people think in: the verses of the KJV (when it is installed) that have all the words, with their text
+{ The words people think in (the King James, or the Bible chosen in Settings): the verses of the fallback module (when it is installed) that have all the words, with their text
   in the open module, as the hits.  False when there is no KJV, or no verse (the hits are then as they were). }
-function KjvFallback(const Term: String; Scope: Integer): Boolean;
+function KjvFallback(const Term: String; Scope: Integer; out KName: String): Boolean;
 var
   Arr: TModEntries;
   Items: TFindItems;
@@ -768,18 +771,19 @@ var
   NewHits: array of THit;
 begin
   Result := False;
+  KName := '';
   if SearchRegex or (Bib = nil) then Exit;
   SetLength(Arr, 0);
   for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
-  Spec := '';
-  for i := 0 to High(Arr) do
-    if (LowerCase(ChangeFileExt(ExtractFileName(Arr[i].Spec), '')) = 'kjv') or (Copy(UpperCase(Arr[i].Disp), 1, 3) = 'KJV') then
-      begin Spec := Arr[i].Spec; Break; end;
-  if (Spec = '') or (Spec = ModSpec) then Exit;
+  i := FindSearchFallback(Arr);
+  if i < 0 then Exit;
+  Spec := Arr[i].Spec;
+  if Spec = ModSpec then Exit;
   K := NewBibObj(Spec);
   if K = nil then Exit;
   try
     if K^.OpenBible <> bibOk then Exit;
+    KName := K^.GetName;
     SplitFindTerm(Term, Items);
     B1 := 1; B2 := Bib^.GetBookCount;
     case Scope of
@@ -823,9 +827,28 @@ begin
   end;
 end;
 
+{ Settings, Search Fallback Bible: the module a search looks in when the open one has no verse with the words }
+procedure DoFallbackSetting;
+var
+  Arr: TModEntries;
+  Items: array of String;
+  i, Sel, Cur: Integer;
+begin
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  SetLength(Items, Length(Arr) + 1);
+  Items[0] := 'None: do not look in another Bible';
+  for i := 0 to High(Arr) do Items[i + 1] := Arr[i].Disp;
+  Cur := FindSearchFallback(Arr) + 1;
+  Sel := PickList('Search fallback Bible', Items, Cur, @RedrawScreen);
+  if Sel < 0 then Exit;
+  if Sel = 0 then SaveSearchFallback('') else SaveSearchFallback(ModuleBaseName(Arr[Sel - 1].Spec));
+  BuildMenus;
+end;
+
 procedure DoFind;
 var
-  S, Err, Sug: String;
+  S, Err, Sug, KName: String;
   Scopes: array of String;
   sc: Integer;
 begin
@@ -851,10 +874,10 @@ begin
     end;
   HiRegex := SearchRegex;
   HiCase := SearchCase;
-  if ((HitCount = 0) or HitsAnyWord) and KjvFallback(S, sc) then
+  if ((HitCount = 0) or HitsAnyWord) and KjvFallback(S, sc, KName) then
     begin
     HitsAnyWord := False;
-    StatusMsg := 'No verse has these words; these verses of the KJV do, shown here in this module.';
+    StatusMsg := 'No verse has these words; these verses of ' + KName + ' do, shown here in this module.';
     ShowResults;
     Exit;
     end;
@@ -948,6 +971,7 @@ begin
     cmColors: DoColors;
     cmCase: ToggleCase;
     cmRegex: ToggleRegex;
+    cmFallback: DoFallbackSetting;
   end;
 end;
 

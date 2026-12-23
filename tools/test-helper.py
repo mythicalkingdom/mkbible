@@ -112,7 +112,69 @@ if a and a.get('ok'):
     check('strongs: a selection that is no number is an error', n and n['ok'] is False, raw[:200])
 else:
     print('skipped: no Strong\'s dictionaries (' + raw[:100] + ')')
-check('describe lists both actions', [x['id'] for x in d['actions']] == ['insert-verse', 'insert-strongs'], d)
+
+# ---- finding verses by their words: the search command (any program) and the search-verse action
+import re
+def search(*args):
+    code, a, raw, err = run(['search'] + list(args))
+    return a
+kj = next((m for m in mods if m.lower() == 'kjv'), None)
+if kj:
+    a = search('love', '--module', kj, '--max', '5')
+    check('search: ok, five hits, truncated', a and a['ok'] and a['count'] == 5 and a['truncated'] is True, a)
+    h0 = a['hits'][0] if a else {}
+    check('search: a hit has ref, book, chapter, verse and text', set(h0) == {'ref', 'book', 'chapter', 'verse', 'text'} and 'love' in h0['text'].lower(), h0)
+    anywhere = search('own', '--module', kj, '--max', '300')
+    starts = search('own', '--module', kj, '--max', '300', '--starts')
+    whole = search('own', '--module', kj, '--max', '300', '--words')
+    check('search: anywhere finds down / known inside words', any(re.search('own', x['text'], re.I) and not re.search(r'\bown', x['text'], re.I) for x in anywhere['hits']), anywhere['count'])
+    check('search: --starts only word starts (own, owner)', starts['count'] > 0 and all(re.search(r'\bown', x['text'], re.I) for x in starts['hits']) and any(re.search(r'\bown[a-z]', x['text'], re.I) for x in starts['hits']), starts['count'])
+    check('search: --words only whole words, fewer than --starts', whole['count'] > 0 and all(re.search(r'\bown\b', x['text'], re.I) for x in whole['hits']) and whole['count'] <= starts['count'])
+    case = search('LORD', '--module', kj, '--max', '20', '--case')
+    check('search: --case', case['count'] > 0 and all('LORD' in x['text'] for x in case['hits']))
+    ot = search('Jesus', '--module', kj, '--scope', 'ot')
+    nt = search('Jesus', '--module', kj, '--scope', 'nt', '--max', '5')
+    check('search: scope ot has no Jesus (but Jehoshua), nt has', nt['count'] == 5 and all(x['book'] >= 40 for x in nt['hits']) and all(x['book'] <= 39 for x in ot['hits']), (ot['count'], nt['count']))
+    a = search('Pharisee Zebulun', '--module', kj, '--max', '5')
+    check('search: no verse has both words: the verses with one, anyWord', a['ok'] and a['anyWord'] is True and a['count'] > 0, a)
+    a = search('Nebuchadnezer', '--module', kj)
+    check('search: a misspelled name gives suggestions', a['ok'] and a['count'] == 0 and 'Nebuchadnezzar' in a['suggestions'], a)
+    a = search('Pharisee Moeses', '--module', kj, '--max', '3')
+    check('search: a misspelled word of two', 'Pharisee Moses' in a['suggestions'], a)
+    a = search('"in the beginning" God', '--module', kj, '--max', '3')
+    check('search: a quoted phrase', a['ok'] and a['count'] > 0 and all('in the beginning' in x['text'].lower() for x in a['hits']), a)
+nk = next((m for m in mods if m.lower() in ('nkjv', 'esv', 'nasb1995', 'csb')), None)
+if nk and kj:
+    a = search('charity', '--module', nk, '--max', '3')
+    check('search: %s has no charity, the fallback KJV does, shown with %s text' % (nk, nk), a['ok'] and a['fallback'] == kj.upper() and a['count'] == 3 and all('charity' not in x['text'].lower() for x in a['hits']), a)
+a = search('', '--module', mod)
+code, a2, raw, err = run(['search', 'xyzzyqk', '--module', 'NoSuchModule99'])
+check('search: an unknown module is an error', a2 and a2['ok'] is False and 'NoSuchModule99' in a2['error'], raw[:200])
+
+if kj:
+    s1 = search('Zebulun', '--module', kj, '--max', '50')
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'Zebulun', '--pick', '1,2,3'], {'mode': 'new'})
+    check('search-verse: ok', code == 0 and a and a['ok'], raw[:200])
+    if a and a.get('ok'):
+        picked = s1['hits'][:3]
+        check('search-verse: the answer is the quote of the chosen verses (their references are there)', all(h['text'][:20] in text(a) for h in picked), text(a)[:200])
+        check('search-verse: the data keeps the search', a['data']['search'] == {'query': 'Zebulun', 'scope': 0, 'starts': False, 'words': False, 'case': False}, a['data'])
+        code, b, raw, err = run(['run', 'search-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
+        check('search-verse edit: the stored data gives the same text', b and b['ok'] and b['paragraphs'] == a['paragraphs'] and b['data']['search'] == a['data']['search'], raw[:200])
+        code, c, raw, err = run(['run', 'insert-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
+        check('search-verse data also opens in insert-verse', c and c['ok'] and c['paragraphs'] == a['paragraphs'], raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'love one another', '--pick', 'all', '--numstyle', 'x'], {'mode': 'new'})
+    check('search-verse: pick all, verse numbers are styled runs', a and a['ok'] and any(r.get('style') == 'Verse Number' for p in a['paragraphs'] for r in p['runs']), raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'Zebulun', '--pick', '999'], {'mode': 'new'})
+    check('search-verse: a hit number that is not there is an error', a and a['ok'] is False and '999' in a['error'], raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'xyzzyqkw'], {'mode': 'new'})
+    check('search-verse: no verse is an error', a and a['ok'] is False, raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj], {'mode': 'new', 'selection': 'Zebulun'})
+    check('search-verse: the selection is the words', a and a['ok'] and a['data']['search']['query'] == 'Zebulun', raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj], {'mode': 'new'})
+    check('search-verse: no words is an error that says so', a and a['ok'] is False and 'words' in a['error'].lower(), raw[:200])
+else: print('skipped: no KJV for the search tests')
+check('describe lists the three actions', [x['id'] for x in d['actions']] == ['insert-verse', 'search-verse', 'insert-strongs'], d)
 check('mkbible.cfg is untouched', digest() == before)
 print('%d failed' % fails)
 sys.exit(1 if fails else 0)

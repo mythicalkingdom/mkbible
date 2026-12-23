@@ -146,6 +146,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val bibles = remember { HashMap<String, Bible>() }     // opened modules, shared by all tabs
     var curBible by remember { mutableStateOf<Bible?>(null) }
     var curModule by remember { mutableStateOf("") }
+    var fallback by remember { mutableStateOf(prefs.getString("searchFallback", "KJV") ?: "KJV") }     // the module name, "none" = no fallback
     var message by remember { mutableStateOf<String?>(null) }
     var book by remember { mutableIntStateOf(tabs[active].book) }
     var chap by remember { mutableIntStateOf(tabs[active].chap) }
@@ -562,7 +563,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     if (aidsScreen) AidsScreen(aids, bible, dark, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
-    if (settings) SettingsDialog(look, dark, lexicons, onLook) { settings = false }
+    if (settings) SettingsDialog(look, dark, lexicons, mods, fallback, { fallback = it; prefs.edit().putString("searchFallback", it).apply() }, onLook) { settings = false }
     if (firstRun) FirstRunScreen(store, { firstRun = false; prefs.edit().putBoolean("firstRunPending", false).putBoolean("firstRunDone", true).apply() }) {
         mods = store.list(); comms = store.listCommentaries(); lexicons.reset()
     }
@@ -586,9 +587,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })
     }
     if (picking) Picker(bible, { picking = false }) { bk, ch, v -> go(bk, ch, v); picking = false }
-    // the KJV (if it is installed) as the second place to look when a search finds nothing
-    val kjvForSearch = if (searching && !curModule.startsWith("KJV", true)) mods.firstOrNull { it.name.equals("KJV", true) || it.label.equals("KJV", true) }
-        ?.let { bibleFor(it.name) } else null
+    // the fallback Bible (the KJV until the user chooses another, if it is installed) as the second place to look when a search finds nothing
+    val kjvForSearch = if (searching) mods.firstOrNull { it.name.equals(fallback, true) || it.label.equals(fallback, true) }
+        ?.takeIf { it.name != curModule }?.let { bibleFor(it.name) } else null
     if (searching) SearchScreen(bible, kjvForSearch, book, prefs, { searching = false }) { list, i, term, fl, nt -> searching = false; pickHit(list, i, term, fl, nt) }
 }
 
@@ -654,7 +655,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
     // The engine is asked for the wide list (any case, parts of words); Case and Words then only mark which of those verses
     // still match, so turning them on or off changes the list at once.  Regex changes the meaning of the text: a new search.
     fun usable(): Boolean = fetched != null && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) &&
-        (fetchedWith == flags || (!truncated && (fetchedWith and flags.inv() and 3) == 0))
+        (fetchedWith == flags || (!truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
             prefs.edit().putInt("searchScope", scope).apply()
@@ -669,7 +670,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                     val sc = if (scope == 3) 100 + curBook else scope
                     var used = flags and SEARCH_REGEX
                     var r = bible.search(q, sc, used)
-                    if (r.size >= 300 && (flags and 3) != 0) { used = flags; r = bible.search(q, sc, used) }
+                    if (r.size >= 300 && (flags and SEARCH_NARROW) != 0) { used = flags; r = bible.search(q, sc, used) }
                     partial = bible.lastSearchPartial
                     didYouMean = if (flags and SEARCH_REGEX == 0 && (r.isEmpty() || partial)) bible.suggest(q) else emptyList()
                     if (kjv != null && flags and SEARCH_REGEX == 0 && (r.isEmpty() || partial)) {
@@ -697,7 +698,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
     val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error) {
         val f = fetched
         if (f == null) null
-        else if (fetchedWith == flags || error != null || (flags and 3) == 0) f
+        else if (fetchedWith == flags || error != null || (flags and SEARCH_NARROW) == 0) f
         else {
             val res = searchMatchers(searched, flags)
             if (res.isEmpty()) f
@@ -706,7 +707,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
         }
     }
     val kjvHits: List<Hit> = remember(kjvRaw, flags) {
-        val res = if ((flags and 3) != 0) searchMatchers(searched, flags) else emptyList()
+        val res = if ((flags and SEARCH_NARROW) != 0) searchMatchers(searched, flags) else emptyList()
         kjvRaw.filter { (t, _) -> res.isEmpty() || res.all { it.containsMatchIn(t) } }.map { it.second }
     }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -724,9 +725,13 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                         else OutlinedButton({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                    listOf("Case" to SEARCH_CASE, "Words" to SEARCH_WORDS, "Regex" to SEARCH_REGEX).forEach { (n, bit) ->
-                        androidx.compose.material3.FilterChip(flags and bit != 0, { flags = flags xor bit }, { Text(n, maxLines = 1) })
+                // Starts and Words exclude each other (Words is the stricter); Case is last: most people do not know what case a translation uses
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp).horizontalScroll(rememberScrollState())) {
+                    listOf("Starts" to SEARCH_START, "Words" to SEARCH_WORDS, "Regex" to SEARCH_REGEX, "Case" to SEARCH_CASE).forEach { (n, bit) ->
+                        androidx.compose.material3.FilterChip(flags and bit != 0, {
+                            flags = (flags xor bit).let { f ->
+                                if (f and bit == 0) f else when (bit) { SEARCH_START -> f and SEARCH_WORDS.inv(); SEARCH_WORDS -> f and SEARCH_START.inv(); else -> f } }
+                        }, { Text(n, maxLines = 1) })
                     }
                 }
                 val own = if (usable()) hits else null
@@ -742,8 +747,8 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                         TextButton({ showKjv = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                             Text("${kjvHits.size} verses of the ${kjv.name} have all the words: show them in ${bible.name}", fontSize = 14.sp) }
                     val wide = fetched
-                    if (!viaKjv && wide != null && (fetchedWith and 3) == 0 && (flags and 3) != 0 && wide.size > h.size) {
-                        val off = listOfNotNull("Case".takeIf { flags and SEARCH_CASE != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }).joinToString(" and ")
+                    if (!viaKjv && wide != null && (fetchedWith and SEARCH_NARROW) == 0 && (flags and SEARCH_NARROW) != 0 && wide.size > h.size) {
+                        val off = listOfNotNull("Starts".takeIf { flags and SEARCH_START != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 }).joinToString(" and ")
                         Text("${wide.size - h.size} more verses with $off off", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!viaKjv && didYouMean.isNotEmpty() && (h.isEmpty() || partial)) {
@@ -1047,7 +1052,7 @@ fun AddRepoDialog(existing: List<Repo>, onClose: () -> Unit, onAdd: (Repo) -> Un
 }
 
 @Composable
-fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, onLook: (Look) -> Unit, onClose: () -> Unit) {
+fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>, fallback: String, onFallback: (String) -> Unit, onLook: (Look) -> Unit, onClose: () -> Unit) {
     FullScreen(onClose) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding().imePadding().padding(16.dp).verticalScroll(rememberScrollState())) {
@@ -1107,6 +1112,27 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, onLook: (Look) -> U
                                     text = { Text((if (conf == cur) "\u2713 " else "    ") + label) },
                                     onClick = { open = false; cur = conf; lex.choose(feature, conf) })
                             }
+                        }
+                    }
+                }
+                // the Bible a search also looks in when the open one has no verse with the words (people think in KJV words)
+                run {
+                    var open by remember { mutableStateOf(false) }
+                    val cur = mods.firstOrNull { it.name.equals(fallback, true) || it.label.equals(fallback, true) }
+                    Text("Search fallback Bible", Modifier.padding(top = 12.dp))
+                    Text("When your Bible has no verse with the words, a search also looks here and shows those verses in your Bible.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box {
+                        OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
+                            Text(if (fallback == "none") "None" else cur?.label ?: "$fallback (not installed)", maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text((if (fallback == "none") "\u2713 " else "    ") + "None") },
+                                onClick = { open = false; onFallback("none") })
+                            for (m in mods) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text((if (m == cur) "\u2713 " else "    ") + m.label) },
+                                onClick = { open = false; onFallback(m.name) })
                         }
                     }
                 }
