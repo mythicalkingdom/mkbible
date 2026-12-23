@@ -17,6 +17,7 @@ type
     CaseSens, Whole, Starts, Regex: Boolean;
     Max: Integer;             { most hits returned }
     Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
+    Any: Boolean;             { a verse with any of the words is a hit (not only the ones with all of them) }
     Popular: Boolean;         { the well known verses first (mkbibpopular), then shorter verses: all the hits are found, then ordered, then cut at Max }
   end;
 
@@ -37,6 +38,11 @@ type
   end;
 
 function DefaultSearchOpts: TSearchOpts;
+
+{ a time limit for the scan (GetTickCount64 value, 0 = none): the scan stops there and SearchTimedOut is set (the web server) }
+var
+  SearchDeadline: QWord = 0;
+  SearchTimedOut: Boolean = False;
 
 { the parts of the Bible a search can be limited to: 0 whole Bible, 1 Old Testament, 2 New Testament, 3 one book,
   4 Law (Genesis - Deuteronomy), 5 History (Joshua - Esther), 6 Wisdom (Job - Song of Solomon), 7 Prophets (Isaiah - Malachi),
@@ -85,6 +91,7 @@ begin
   Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False;
   Result.Max := 50;
   Result.Popular := False;
+  Result.Any := False;
   Result.Topics := False;
 end;
 
@@ -222,6 +229,7 @@ var
   begin
     Result := False;
     if T = '' then Exit;
+    if (SearchDeadline > 0) and (GetTickCount64 > SearchDeadline) then begin SearchTimedOut := True; Exit(True); end;
     Cnt := 0;
     if O.Regex then
     begin
@@ -239,7 +247,7 @@ var
       if T2 = '' then Exit;
       H.Txt := T2;
     end;
-    if O.Regex or (Cnt = Length(Items)) then
+    if O.Regex or O.Any or (Cnt = Length(Items)) then
     begin
       if Length(R.Hits) >= Limit then begin R.Truncated := True; Exit(True); end;
       SetLength(R.Hits, Length(R.Hits) + 1);

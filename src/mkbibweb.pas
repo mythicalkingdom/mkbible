@@ -51,7 +51,7 @@ procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: S
 
 implementation
 
-uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass;
+uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch;
 
 { ================================================================ text helpers }
 
@@ -777,88 +777,32 @@ end;
 { ================================================================ search }
 
 var
-  HitRes: array of TRegExpr;     { one expression per word or phrase (or one in all, for a regular expression) }
-  HitAny: Boolean;               { any of them is enough }
   HitDeadline: QWord;
   HitTimedOut: Boolean;
 
-function HitHook(const T: AnsiString): Boolean;
-var i: Integer;
-begin
-  if GetTickCount64 > HitDeadline then
-  begin
-    HitTimedOut := True;
-    Result := True;              { ends the scan; the caller does not count this verse }
-    Exit;
-  end;
-  if HitAny then
-  begin
-    Result := False;
-    for i := 0 to High(HitRes) do
-      if HitRes[i].Exec(T) then begin Result := True; Exit; end;
-  end
-  else
-  begin
-    Result := True;
-    for i := 0 to High(HitRes) do
-      if not HitRes[i].Exec(T) then begin Result := False; Exit; end;
-  end;
-end;
-
-{ one word or phrase of the query as a regular expression: whole words, "lov*" ends in any letters }
-function WordRegex(const W: String): String;
-var Parts: TStringArray; i: Integer; Star: Boolean;
-begin
-  Star := (Length(W) > 1) and (W[Length(W)] = '*');
-  if Star then Parts := SplitWords(Copy(W, 1, Length(W) - 1)) else Parts := SplitWords(W);
-  Result := '';
-  for i := 0 to High(Parts) do
-  begin
-    if i > 0 then Result := Result + '\s+';
-    Result := Result + QuoteRegExprMetaChars(Parts[i]);
-  end;
-  if Star then Result := '\b' + Result + '\w*' else Result := '\b' + Result + '\b';
-end;
-
-{ the query as words and "quoted phrases" }
-function QueryWords(const Q: String; out Words: TStringArray): Boolean;
-var i, N: Integer; Cur: String; InQ: Boolean;
-  procedure Push;
-  begin
-    Cur := Trim(Cur);
-    if Cur <> '' then
-    begin
-      SetLength(Words, Length(Words) + 1);
-      Words[High(Words)] := Cur;
-    end;
-    Cur := '';
-  end;
-begin
-  SetLength(Words, 0);
-  Cur := '';
-  InQ := False;
-  for i := 1 to Length(Q) do
-    if Q[i] = '"' then begin Push; InQ := not InQ; end
-    else if (Q[i] <= ' ') and not InQ then Push
-    else Cur := Cur + Q[i];
-  Push;
-  N := Length(Words);
-  Result := (N >= 1) and (N <= 8);
-end;
-
 { the plain text with the hits marked, as HTML }
-function MarkedHtml(const Txt: String; Re: TRegExpr): String;
-var Pos0, Len0, Last: Integer;
+function MarkedHtml(const Txt: String; Re: TRegExpr; const Items: TFindItems; CaseSens: Boolean): String;
+var Pos0, Len0, Last, k: Integer; Marks: TFindSpans;
 begin
   Result := '';
   Last := 1;
-  if (Re <> nil) and Re.Exec(Txt) then
-    repeat
-      Pos0 := Re.MatchPos[0]; Len0 := Re.MatchLen[0];
-      if Len0 = 0 then Break;
-      Result := Result + HtmlEsc(Copy(Txt, Last, Pos0 - Last)) + '<mark class="mkb-mark">' + HtmlEsc(Copy(Txt, Pos0, Len0)) + '</mark>';
-      Last := Pos0 + Len0;
-    until not Re.ExecNext;
+  if Re <> nil then
+  begin
+    if Re.Exec(Txt) then
+      repeat
+        Pos0 := Re.MatchPos[0]; Len0 := Re.MatchLen[0];
+        if Len0 = 0 then Break;
+        Result := Result + HtmlEsc(Copy(Txt, Last, Pos0 - Last)) + '<mark class="mkb-mark">' + HtmlEsc(Copy(Txt, Pos0, Len0)) + '</mark>';
+        Last := Pos0 + Len0;
+      until not Re.ExecNext;
+  end
+  else if (Length(Items) > 0) and FindMarks(Txt, Items, CaseSens, False, Marks) then
+    for k := 0 to High(Marks) do
+      if Marks[k].P >= Last then
+      begin
+        Result := Result + HtmlEsc(Copy(Txt, Last, Marks[k].P - Last)) + '<mark class="mkb-mark">' + HtmlEsc(Copy(Txt, Marks[k].P, Marks[k].L)) + '</mark>';
+        Last := Marks[k].P + Marks[k].L;
+      end;
   Result := Result + HtmlEsc(Copy(Txt, Last, MaxInt));
 end;
 
@@ -876,7 +820,10 @@ var
   Ranges: TRanges;
   Res: TRefResults;
   Trunc, Complete: Boolean;
-  Hi: TRegExpr;
+  Re1: TRegExpr;
+  FindItems: TFindItems;
+  SR: TSearchResult;
+  O: TSearchOpts;
 begin
   if not C.SearchOn then begin Fail(R, 404, 'search is not enabled on this server'); Exit; end;
   Idx := ModuleIndex(C, Params);
@@ -899,48 +846,29 @@ begin
   if Offset < 0 then Offset := 0;
   Scope := LowerCase(Params.Values['scope']);
   if (Scope <> '') and (Scope <> 'all') and (Scope <> 'ot') and (Scope <> 'nt') then begin Fail(R, 400, 'scope is all, ot or nt (or give book=)'); Exit; end;
-  { the expressions }
-  SetLength(HitRes, 0);
-  HitAny := Mode = 'any';
+  { the expressions: a regular expression is one expression, otherwise mkbibfind reads the words ("exact", -left out, lov*, NEAR) }
+  Words := nil;
+  Re1 := nil;
+  FindItems := nil;
   if Mode = 'regex' then
   begin
-    SetLength(HitRes, 1);
-    HitRes[0] := TRegExpr.Create;
-    HitRes[0].ModifierI := True;
+    Re1 := TRegExpr.Create;
+    Re1.ModifierI := not (Params.Values['case'] = '1');
     try
-      HitRes[0].Expression := Q;
-      HitRes[0].Compile;
+      Re1.Expression := Q;
+      Re1.Compile;
     except
-      FreeAndNil(HitRes[0]); SetLength(HitRes, 0);
+      FreeAndNil(Re1);
       Fail(R, 400, 'not a valid regular expression');
       Exit;
     end;
-    Alt := Q;
   end
   else
   begin
-    if not QueryWords(Q, Words) then begin Fail(R, 400, 'give one to eight words or "quoted phrases"'); Exit; end;
-    Alt := '';
-    SetLength(HitRes, Length(Words));
-    for i := 0 to High(Words) do
-    begin
-      HitRes[i] := TRegExpr.Create;
-      HitRes[i].ModifierI := True;
-      HitRes[i].Expression := WordRegex(Words[i]);
-      HitRes[i].Compile;
-      if i > 0 then Alt := Alt + '|';
-      Alt := Alt + '(?:' + WordRegex(Words[i]) + ')';
-    end;
+    SplitFindTerm(Q, FindItems);
+    if (Length(FindItems) < 1) or (Length(FindItems) + Length(ExcludeItems) > 12) then begin Fail(R, 400, 'give one to eight words or "quoted phrases"'); Exit; end;
   end;
-  Hi := TRegExpr.Create;
-  Hi.ModifierI := True;
   try
-    try
-      Hi.Expression := Alt;
-      Hi.Compile;
-    except
-      FreeAndNil(Hi);
-    end;
     B := OpenServed(C, Idx);
     if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
     try
@@ -960,29 +888,39 @@ begin
       else if Scope = 'ot' then begin B^.SetSearchScope(bsOT); Sc := 'ot'; end
       else if Scope = 'nt' then begin B^.SetSearchScope(bsNT); Sc := 'nt'; end
       else begin B^.SetSearchScope(bsAll); Sc := 'all'; end;
-      { scan: count every hit, keep the references of the window asked for }
-      HitTimedOut := False;
-      HitDeadline := GetTickCount64 + QWord(C.SearchSecs) * 1000;
-      BibMatchHook := @HitHook;
-      Total := 0;
-      SetLength(Hits, 0);
+      { the search (mkbibsearch, as in the apps): count every hit, keep the references of the window asked for }
+      O := DefaultSearchOpts;
+      O.Max := 40000;
+      O.Regex := Mode = 'regex';
+      O.Any := Mode = 'any';
+      O.CaseSens := Params.Values['case'] = '1';
+      O.Whole := Params.Values['words'] = '1';
+      O.Starts := (Params.Values['starts'] = '1') and not O.Whole;
+      O.Popular := Params.Values['popular'] = '1';
+      O.Topics := Params.Values['topic'] = '1';
+      if Book > 0 then begin O.Scope := 3; O.Book := Book; end
+      else if Scope = 'ot' then O.Scope := 1
+      else if Scope = 'nt' then O.Scope := 2
+      else O.Scope := 0;
+      SearchTimedOut := False;
+      SearchDeadline := GetTickCount64 + QWord(C.SearchSecs) * 1000;
       try
-        B^.SearchFirst(Q, False);
-        while B^.SearchFound and not HitTimedOut do
-        begin
-          if (Total >= Offset) and (Total < Offset + Limit) then
-          begin
-            SetLength(Hits, Length(Hits) + 1);
-            Hits[High(Hits)].Book := B^.GetBook;
-            Hits[High(Hits)].Chapter := B^.GetChapter;
-            Hits[High(Hits)].Verse := B^.GetVerse;
-          end;
-          Inc(Total);
-          B^.SearchNext;
-        end;
+        SearchBible(B, Q, O, SR);
       finally
-        BibMatchHook := nil;
+        SearchDeadline := 0;
       end;
+      HitTimedOut := SearchTimedOut;
+      if SR.Err <> '' then begin Fail(R, 400, 'not a valid regular expression'); Exit; end;
+      Total := Length(SR.Hits);
+      SetLength(Hits, 0);
+      for i := Offset to (Total - 1) * Ord(Total <= Offset + Limit) + (Offset + Limit - 1) * Ord(Total > Offset + Limit) do
+      begin
+        SetLength(Hits, Length(Hits) + 1);
+        Hits[High(Hits)].Book := SR.Hits[i].B;
+        Hits[High(Hits)].Chapter := SR.Hits[i].C;
+        Hits[High(Hits)].Verse := SR.Hits[i].V;
+      end;
+      FuzzyPhrases := SR.Fuzzy;
       Complete := not HitTimedOut;
       { the text of each hit }
       SetLength(Ranges, 1);
@@ -1000,11 +938,11 @@ begin
           if i > 0 then S := S + ',';
           S := S + '{"ref":' + JsonStr(Ranges[0].Lbl) + ',"book":' + JsonStr(B^.GetBookName(Hits[i].Book)) + ',"bookNr":' + IntToStr(Hits[i].Book) +
                ',"chapter":' + IntToStr(Hits[i].Chapter) + ',"verse":' + IntToStr(Hits[i].Verse) +
-               ',"text":' + JsonStr(Plain) + ',"html":' + JsonStr(MarkedHtml(Plain, Hi)) + '}';
+               ',"text":' + JsonStr(Plain) + ',"html":' + JsonStr(MarkedHtml(Plain, Re1, FindItems, O.CaseSens)) + '}';
         end
         else if Fmt = 'html' then
           S := S + '<p class="mkb-hit"><span class="mkb-hit-ref" data-ref="' + HtmlEsc(Ranges[0].Lbl) + '">' + HtmlEsc(Ranges[0].Lbl) +
-               '</span> ' + MarkedHtml(Plain, Hi) + '</p>' + #10
+               '</span> ' + MarkedHtml(Plain, Re1, FindItems, O.CaseSens) + '</p>' + #10
         else
           S := S + Ranges[0].Lbl + ' ' + Plain + #10;
       end;
@@ -1012,7 +950,7 @@ begin
       if Fmt = 'json' then
         Reply(R, 200, 'application/json; charset=utf-8',
           '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"query":' + JsonStr(Q) + ',"mode":' + JsonStr(Mode) + ',"scope":' + JsonStr(Sc) +
-          ',"total":' + IntToStr(Total) + ',"offset":' + IntToStr(Offset) + ',"limit":' + IntToStr(Limit) + ',"complete":' + Alt +
+          ',"total":' + IntToStr(Total) + ',"offset":' + IntToStr(Offset) + ',"limit":' + IntToStr(Limit) + ',"complete":' + Alt + ',"fuzzy":' + LowerCase(BoolToStr(SR.Fuzzy, True)) + ',"topic":' + JsonStr(SR.TopicName) +
           ',"results":[' + S + ']}' + #10)
       else if Fmt = 'html' then
         Reply(R, 200, 'text/html; charset=utf-8',
@@ -1026,9 +964,7 @@ begin
       FreeBibObj(B);
     end;
   finally
-    Hi.Free;
-    for j := 0 to High(HitRes) do HitRes[j].Free;
-    SetLength(HitRes, 0);
+    Re1.Free;
   end;
 end;
 

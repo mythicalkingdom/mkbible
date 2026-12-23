@@ -60,12 +60,14 @@ Limits (in the configuration) keep a request cheap: `max_verses` per answer (a l
 
 ### Search
 
-`/search?q=love+one+another&v=KJV` answers with the verses that contain **all** the words, as whole words, ignoring case.
+`/search?q=love+one+another&v=KJV` answers with the verses that contain **all** the words, ignoring case. The words are searched as in the MKBible apps (and like Google): a word also finds its other forms (`loving` finds love) and parts of words; a word or phrase in `"quotes"` is exactly that, whole words only; `-word` leaves verses with that word out; `*` is any letters (`lov*`, `l*ve`) or, between spaces in a quoted phrase, any one word (`"the * of God"`); `faith NEAR/3 works` finds the words at most three words apart (`NEAR` alone: five); a quoted phrase that no verse has exactly also finds verses with its words in order, a little different (the answer says `"fuzzy": true`). Add `words=1` for whole words only, as before version 0.4.22.
 
 | parameter | |
 |---|---|
-| `q` | words, and `"quoted phrases"` (up to eight); `lov*` matches any word that starts with `lov` |
+| `q` | words, `"quoted phrases"` (up to eight), `-left out`, `lov*`, `NEAR` (see above) |
 | `mode` | `all` (default), `any` (at least one of the words) or `regex` (`q` is a regular expression; only when `search_regex = 1`) |
+| `words`, `starts`, `case` | `words=1` whole words only, `starts=1` words that begin with the typed word, `case=1` match the case |
+| `popular`, `topic` | `popular=1` puts the well known verses first (then shorter verses); `topic=1` for a subject like `anxiety` puts the verses about it first (`topic` in the answer) |
 | `scope`, `book`, `booknr` | `scope=ot` or `nt`; or `book=john` for one book, or `booknr=43` (1 Genesis ... 66 Revelation, the same in every module); default the whole Bible |
 | `limit`, `offset` | a page of hits: `limit` (default 25, at most `max_results`) and where to start; `total` in the answer is the number of all hits |
 | `format` | `json` (default; each hit has `ref`, `book`, `bookNr`, `chapter`, `verse`, `text` and `html` with the hits in `<mark class="mkb-mark">`), `html` (`<p class="mkb-hit">` per verse in a `mkb-results` element) or `text` |
