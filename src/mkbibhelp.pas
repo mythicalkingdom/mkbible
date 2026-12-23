@@ -49,7 +49,7 @@ type
   THelperOver = record
     Module, Ref, Numbers, Layout, RefPos: String;
     Query, Pick, Scope: String;   { search: the words, which hits to take (1,3 or all), all / ot / nt }
-    Starts, Words, CaseOn: Boolean;
+    Starts, Words, CaseOn, BibleOrder: Boolean;
     Max: Integer;
     Number, Parts: String;        { Strong's: the number (G26) and the parts: any of pron, origin, usage, or none }
   end;
@@ -78,11 +78,15 @@ type
   THelpHit = record
     B, C, V: Integer;
     Ref, Txt: String;               { 'Matthew 5:3' and the verse }
+    Popular: Boolean;               { one of the well known verses (data/popular-verses.txt) }
+    Topic: Boolean;                 { one of the verses about the subject searched for }
   end;
   THelpFind = record
     Hits: array of THelpHit;
     Truncated: Boolean;             { more than were listed }
     AnyWord: Boolean;               { no verse has all the words: these have some of them }
+    TopicName: String;              { the words are a subject (Anxiety): the first verses are about it }
+    IsRef: Boolean;                 { the words were a place (John 3:16): its verses are listed }
     ViaFallback: Boolean;           { nothing in the module itself: the verses of the fallback Bible (the King James) }
     FallbackName: String;
     ModLabel: String;               { the module as the user knows it: NKJV }
@@ -93,8 +97,8 @@ type
   { what the search window is given and returns }
   TFindPick = record
     Module, RefText, Query: String;
-    Scope: Integer;                 { 0 the whole Bible, 1 Old Testament, 2 New Testament }
-    CaseSens, Whole, Starts: Boolean;
+    Scope: Integer;                 { 0 the whole Bible, 1 Old Testament, 2 New Testament, 4 Law ... (mkbibsearch) }
+    CaseSens, Whole, Starts, Popular: Boolean;      { Popular: the well known verses first }
     Opts: THelperOpts;
     Edit: Boolean;
   end;
@@ -122,7 +126,7 @@ procedure SaveHelperSetting(const Key, Value: String);
 
 { the verses of a module that have the words (the fallback Bible and spelling suggestions when it has none); False when
   the search cannot be done (R.Err says why) }
-function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts: Boolean;
+function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts, Popular: Boolean;
   Max: Integer; out R: THelpFind): Boolean;
 { the verses a reference such as "Matthew 5:3-6; Psalm 23:1" stands for (at most 300) }
 function VersesOfRef(const Mods: THelpMods; const ModName, RefText: String; out V: THelpVerses): Boolean;
@@ -149,7 +153,7 @@ function CancelAnswer: String;
 
 implementation
 
-uses StrUtils, fpjson, jsonparser, MKBibMod, MKBibAny, MKBibDic, MKDicAny, mkbiblescan, mkbibtext, mkbibsearch;
+uses StrUtils, fpjson, jsonparser, MKBibMod, MKBibAny, MKBibDic, MKDicAny, mkbiblescan, mkbibtext, mkbibsearch, mkbibpopular;
 
 { ---------------------------------------------------------------- answers }
 
@@ -816,19 +820,26 @@ begin
   Result := VocabWords;
 end;
 
-function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts: Boolean;
+function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts, Popular: Boolean;
   Max: Integer; out R: THelpFind): Boolean;
 var
-  Mi, Fi, i: Integer;
+  Mi, Fi, i, N: Integer;
   B, Via: AbsBibPtr;
   O: TSearchOpts;
   SR, SV: TSearchResult;
   FbName: String;
+  RefRec: BibRef;
+  TopHits: TSearchHits;
+  Dup: Boolean;
+  Fi2: Integer;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Trunc: Boolean;
 begin
   Result := False;
   SetLength(R.Hits, 0);
   SetLength(R.Suggestions, 0);
-  R.Truncated := False; R.AnyWord := False; R.ViaFallback := False; R.FallbackName := ''; R.Err := ''; R.ModLabel := ModName;
+  R.Truncated := False; R.AnyWord := False; R.ViaFallback := False; R.IsRef := False; R.TopicName := ''; R.FallbackName := ''; R.Err := ''; R.ModLabel := ModName;
   Mi := FindModule(Mods, ModName);
   if Mi < 0 then begin R.Err := 'Choose a module.'; Exit; end;
   R.ModLabel := Abbrev(Mods[Mi].Name);
@@ -837,12 +848,33 @@ begin
   try
     if B^.OpenBible <> bibOk then begin R.Err := 'The module cannot be opened.'; Exit; end;
     try
+      if ReferenceTerm(B, Term, RefRec) and not StrongsTerm(Term, FbName) then
+      begin
+        { a place, not words }
+        if ParseRefs(B, Term, 10, Ranges, FbName) then
+        begin
+          CollectVerses(B, Ranges, Max, Res, Trunc);
+          for i := 0 to High(Res) do
+            for Fi := 0 to High(Res[i].Verses) do
+            begin
+              if not B^.SetRef(Ranges[i].Book, Res[i].Verses[Fi].Chapter, Res[i].Verses[Fi].Verse) then Continue;
+              SetLength(R.Hits, Length(R.Hits) + 1);
+              N := High(R.Hits);
+              R.Hits[N].B := Ranges[i].Book; R.Hits[N].C := Res[i].Verses[Fi].Chapter; R.Hits[N].V := Res[i].Verses[Fi].Verse;
+              R.Hits[N].Txt := Trim(B^.GetVerseText);
+              R.Hits[N].Ref := DisplayBookName(R.Hits[N].B) + ' ' + IntToStr(R.Hits[N].C) + ':' + IntToStr(R.Hits[N].V);
+            end;
+          R.Truncated := Trunc;
+          R.IsRef := Length(R.Hits) > 0;
+          if R.IsRef then begin Result := True; Exit; end;
+        end;
+      end;
       O := DefaultSearchOpts;
-      O.Scope := Scope; O.CaseSens := CaseSens; O.Whole := Whole; O.Starts := Starts;
+      O.Scope := Scope; O.CaseSens := CaseSens; O.Whole := Whole; O.Starts := Starts; O.Popular := Popular; O.Topics := True;
       O.Max := Max;
       SearchBible(B, Term, O, SR);
       if SR.Err <> '' then begin R.Err := SR.Err; Exit; end;
-      if (Length(SR.Hits) = 0) or SR.AnyWord then
+      if (Length(SR.Hits) - SR.TopicCount = 0) or SR.AnyWord then
       begin
         { the words people think in: the King James, or the Bible chosen in mkbible's Settings }
         FbName := LowerCase(Trim(MkbibleSetting('search.fallback', 'kjv')));
@@ -859,6 +891,21 @@ begin
                 SearchBibleVia(B, Via, Term, O, SV);
                 if Length(SV.Hits) > 0 then
                 begin
+                  { the verses about a subject stay first, the fallback's verses come after them }
+                  if SR.TopicCount > 0 then
+                  begin
+                    SetLength(TopHits, SR.TopicCount);
+                    for N := 0 to SR.TopicCount - 1 do TopHits[N] := SR.Hits[N];
+                    for N := 0 to High(SV.Hits) do
+                    begin
+                      Dup := False;
+                      for Fi2 := 0 to High(TopHits) do
+                        if (TopHits[Fi2].B = SV.Hits[N].B) and (TopHits[Fi2].C = SV.Hits[N].C) and (TopHits[Fi2].V = SV.Hits[N].V) then Dup := True;
+                      if not Dup then begin SetLength(TopHits, Length(TopHits) + 1); TopHits[High(TopHits)] := SV.Hits[N]; end;
+                    end;
+                    SV.Hits := TopHits;
+                    SV.TopicName := SR.TopicName; SV.TopicCount := SR.TopicCount;
+                  end;
                   SR := SV;
                   R.ViaFallback := True;
                   R.FallbackName := Abbrev(Mods[Fi].Name);
@@ -871,16 +918,19 @@ begin
             FreeBibObj(Via);
           end;
         end;
-        if (not R.ViaFallback) and (not O.Regex) then
+        if (not R.ViaFallback) and (not O.Regex) and (SR.TopicCount = 0) then
           VocabOf(Mods[Mi].Name, B).Suggest(Term, R.Suggestions);
       end;
       R.Truncated := SR.Truncated;
       R.AnyWord := SR.AnyWord;
+      R.TopicName := SR.TopicName;
       SetLength(R.Hits, Length(SR.Hits));
       for i := 0 to High(SR.Hits) do
       begin
         R.Hits[i].B := SR.Hits[i].B; R.Hits[i].C := SR.Hits[i].C; R.Hits[i].V := SR.Hits[i].V;
         R.Hits[i].Txt := SR.Hits[i].Txt;
+        R.Hits[i].Topic := i < SR.TopicCount;
+        R.Hits[i].Popular := PopularRank(SR.Hits[i].B, SR.Hits[i].C, SR.Hits[i].V) > 0;
         R.Hits[i].Ref := DisplayBookName(SR.Hits[i].B) + ' ' + IntToStr(SR.Hits[i].C) + ':' + IntToStr(SR.Hits[i].V);
       end;
       Result := True;
@@ -952,9 +1002,8 @@ end;
 
 function ScopeNumber(const S: String): Integer;
 begin
-  if (S = 'ot') or (S = '1') then Result := 1
-  else if (S = 'nt') or (S = '2') then Result := 2
-  else Result := 0;
+  Result := ScopeFromWord(LowerCase(S));
+  if Result = 3 then Result := 0;                       { "this book" has no meaning outside a reader }
 end;
 
 function RunFind(const Request: String; const Over: THelperOver; Picker: TFindPicker; out Answer: String): Integer;
@@ -1000,6 +1049,7 @@ begin
     Pick.CaseSens := LoadHelperSetting('find.case', 'no') = 'yes';
     Pick.Whole := LoadHelperSetting('find.words', 'no') = 'yes';
     Pick.Starts := LoadHelperSetting('find.starts', 'no') = 'yes';
+    Pick.Popular := LoadHelperSetting('find.popular', 'yes') = 'yes';
     if Pick.Edit then
     begin
       Pick.Module := Data.Get('module', Pick.Module);
@@ -1019,12 +1069,14 @@ begin
         Pick.CaseSens := Srch.Get('case', False);
         Pick.Whole := Srch.Get('words', False);
         Pick.Starts := Srch.Get('starts', False);
+        Pick.Popular := Srch.Get('popular', True);
       end;
     end;
     if Over.Module <> '' then Pick.Module := Over.Module;
     if Over.Query <> '' then Pick.Query := Over.Query;
     if Over.Scope <> '' then Pick.Scope := ScopeNumber(Over.Scope);
     if Over.Starts then Pick.Starts := True;
+    if Over.BibleOrder then Pick.Popular := False;
     if Over.Words then Pick.Whole := True;
     if Over.CaseOn then Pick.CaseSens := True;
     if Over.Numbers <> '' then Pick.Opts.Numbers := Over.Numbers;
@@ -1059,7 +1111,7 @@ begin
         Answer := ErrorAnswer('No words to look for. Select some words in the document first (for example charity).');
         Exit;
       end;
-      if not FindVerses(Mods, Pick.Module, Pick.Query, Pick.Scope, Pick.CaseSens, Pick.Whole, Pick.Starts, MaxFindHits, R) then
+      if not FindVerses(Mods, Pick.Module, Pick.Query, Pick.Scope, Pick.CaseSens, Pick.Whole, Pick.Starts, Pick.Popular, MaxFindHits, R) then
       begin
         Answer := ErrorAnswer(R.Err);
         Exit;
@@ -1118,6 +1170,7 @@ begin
       S2.Add('query', Pick.Query);
       S2.Add('scope', Pick.Scope);
       S2.Add('starts', Pick.Starts);
+      S2.Add('popular', Pick.Popular);
       S2.Add('words', Pick.Whole);
       S2.Add('case', Pick.CaseSens);
       Dt.Add('search', S2);
@@ -1128,11 +1181,11 @@ begin
         SaveHelperSetting('numbers', Pick.Opts.Numbers);
         SaveHelperSetting('layout', Pick.Opts.Layout);
         SaveHelperSetting('refpos', Pick.Opts.RefPos);
-        if Pick.Scope = 1 then SaveHelperSetting('find.scope', 'ot') else if Pick.Scope = 2 then SaveHelperSetting('find.scope', 'nt')
-        else SaveHelperSetting('find.scope', 'all');
+        SaveHelperSetting('find.scope', ScopeWords[Pick.Scope]);
         SaveHelperSetting('find.case', IfThen(Pick.CaseSens, 'yes', 'no'));
         SaveHelperSetting('find.words', IfThen(Pick.Whole, 'yes', 'no'));
         SaveHelperSetting('find.starts', IfThen(Pick.Starts, 'yes', 'no'));
+        SaveHelperSetting('find.popular', IfThen(Pick.Popular, 'yes', 'no'));
       end;
     end;
   finally
@@ -1161,7 +1214,7 @@ begin
   Max := Over.Max;
   if Max < 1 then Max := MaxFindHits;
   if Max > 300 then Max := 300;
-  if not FindVerses(Mods, Name, Term, ScopeNumber(Over.Scope), Over.CaseOn, Over.Words, Over.Starts, Max, R) then
+  if not FindVerses(Mods, Name, Term, ScopeNumber(Over.Scope), Over.CaseOn, Over.Words, Over.Starts, not Over.BibleOrder, Max, R) then
   begin
     Result := ErrorAnswer(R.Err);
     Exit;
@@ -1173,6 +1226,7 @@ begin
   O.Add('count', Length(R.Hits));
   O.Add('truncated', R.Truncated);
   O.Add('anyWord', R.AnyWord);
+  if R.TopicName <> '' then O.Add('topic', R.TopicName) else O.Add('topic', TJSONNull.Create);
   if R.ViaFallback then O.Add('fallback', R.FallbackName) else O.Add('fallback', TJSONNull.Create);
   L := TJSONArray.Create;
   for i := 0 to High(R.Suggestions) do L.Add(R.Suggestions[i]);
@@ -1186,6 +1240,8 @@ begin
     H.Add('chapter', R.Hits[i].C);
     H.Add('verse', R.Hits[i].V);
     H.Add('text', R.Hits[i].Txt);
+    H.Add('popular', R.Hits[i].Popular);
+    H.Add('topic', R.Hits[i].Topic);
     L.Add(H);
   end;
   O.Add('hits', L);

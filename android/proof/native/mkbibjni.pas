@@ -21,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy;
+  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -161,12 +161,48 @@ var
   Out, Pat, Q: String;
   N, Pass: Integer;
   Items: TFindItems;
+  Bk, B1, B2, Ch, Vs: Integer;
+  SO: TSearchOpts;
+  SR: TSearchResult;
 begin
   Out := '';
   N := 0;
   Pat := JStr(Env, Txt);
   try
     B := Bib(H);
+    if Scope >= 200 then
+    begin
+      // Law, History, Wisdom, Prophets, Gospels, Letters (scope 200 + the scope number of mkbibsearch)
+      SO := DefaultSearchOpts;
+      SO.Scope := Scope - 200; SO.Max := Max;
+      SO.CaseSens := (Flags and 1) <> 0; SO.Whole := (Flags and 2) <> 0;
+      SO.Regex := (Flags and 4) <> 0; SO.Starts := (Flags and 8) <> 0;
+      SearchBible(B, Pat, SO, SR);
+      if SR.Err <> '' then Exit(Ret(Env, '!' + Clean(SR.Err) + #10));
+      if SR.AnyWord then Out := '~' + #10;
+      for Bk := 0 to High(SR.Hits) do
+        Out := Out + IntToStr(SR.Hits[Bk].B) + #9 + IntToStr(SR.Hits[Bk].C) + #9 + IntToStr(SR.Hits[Bk].V) + #9 + Clean(SR.Hits[Bk].Txt) + #10;
+      Exit(Ret(Env, Out));
+    end;
+    if StrongsTerm(Pat, Q) then
+    begin
+      // a Strong's number (G26): the verses that have it on a word
+      B1 := 1; B2 := B^.GetBookCount;
+      if Scope >= 100 then begin B1 := Scope - 100; B2 := B1; end
+      else if Scope = 1 then begin if B2 > 39 then B2 := 39; end
+      else if Scope = 2 then B1 := 40;
+      for Bk := B1 to B2 do
+        for Ch := 1 to B^.GetChapterCount(Bk) do
+          for Vs := 1 to B^.GetVerseCount(Bk, Ch) do
+          begin
+            if N >= Max then Break;
+            if not B^.SetRef(Bk, Ch, Vs) then Continue;
+            if not VerseHasStrongs(B, Q) then Continue;
+            Out := Out + IntToStr(Bk) + #9 + IntToStr(Ch) + #9 + IntToStr(Vs) + #9 + Clean(B^.GetVerseText) + #10;
+            Inc(N);
+          end;
+      Exit(Ret(Env, Out));
+    end;
     if Scope >= 100 then
     begin
       B^.SetRef(Scope - 100, 1, 1);
@@ -178,25 +214,30 @@ begin
     else B^.SetSearchScope(bsAll);
     end;
     BibMatchHook := nil;
-    if (Flags and 14) <> 0 then
+    SplitFindTerm(Pat, Items);
+    if (Flags and 4) <> 0 then
     begin
-      // regular expression, or the text as whole words
+      // a regular expression
       if SearchRe = nil then SearchRe := TRegExpr.Create;
-      if (Flags and 4) <> 0 then Q := Pat else Q := QuoteRegExprMetaChars(Pat);
-      if (Flags and 2) <> 0 then Q := '\b' + Q + '\b'
-      else if (Flags and 8) <> 0 then Q := '\b' + Q;
       SearchRe.ModifierI := (Flags and 1) = 0;
-      SearchRe.Expression := Q;
+      SearchRe.Expression := Pat;
       SearchRe.Compile;
       BibMatchHook := @ReHook;
-    end;
-    SplitFindTerm(Pat, Items);
-    if ((Flags and 4) = 0) and (Length(Items) > 1) then
+      B^.SearchFirst(Pat, (Flags and 1) <> 0);
+      while B^.SearchFound and (N < Max) do
+      begin
+        Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
+          Clean(B^.GetVerseText) + #10;
+        Inc(N);
+        B^.SearchNext;
+      end;
+    end
+    else
     begin
-      // several words: all of them in the verse; if no verse has them all, the verses with any of them
-      // (the answer then starts with a line "~": some of the words)
+      // words (and their other forms, mkbibforms): all of them in the verse; with several words, if no verse has them all,
+      // the verses with any of them (the answer then starts with a line "~": some of the words)
       BibMatchHook := @FindHook;
-      for Pass := 0 to 1 do
+      for Pass := 0 to Min(1, Length(Items) - 1) do
       begin
         SetFindQuery(Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Pass = 1, (Flags and 8) <> 0);
         Out := '';
@@ -216,22 +257,69 @@ begin
         end;
       end;
       BibMatchHook := nil;
-    end
-    else
-    begin
-      B^.SearchFirst(Pat, (Flags and 1) <> 0);
-      while B^.SearchFound and (N < Max) do
-      begin
-        Out := Out + IntToStr(B^.GetBook) + #9 + IntToStr(B^.GetChapter) + #9 + IntToStr(B^.GetVerse) + #9 +
-          Clean(B^.GetVerseText) + #10;
-        Inc(N);
-        B^.SearchNext;
-      end;
     end;
   except
     on E: Exception do Out := '!' + Clean(E.Message) + #10;
   end;
   BibMatchHook := nil;
+  Result := Ret(Env, Out);
+end;
+
+// 1 = the best known verse ... larger = less known, 0 = not among the well known verses
+function PopularRankJ(Env: PJNIEnv; Cls: jclass; Book, Chap, Verse: jint): jint; cdecl;
+begin
+  Result := PopularRank(Book, Chap, Verse);
+end;
+
+// a search that is a subject (anxiety): the topic name, then "book TAB chapter TAB verse TAB text" per verse about it in the
+// scope; Loose also takes the topic of most of the words.  Empty when it is not a subject.
+function TopicOf(Env: PJNIEnv; Cls: jclass; H: jlong; Txt: jstring; Scope: jint; Loose: jboolean): jstring; cdecl;
+var
+  B: AbsBibPtr;
+  TV: TTopicVerses;
+  Name, Out, T, Dummy: String;
+  Sc, Cur, B1, B2, I: Integer;
+  Rf: BibRef;
+begin
+  Out := '';
+  try
+    B := Bib(H);
+    T := JStr(Env, Txt);
+    if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) then Exit(Ret(Env, ''));
+    if not TopicMatch(T, False, Name, TV) then
+      if (Loose = 0) or not TopicMatch(T, True, Name, TV) then Exit(Ret(Env, ''));
+    Sc := Scope; Cur := 1;
+    if Scope >= 200 then Sc := Scope - 200
+    else if Scope >= 100 then begin Sc := 3; Cur := Scope - 100; end;
+    ScopeBooks(Sc, Cur, B^.GetBookCount, B1, B2);
+    for I := 0 to High(TV) do
+    begin
+      if (TV[I].B < B1) or (TV[I].B > B2) then Continue;
+      if not B^.SetRef(TV[I].B, TV[I].C, TV[I].V) then Continue;
+      T := Clean(B^.GetVerseText);
+      if Trim(T) = '' then Continue;
+      Out := Out + IntToStr(TV[I].B) + #9 + IntToStr(TV[I].C) + #9 + IntToStr(TV[I].V) + #9 + T + #10;
+    end;
+    if Out <> '' then Out := Name + #10 + Out;
+  except
+    Out := '';
+  end;
+  Result := Ret(Env, Out);
+end;
+
+// the other forms of the words of a search, one line per word: word TAB form TAB form ...
+function FormsOfText(Env: PJNIEnv; Cls: jclass; Txt: jstring): jstring; cdecl;
+var Items: TFindItems; F: TWordForms; I, J: Integer; Out: String;
+begin
+  Out := '';
+  SplitFindTerm(JStr(Env, Txt), Items);
+  for I := 0 to High(Items) do
+  begin
+    WordForms(Items[I], F);
+    Out := Out + Items[I];
+    for J := 1 to High(F) do Out := Out + #9 + F[J];
+    Out := Out + #10;
+  end;
   Result := Ret(Env, Out);
 end;
 
@@ -399,6 +487,9 @@ exports
   Chapter name 'Java_com_mythicalkingdom_mkbible_Native_chapter',
   Search name 'Java_com_mythicalkingdom_mkbible_Native_search',
   Suggest name 'Java_com_mythicalkingdom_mkbible_Native_suggest',
+  TopicOf name 'Java_com_mythicalkingdom_mkbible_Native_topic',
+  FormsOfText name 'Java_com_mythicalkingdom_mkbible_Native_forms',
+  PopularRankJ name 'Java_com_mythicalkingdom_mkbible_Native_popularRank',
   Find name 'Java_com_mythicalkingdom_mkbible_Native_find',
   VerseText name 'Java_com_mythicalkingdom_mkbible_Native_verseText';
 

@@ -120,10 +120,10 @@ def search(*args):
     return a
 kj = next((m for m in mods if m.lower() == 'kjv'), None)
 if kj:
-    a = search('love', '--module', kj, '--max', '5')
+    a = search('heart', '--module', kj, '--max', '5')
     check('search: ok, five hits, truncated', a and a['ok'] and a['count'] == 5 and a['truncated'] is True, a)
     h0 = a['hits'][0] if a else {}
-    check('search: a hit has ref, book, chapter, verse and text', set(h0) == {'ref', 'book', 'chapter', 'verse', 'text'} and 'love' in h0['text'].lower(), h0)
+    check('search: a hit has ref, book, chapter, verse and text', set(h0) == {'ref', 'book', 'chapter', 'verse', 'text', 'popular', 'topic'} and 'heart' in h0['text'].lower(), h0)
     anywhere = search('own', '--module', kj, '--max', '300')
     starts = search('own', '--module', kj, '--max', '300', '--starts')
     whole = search('own', '--module', kj, '--max', '300', '--words')
@@ -132,8 +132,8 @@ if kj:
     check('search: --words only whole words, fewer than --starts', whole['count'] > 0 and all(re.search(r'\bown\b', x['text'], re.I) for x in whole['hits']) and whole['count'] <= starts['count'])
     case = search('LORD', '--module', kj, '--max', '20', '--case')
     check('search: --case', case['count'] > 0 and all('LORD' in x['text'] for x in case['hits']))
-    ot = search('Jesus', '--module', kj, '--scope', 'ot')
-    nt = search('Jesus', '--module', kj, '--scope', 'nt', '--max', '5')
+    ot = search('Jesus', '--module', kj, '--scope', 'ot', '--words')
+    nt = search('Jesus', '--module', kj, '--scope', 'nt', '--max', '5', '--words')
     check('search: scope ot has no Jesus (but Jehoshua), nt has', nt['count'] == 5 and all(x['book'] >= 40 for x in nt['hits']) and all(x['book'] <= 39 for x in ot['hits']), (ot['count'], nt['count']))
     a = search('Pharisee Zebulun', '--module', kj, '--max', '5')
     check('search: no verse has both words: the verses with one, anyWord', a['ok'] and a['anyWord'] is True and a['count'] > 0, a)
@@ -146,7 +146,7 @@ if kj:
 nk = next((m for m in mods if m.lower() in ('nkjv', 'esv', 'nasb1995', 'csb')), None)
 if nk and kj:
     a = search('charity', '--module', nk, '--max', '3')
-    check('search: %s has no charity, the fallback KJV does, shown with %s text' % (nk, nk), a['ok'] and a['fallback'] == kj.upper() and a['count'] == 3 and all('charity' not in x['text'].lower() for x in a['hits']), a)
+    check('search: %s has no charity, the fallback KJV does, shown with %s text' % (nk, nk), a['ok'] and a['fallback'] == kj.upper() and a['topic'] == 'Love' and all('charity' not in x['text'].lower() for x in a['hits']), a)
 a = search('', '--module', mod)
 code, a2, raw, err = run(['search', 'xyzzyqk', '--module', 'NoSuchModule99'])
 check('search: an unknown module is an error', a2 and a2['ok'] is False and 'NoSuchModule99' in a2['error'], raw[:200])
@@ -158,13 +158,13 @@ if kj:
     if a and a.get('ok'):
         picked = s1['hits'][:3]
         check('search-verse: the answer is the quote of the chosen verses (their references are there)', all(h['text'][:20] in text(a) for h in picked), text(a)[:200])
-        check('search-verse: the data keeps the search', a['data']['search'] == {'query': 'Zebulun', 'scope': 0, 'starts': False, 'words': False, 'case': False}, a['data'])
+        check('search-verse: the data keeps the search', a['data']['search'] == {'query': 'Zebulun', 'scope': 0, 'starts': False, 'popular': True, 'words': False, 'case': False}, a['data'])
         code, b, raw, err = run(['run', 'search-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
         check('search-verse edit: the stored data gives the same text', b and b['ok'] and b['paragraphs'] == a['paragraphs'] and b['data']['search'] == a['data']['search'], raw[:200])
         code, c, raw, err = run(['run', 'insert-verse', '--no-window'], {'mode': 'edit', 'data': a['data']})
         check('search-verse data also opens in insert-verse', c and c['ok'] and c['paragraphs'] == a['paragraphs'], raw[:200])
-    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'love one another', '--pick', 'all', '--numstyle', 'x'], {'mode': 'new'})
-    check('search-verse: pick all, verse numbers are styled runs', a and a['ok'] and any(r.get('style') == 'Verse Number' for p in a['paragraphs'] for r in p['runs']), raw[:200])
+    code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'Zebulun', '--pick', '1,2', '--numbers', 'yes'], {'mode': 'new'})
+    check('search-verse: two verses, verse numbers are styled runs', a and a['ok'] and any(r.get('style') == 'Verse Number' for p in a['paragraphs'] for r in p['runs']), raw[:200])
     code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'Zebulun', '--pick', '999'], {'mode': 'new'})
     check('search-verse: a hit number that is not there is an error', a and a['ok'] is False and '999' in a['error'], raw[:200])
     code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj, '--query', 'xyzzyqkw'], {'mode': 'new'})
@@ -174,6 +174,77 @@ if kj:
     code, a, raw, err = run(['run', 'search-verse', '--no-window', '--module', kj], {'mode': 'new'})
     check('search-verse: no words is an error that says so', a and a['ok'] is False and 'words' in a['error'].lower(), raw[:200])
 else: print('skipped: no KJV for the search tests')
+
+# ---- Strong's numbers and places in the search
+if kj:
+    a = search('G26', '--module', kj, '--max', '300')
+    check("search: a Strong's number (G26) finds the verses with it", a['ok'] and a['count'] > 100 and any('John 5:42' == x['ref'] for x in a['hits']) and a['fallback'] is None, a['count'])
+    a = search('h1254', '--module', kj, '--max', '3')
+    check("search: h1254 (any case) is bara, created: Genesis 1:1", a['ok'] and a['hits'][0]['ref'] == 'Genesis 1:1', a)
+    a = search('strong:G0026', '--module', kj, '--max', '2', '--bible-order')
+    check("search: strong:G0026 is G26", a['ok'] and a['count'] == 2 and a['hits'][0]['ref'] == 'Matthew 24:12', a)
+    a = search('G26', '--module', kj, '--scope', 'ot', '--max', '5')
+    check("search: G26 in the Old Testament finds nothing (Greek)", a['ok'] and a['count'] == 0, a)
+    a = search('John 3:16-17', '--module', kj)
+    check('search: a place lists its verses', a['ok'] and [x['ref'] for x in a['hits']] == ['John 3:16', 'John 3:17'], a)
+    a = search('Mark', '--module', kj, '--max', '2', '--bible-order')
+    check('search: a word that is also a book name is a search (no number)', a['ok'] and a['hits'][0]['ref'] == 'Genesis 4:15', a)
+    a = search('jn 3', '--module', kj, '--max', '2')
+    check('search: jn 3 is the chapter', a['ok'] and a['hits'][0]['ref'] == 'John 3:1', a)
+if nk and kj:
+    a = search('G26', '--module', nk, '--max', '3')
+    check("search: %s has no Strong's numbers, the fallback KJV does" % nk, a['ok'] and a['fallback'] == kj.upper() and a['count'] == 3, a)
+
+# ---- scopes
+if kj:
+    allv = search('love', '--module', kj, '--max', '300')
+    for name, lo, hi in (('law', 1, 5), ('history', 6, 17), ('wisdom', 18, 22), ('prophets', 23, 39), ('gospels', 40, 43), ('letters', 45, 65)):
+        a = search('love', '--module', kj, '--scope', name, '--max', '300')
+        check('search: scope %s has only books %d-%d' % (name, lo, hi), a['ok'] and a['count'] > 0 and all(lo <= x['book'] <= hi for x in a['hits']), a['count'])
+    check('search: a scope is part of the whole Bible', search('love', '--module', kj, '--scope', 'gospels', '--max', '300')['count'] < allv['count'])
+    a = search('Jesus', '--module', kj, '--scope', 'law', '--words')
+    check('search: no Jesus in the Law', a['ok'] and a['count'] == 0, a['count'])
+
+# ---- well known verses first
+if kj:
+    a = search('heart', '--module', kj, '--max', '5')
+    check('search: well known verses first (Proverbs 3:5 leads "heart")', a['ok'] and a['hits'][0]['ref'] == 'Proverbs 3:5' and all(x['popular'] for x in a['hits']), [x['ref'] for x in a['hits']])
+    b = search('heart', '--module', kj, '--max', '3', '--bible-order')
+    check('search: --bible-order is Bible order', b['hits'][0]['ref'] == 'Genesis 6:5' and not b['hits'][0]['popular'], [x['ref'] for x in b['hits']])
+    c = search('heart', '--module', kj, '--max', '300')
+    ranks = [x['popular'] for x in c['hits']]
+    check('search: all the well known verses come before the others', ranks == sorted(ranks, reverse=True), ranks[:40])
+    z1 = search('Zebulun', '--module', kj, '--max', '300')
+    z2 = search('Zebulun', '--module', kj, '--max', '300', '--bible-order')
+    check('search: ranking changes the order, not the verses', sorted(x['ref'] for x in z1['hits']) == sorted(x['ref'] for x in z2['hits']) and z1['count'] == z2['count'])
+    l5 = search('heart', '--module', kj, '--max', '5')
+    check('search: a short list is the top of the long one', [x['ref'] for x in l5['hits']] == [x['ref'] for x in c['hits'][:5]])
+
+# ---- other forms of a word
+if kj:
+    w1 = search('forgave', '--module', kj, '--max', '300', '--bible-order')
+    w2 = search('forgave', '--module', kj, '--max', '300', '--bible-order', '--words')
+    check('search: forgave also finds forgive / forgiven', w1['count'] > w2['count'] and any('forgive' in x['text'].lower() for x in w1['hits']), (w1['count'], w2['count']))
+    check('search: --words is exactly the word', all('forgave' in x['text'].lower() for x in w2['hits']), w2['count'])
+    r1 = search('wives', '--module', kj, '--max', '300', '--bible-order')
+    check('search: wives finds wife', any('wife' in x['text'].lower() and 'wives' not in x['text'].lower() for x in r1['hits']))
+    r2 = search('has', '--module', kj, '--max', '300', '--bible-order')
+    check('search: has finds the old hath', any('hath' in x['text'].lower() for x in r2['hits']))
+
+# ---- topics
+if kj:
+    a = search('anxiety', '--module', kj, '--max', '10')
+    check('search: anxiety is a topic, its verses first', a['ok'] and a['topic'] == 'Anxiety' and a['hits'][0]['topic'] and a['hits'][0]['ref'] == 'Philippians 4:6', a.get('topic'))
+    a = search('when I am afraid', '--module', kj, '--max', '10')
+    check('search: when I am afraid is Fear', a['topic'] == 'Fear' and a['hits'][0]['ref'] == 'Isaiah 41:10' and not a['anyWord'], a['topic'])
+    a = search('faith works', '--module', kj, '--max', '10')
+    check('search: two words with verses are words, not a topic', a['topic'] is None and a['count'] > 0, a['topic'])
+    a = search('anxiety', '--module', kj, '--scope', 'ot', '--max', '40')
+    check('search: a topic follows the scope', a['topic'] == 'Anxiety' and all(x['book'] <= 39 for x in a['hits']), [x['ref'] for x in a['hits'] if x['book'] > 39])
+    a = search('forgive my husband', '--module', kj, '--max', '5')
+    check('search: loose topic when the words are not together', a['topic'] == 'Forgiveness', a['topic'])
+    a = search('Zebulun', '--module', kj, '--max', '5')
+    check('search: no topic for a name', a['topic'] is None)
 check('describe lists the three actions', [x['id'] for x in d['actions']] == ['insert-verse', 'search-verse', 'insert-strongs'], d)
 check('mkbible.cfg is untouched', digest() == before)
 print('%d failed' % fails)

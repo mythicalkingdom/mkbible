@@ -19,7 +19,7 @@ program mkbiblet;
 uses
   SysUtils, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
   Video, uScreen, uCP437, uKeys, uPick,
-  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind, mkbibfuzzy;
+  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch;
 
 const
   VERSION = MkVersion;
@@ -605,8 +605,10 @@ end;
 function RunSearch(const Term: String; Scope: Integer; out ErrText: String): Boolean;
 var
   Cap, B, C, V, B1, B2, Pass: Integer;
-  T: String;
+  T, SNum: String;
   Items: TFindItems;
+  O: TSearchOpts;
+  SR: TSearchResult;
 
   procedure AddHit(Bk, Ch, Vs: Integer; const Txt: String);
   begin
@@ -639,14 +641,42 @@ begin
   RedrawScreen;
   StatusMsg := '';
   Bib^.SetRef(CurBook, CurChap, 1);
-  if SearchRegex then
+  if StrongsTerm(Term, SNum) then
+    begin
+    { a Strong's number: the verses that have it on a word }
+    B1 := 1; B2 := Bib^.GetBookCount;
+    ScopeBooks(Scope, CurBook, Bib^.GetBookCount, B1, B2);
+    for B := B1 to B2 do
+      for C := 1 to Bib^.GetChapterCount(B) do
+        for V := 1 to Bib^.GetVerseCount(B, C) do
+          begin
+          if HitCount >= MaxHits then Break;
+          Bib^.SetRef(B, C, V);
+          if VerseHasStrongs(Bib, SNum) then
+            begin
+            T := Bib^.GetVerseText;
+            TakePilcrow(T);
+            AddHit(B, C, V, T);
+            end;
+          end;
+    end
+  else if Scope >= 4 then
+    begin
+    { Law, Gospels ...: the verses of those books }
+    O := DefaultSearchOpts;
+    O.Scope := Scope; O.CaseSens := SearchCase; O.Regex := SearchRegex; O.Max := MaxHits;
+    SearchBible(Bib, Term, O, SR);
+    for B := 0 to High(SR.Hits) do
+      begin
+      T := SR.Hits[B].Txt;
+      AddHit(SR.Hits[B].B, SR.Hits[B].C, SR.Hits[B].V, T);
+      end;
+    HitsAnyWord := SR.AnyWord;
+    end
+  else if SearchRegex then
     begin
     B1 := 1; B2 := Bib^.GetBookCount;
-    case Scope of
-      1: B2 := Min(B2, BibOTBooksN);
-      2: B1 := BibOTBooksN + 1;
-      3: begin B1 := CurBook; B2 := CurBook; end;
-    end;
+    ScopeBooks(Scope, CurBook, Bib^.GetBookCount, B1, B2);
     for B := B1 to B2 do
       for C := 1 to Bib^.GetChapterCount(B) do
         for V := 1 to Bib^.GetVerseCount(B, C) do
@@ -666,12 +696,12 @@ begin
       else Bib^.SetSearchScope(bsAll);
     end;
     SplitFindTerm(Term, Items);
-    if Length(Items) > 1 then
+    if Length(Items) >= 1 then
       begin
-      { several words: all of them in the verse; if no verse has them all, the verses with any of them }
+      { words (and their other forms): all of them in the verse; if no verse has them all, the verses with any of them }
       BibMatchHook := @FindHook;
       try
-        for Pass := 0 to 1 do
+        for Pass := 0 to Min(1, Length(Items) - 1) do
           begin
           SetFindQuery(Items, SearchCase, False, Pass = 1);
           HitCount := 0;
@@ -769,6 +799,7 @@ var
   Spec, Osis, T: String;
   i, B, KB, C, V, B1, B2, N: Integer;
   NewHits: array of THit;
+  SNum: String;
 begin
   Result := False;
   KName := '';
@@ -786,11 +817,7 @@ begin
     KName := K^.GetName;
     SplitFindTerm(Term, Items);
     B1 := 1; B2 := Bib^.GetBookCount;
-    case Scope of
-      1: B2 := Min(B2, BibOTBooksN);
-      2: B1 := BibOTBooksN + 1;
-      3: begin B1 := CurBook; B2 := CurBook; end;
-    end;
+    ScopeBooks(Scope, CurBook, Bib^.GetBookCount, B1, B2);
     N := 0;
     SetLength(NewHits, 0);
     for B := B1 to B2 do
@@ -806,7 +833,8 @@ begin
           if N >= MaxHits then Break;
           K^.SetRef(KB, C, V);
           T := K^.GetVerseText;
-          if FindCount(T, Items, SearchCase, False) < Length(Items) then Continue;
+          if StrongsTerm(Term, SNum) then begin if not VerseHasStrongs(K, SNum) then Continue; end
+          else if FindCount(T, Items, SearchCase, False) < Length(Items) then Continue;
           if not Bib^.SetRef(B, C, V) then Continue;
           T := Bib^.GetVerseText;
           TakePilcrow(T);
@@ -851,15 +879,24 @@ var
   S, Err, Sug, KName: String;
   Scopes: array of String;
   sc: Integer;
+  RefR: BibRef;
 begin
   if Bib = nil then begin ShowMessage('', ['Open a module first (Alt+O).'], @RedrawScreen); Exit; end;
   if not PromptLine('Find ' + IfThen(SearchRegex, 'regular expression', 'text') + ' (' + IfThen(SearchCase, 'case sensitive', 'any case') + '):',
                     LastSearch, @RedrawScreen, S) then Exit;
   S := Trim(S);
   if S = '' then Exit;
-  SetLength(Scopes, 4);
-  Scopes[0] := 'The whole Bible'; Scopes[1] := 'Old Testament'; Scopes[2] := 'New Testament';
-  Scopes[3] := 'This book: ' + Bib^.GetBookName(CurBook);
+  { a place (John 3:16) goes there }
+  if (not SearchRegex) and ReferenceTerm(Bib, S, RefR) and not StrongsTerm(S, KName) then
+    begin
+    HiBook := 0; HiChap := 0; HiVerse := 0;
+    GotoChapter(RefR.Book, RefR.Chapter);
+    StatusMsg := Bib^.GetBookName(RefR.Book) + ' ' + IntToStr(RefR.Chapter);
+    Exit;
+    end;
+  SetLength(Scopes, ScopeLast + 1);
+  for sc := 0 to ScopeLast do Scopes[sc] := ScopeLabels[sc];
+  Scopes[0] := 'The whole Bible'; Scopes[3] := 'This book: ' + Bib^.GetBookName(CurBook);
   sc := PickList('Search in', Scopes, LastScope, @RedrawScreen);
   if sc < 0 then Exit;
   LastScope := sc;

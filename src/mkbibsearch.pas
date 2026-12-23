@@ -16,6 +16,8 @@ type
     Book: Integer;            { the book of scope 3, in the numbering of the module searched }
     CaseSens, Whole, Starts, Regex: Boolean;
     Max: Integer;             { most hits returned }
+    Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
+    Popular: Boolean;         { the well known verses first (mkbibpopular), then shorter verses: all the hits are found, then ordered, then cut at Max }
   end;
 
   TSearchHit = record
@@ -27,11 +29,37 @@ type
   TSearchResult = record
     Hits: TSearchHits;
     Truncated: Boolean;       { there are more than Max }
+    TopicName: String;        { the words are a subject: the first TopicCount hits are verses about it }
+    TopicCount: Integer;
     AnyWord: Boolean;         { no verse has all the words: these have some of them }
     Err: String;              { not a valid regular expression }
   end;
 
 function DefaultSearchOpts: TSearchOpts;
+
+{ the parts of the Bible a search can be limited to: 0 whole Bible, 1 Old Testament, 2 New Testament, 3 one book,
+  4 Law (Genesis - Deuteronomy), 5 History (Joshua - Esther), 6 Wisdom (Job - Song of Solomon), 7 Prophets (Isaiah - Malachi),
+  8 Gospels (Matthew - John), 9 Letters (Romans - Jude) }
+const
+  ScopeLast = 9;
+  ScopeLabels: array[0..ScopeLast] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book', 'Law', 'History',
+    'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters');
+  ScopeWords: array[0..ScopeLast] of String = ('all', 'ot', 'nt', 'book', 'law', 'history', 'wisdom', 'prophets', 'gospels', 'letters');
+{ the books (numbers of the 66 book order) of a scope; Cur is the book of scope 3 }
+procedure ScopeBooks(Scope, Cur, BookCount: Integer; out B1, B2: Integer);
+{ 'ot', 'law' ... as a scope number (0 when unknown) }
+function ScopeFromWord(const W: String): Integer;
+
+{ a search that is a Strong's number (G26, h1254, strong:G0026, "G 26"): Num is 'G26' / 'H1254' }
+function StrongsTerm(const Term: String; out Num: String): Boolean;
+{ whether the verse the module is at has the Strong's number on one of its words }
+function VerseHasStrongs(B: AbsBibPtr; const Num: String): Boolean;
+{ a search that is really a place (John 3:16, jn 3, Ps 23): has a number, and the module reads it as a reference }
+function ReferenceTerm(B: AbsBibPtr; const Term: String; out R: BibRef): Boolean;
+
+{ the hits in the order of popularity (well known verses first, in the order of the list; then the others, shorter first, then
+  in Bible order); verses that were found with some of the words only are not ordered like this }
+procedure RankHits(var Hits: TSearchHits);
 
 { the verses of B that have Term }
 procedure SearchBible(B: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
@@ -40,16 +68,95 @@ procedure SearchBibleVia(B, Via: AbsBibPtr; const Term: String; const O: TSearch
 
 implementation
 
-uses SysUtils, RegExpr, mkbibfind;
+uses SysUtils, RegExpr, mkbibfind, MKBibMkp, mkbibpopular, mkbibtopics;
 
 const
   OTBooks = 39;
+
+function Min2(a, b: Integer): Integer;
+begin
+  if a < b then Result := a else Result := b;
+end;
 
 function DefaultSearchOpts: TSearchOpts;
 begin
   Result.Scope := 0; Result.Book := 1;
   Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False;
   Result.Max := 50;
+  Result.Popular := False;
+  Result.Topics := False;
+end;
+
+function StrongsTerm(const Term: String; out Num: String): Boolean;
+var T: String; i, N: Integer;
+begin
+  Result := False;
+  Num := '';
+  T := LowerCase(Trim(Term));
+  if Copy(T, 1, 7) = 'strong:' then Delete(T, 1, 7)
+  else if Copy(T, 1, 8) = 'strong''s' then Delete(T, 1, 8)
+  else if Copy(T, 1, 7) = 'strongs' then Delete(T, 1, 7);
+  T := Trim(T);
+  if (Length(T) < 2) or not (T[1] in ['g', 'h']) then Exit;
+  i := 2;
+  while (i <= Length(T)) and (T[i] = ' ') do Inc(i);
+  if i > Length(T) then Exit;
+  N := 0;
+  while i <= Length(T) do
+  begin
+    if not (T[i] in ['0'..'9']) then Exit;
+    N := N * 10 + Ord(T[i]) - 48;
+    if N > 99999 then Exit;
+    Inc(i);
+  end;
+  if N < 1 then Exit;
+  Num := UpCase(T[1]) + IntToStr(N);
+  Result := True;
+end;
+
+function VerseHasStrongs(B: AbsBibPtr; const Num: String): Boolean;
+var Raw, S, L: String; P, E, K, V: Integer;
+begin
+  Result := False;
+  Raw := B^.GetRawVerse;
+  if Pos(Copy(Num, 2, 10), Raw) = 0 then Exit;
+  S := MkpTranslate(Raw, B^.GetMkpFormat, mfOSIS, []);
+  P := 1;
+  while True do
+  begin
+    P := Pos('lemma="', S);
+    if P = 0 then Exit;
+    Delete(S, 1, P + 6);
+    E := Pos('"', S);
+    if E = 0 then Exit;
+    L := LowerCase(Copy(S, 1, E - 1)) + ' ';
+    Delete(S, 1, E);
+    { lemma="strong:H07225 strong:H0853" }
+    while L <> '' do
+    begin
+      K := Pos(' ', L);
+      if Copy(L, 1, 7) = 'strong:' then
+      begin
+        V := StrToIntDef(Copy(L, 9, K - 9), -1);
+        if (L[8] = LowerCase(Num[1])) and (V = StrToIntDef(Copy(Num, 2, 10), -2)) then Exit(True);
+      end;
+      Delete(L, 1, K);
+    end;
+  end;
+end;
+
+function ReferenceTerm(B: AbsBibPtr; const Term: String; out R: BibRef): Boolean;
+var i: Integer; Digit: Boolean; T: String;
+begin
+  Result := False;
+  T := Trim(Term);
+  Digit := False;
+  for i := 1 to Length(T) do if T[i] in ['0'..'9'] then Digit := True;
+  if (not Digit) or (Length(T) > 40) then Exit;
+  { a range or a list (John 3:16-18; Ps 23): the place it starts at tells that it is one }
+  for i := 1 to Length(T) do
+    if T[i] in ['-', ',', ';', #$E2] then begin T := Trim(Copy(T, 1, i - 1)); Break; end;
+  Result := (T <> '') and B^.ParseRef(T, R);
 end;
 
 { the paragraph mark (pilcrow) that KJV style modules put before a verse is no part of the text }
@@ -60,19 +167,38 @@ begin
   Result := Trim(Result);
 end;
 
-procedure BookRange(B: AbsBibPtr; const O: TSearchOpts; out B1, B2: Integer);
+procedure ScopeBooks(Scope, Cur, BookCount: Integer; out B1, B2: Integer);
 begin
   B1 := 1;
-  B2 := B^.GetBookCount;
-  case O.Scope of
+  B2 := BookCount;
+  case Scope of
     1: if B2 > OTBooks then B2 := OTBooks;
     2: B1 := OTBooks + 1;
-    3: begin B1 := O.Book; B2 := O.Book; end;
+    3: begin B1 := Cur; B2 := Cur; end;
+    4: B2 := 5;
+    5: begin B1 := 6; B2 := 17; end;
+    6: begin B1 := 18; B2 := 22; end;
+    7: begin B1 := 23; B2 := 39; end;
+    8: begin B1 := 40; B2 := 43; end;
+    9: begin B1 := 45; B2 := 65; end;
   end;
+  if B2 > BookCount then B2 := BookCount;
+end;
+
+function ScopeFromWord(const W: String): Integer;
+var i: Integer;
+begin
+  Result := 0;
+  for i := 0 to ScopeLast do if SameText(ScopeWords[i], W) or (W = IntToStr(i)) then Exit(i);
+end;
+
+procedure BookRange(B: AbsBibPtr; const O: TSearchOpts; out B1, B2: Integer);
+begin
+  ScopeBooks(O.Scope, O.Book, B^.GetBookCount, B1, B2);
 end;
 
 { Src finds the verses (B itself, or the Via module); the text of a hit is the verse of B }
-procedure Scan(B, Src: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
+procedure ScanRaw(B, Src: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
 var
   Items: TFindItems;
   Multi: Boolean;
@@ -85,7 +211,7 @@ var
   Ok: Boolean;
 begin
   SetLength(R.Hits, 0);
-  R.Truncated := False; R.AnyWord := False; R.Err := '';
+  R.Truncated := False; R.AnyWord := False; R.Err := ''; R.TopicName := ''; R.TopicCount := 0;
   if Trim(Term) = '' then Exit;
   Re := nil;
   SetLength(Any, 0);
@@ -93,6 +219,37 @@ begin
   Limit := O.Max;
   if Limit < 1 then Limit := 50;
   Multi := False;
+  if StrongsTerm(Term, Osis) then
+  begin
+    { a Strong's number: the verses that have it on a word, with the plain text }
+    BookRange(B, O, B1, B2);
+    for Bk := B1 to B2 do
+    begin
+      SB := Bk;
+      if Src <> B then
+      begin
+        T := B^.GetBookOSIS(Bk);
+        SB := 0;
+        for I := 1 to Src^.GetBookCount do
+          if SameText(Src^.GetBookOSIS(I), T) then SB := I;
+        if SB = 0 then Continue;
+      end;
+      for C := 1 to Src^.GetChapterCount(SB) do
+        for V := 1 to Src^.GetVerseCount(SB, C) do
+        begin
+          if not Src^.SetRef(SB, C, V) then Continue;
+          if not VerseHasStrongs(Src, Osis) then Continue;
+          if not B^.SetRef(Bk, C, V) then Continue;
+          H.Txt := CleanVerse(B^.GetVerseText);
+          if H.Txt = '' then Continue;
+          if Length(R.Hits) >= Limit then begin R.Truncated := True; Exit; end;
+          H.B := Bk; H.C := C; H.V := V;
+          SetLength(R.Hits, Length(R.Hits) + 1);
+          R.Hits[High(R.Hits)] := H;
+        end;
+    end;
+    Exit;
+  end;
   if O.Regex then
   begin
     Re := TRegExpr.Create;
@@ -177,9 +334,114 @@ begin
   end;
 end;
 
+procedure RankHits(var Hits: TSearchHits);
+var
+  Key1, Key2, Idx, Tmp: array of Integer;
+  N, i, W, Lo, Mid, Hi, a, b, k: Integer;
+  Out: TSearchHits;
+
+  function Before(x, y: Integer): Boolean;     { is hit x before hit y }
+  begin
+    if Key1[x] <> Key1[y] then Exit(Key1[x] < Key1[y]);
+    if Key2[x] <> Key2[y] then Exit(Key2[x] < Key2[y]);
+    Result := x < y;
+  end;
+
+begin
+  N := Length(Hits);
+  if N < 2 then Exit;
+  SetLength(Key1, N); SetLength(Key2, N); SetLength(Idx, N); SetLength(Tmp, N);
+  for i := 0 to N - 1 do
+  begin
+    Key1[i] := PopularRank(Hits[i].B, Hits[i].C, Hits[i].V);
+    if Key1[i] = 0 then begin Key1[i] := MaxInt; Key2[i] := Length(Hits[i].Txt); end else Key2[i] := 0;
+    Idx[i] := i;
+  end;
+  W := 1;                                          { bottom up merge sort }
+  while W < N do
+  begin
+    Lo := 0;
+    while Lo < N do
+    begin
+      Mid := Min2(Lo + W, N); Hi := Min2(Lo + 2 * W, N);
+      a := Lo; b := Mid; k := Lo;
+      while (a < Mid) and (b < Hi) do
+        if Before(Idx[b], Idx[a]) then begin Tmp[k] := Idx[b]; Inc(b); Inc(k); end
+        else begin Tmp[k] := Idx[a]; Inc(a); Inc(k); end;
+      while a < Mid do begin Tmp[k] := Idx[a]; Inc(a); Inc(k); end;
+      while b < Hi do begin Tmp[k] := Idx[b]; Inc(b); Inc(k); end;
+      Lo := Lo + 2 * W;
+    end;
+    for i := 0 to N - 1 do Idx[i] := Tmp[i];
+    W := W * 2;
+  end;
+  SetLength(Out, N);
+  for i := 0 to N - 1 do Out[i] := Hits[Idx[i]];
+  Hits := Out;
+end;
+
+procedure Scan(B, Src: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
+var P: TSearchOpts; Want: Integer;
+begin
+  P := O;
+  Want := O.Max;
+  if Want < 1 then Want := 50;
+  if O.Popular then P.Max := 5000;
+  ScanRaw(B, Src, Term, P, R);
+  if O.Popular and not R.AnyWord and (Length(R.Hits) > 1) then RankHits(R.Hits);
+  if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
+end;
+
 procedure SearchBible(B: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
+var
+  Name, Dummy: String;
+  TV: TTopicVerses;
+  TH: TSearchHits;
+  Rf: BibRef;
+  i, j, B1, B2, N, NT: Integer;
+  Dup: Boolean;
+  H: TSearchHit;
 begin
   Scan(B, B, Term, O, R);
+  R.TopicName := ''; R.TopicCount := 0;
+  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') then Exit;      { exact words asked for: no subject }
+  if StrongsTerm(Term, Dummy) or ReferenceTerm(B, Term, Rf) then Exit;
+  if not TopicMatch(Term, False, Name, TV) then
+  begin
+    { no topic has all of the words: when the words found nothing together, the topic of most of them }
+    if (Length(R.Hits) > 0) and not R.AnyWord then Exit;
+    if not TopicMatch(Term, True, Name, TV) then Exit;
+  end;
+  { the verses about it that this Bible has, in the books of the scope }
+  ScopeBooks(O.Scope, O.Book, B^.GetBookCount, B1, B2);
+  SetLength(TH, 0);
+  for i := 0 to High(TV) do
+  begin
+    if (TV[i].B < B1) or (TV[i].B > B2) then Continue;
+    if not B^.SetRef(TV[i].B, TV[i].C, TV[i].V) then Continue;
+    H.B := TV[i].B; H.C := TV[i].C; H.V := TV[i].V;
+    H.Txt := CleanVerse(B^.GetVerseText);
+    if H.Txt = '' then Continue;
+    SetLength(TH, Length(TH) + 1);
+    TH[High(TH)] := H;
+  end;
+  if Length(TH) = 0 then Exit;
+  { the words of the query as a search: when only some of them are in a verse, that is not worth showing next to a topic }
+  if R.AnyWord then begin SetLength(R.Hits, 0); R.AnyWord := False; R.Truncated := False; end;
+  N := Length(TH);
+  NT := N;
+  SetLength(TH, N + Length(R.Hits));
+  for i := 0 to High(R.Hits) do
+  begin
+    Dup := False;
+    for j := 0 to N - 1 do
+      if (TH[j].B = R.Hits[i].B) and (TH[j].C = R.Hits[i].C) and (TH[j].V = R.Hits[i].V) then begin Dup := True; Break; end;
+    if not Dup then begin TH[N] := R.Hits[i]; Inc(N); end;
+  end;
+  SetLength(TH, N);
+  R.TopicName := Name;
+  R.TopicCount := NT;
+  R.Hits := TH;
 end;
 
 procedure SearchBibleVia(B, Via: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);

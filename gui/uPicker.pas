@@ -14,7 +14,7 @@ function PickFind(const Mods: THelpMods; var P: TFindPick): Boolean;
 
 implementation
 
-uses StrUtils, MKBibAbs, MKBibAny, MKBibMod;
+uses StrUtils, mkbibsearch, MKBibAbs, MKBibAny, MKBibMod;
 
 type
   TPickForm = class(TForm)
@@ -530,6 +530,17 @@ end;
 
 { ---------------------------------------------------------------- finding verses by their words }
 
+{ the scope list of the window has no "this book" (3): its entries 3.. are the scopes 4.. }
+function ScopeToIndex(Scope: Integer): Integer;
+begin
+  if Scope >= 4 then Result := Scope - 1 else Result := Max(0, Min(2, Scope));
+end;
+
+function IndexToScope(I: Integer): Integer;
+begin
+  if I >= 3 then Result := I + 1 else Result := Max(0, I);
+end;
+
 type
   TFindForm = class(TForm)
   public
@@ -540,7 +551,7 @@ type
     Sugg: array[0..2] of TBCButton;
     LbStatus, LbChosen, LbDid: TLabel;
     CbMod, CbScope, CbNum, CbLay, CbPos: TComboBox;
-    ChStart, ChWhole, ChCase: TCheckBox;
+    ChStart, ChWhole, ChCase, ChPop: TCheckBox;
     List: TCheckListBox;
     Memo: TMemo;
     Timer: TTimer;
@@ -632,12 +643,15 @@ begin
   CbMod.ItemIndex := Max(0, FindModule(Mods, P.Module));
   CbMod.OnChange := @ModeChange;
   MkLabel(Self, 'Look in', 370, 132, True, Th);
-  CbScope := MkCombo(Self, 370, 152, 150, ['Whole Bible', 'Old Testament', 'New Testament']);
-  CbScope.ItemIndex := Max(0, Min(2, P.Scope));
+  CbScope := MkCombo(Self, 370, 152, 190, ['Whole Bible', 'Old Testament', 'New Testament', 'Law', 'History', 'Wisdom and poetry',
+    'Prophets', 'Gospels', 'Letters']);
+  CbScope.ItemIndex := ScopeToIndex(P.Scope);
   CbScope.OnChange := @ModeChange;
   ChStart := MkCheck(Self, 'Word starts (own: owner)', 20, 190, 220, P.Starts, Th);
   ChWhole := MkCheck(Self, 'Whole words', 250, 190, 140, P.Whole, Th);
   ChCase := MkCheck(Self, 'Match case', 400, 190, 130, P.CaseSens, Th);
+  ChPop := MkCheck(Self, 'Well known first', 540, 190, 150, P.Popular, Th);
+  ChPop.OnChange := @ModeChange;
   ChStart.OnChange := @ModeChange;
   ChWhole.OnChange := @ModeChange;
   ChCase.OnChange := @ModeChange;
@@ -773,7 +787,7 @@ begin
   Screen.Cursor := crHourGlass;
   try
     if ChStart.Checked and ChWhole.Checked then ChStart.Checked := False;
-    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, CbScope.ItemIndex, ChCase.Checked, ChWhole.Checked, ChStart.Checked, MaxFindHits, R);
+    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, IndexToScope(CbScope.ItemIndex), ChCase.Checked, ChWhole.Checked, ChStart.Checked, ChPop.Checked, MaxFindHits, R);
   finally
     Screen.Cursor := crDefault;
     Busy := False;
@@ -785,7 +799,7 @@ begin
     Hits[i] := R.Hits[i];
     Line := Copy(R.Hits[i].Txt, 1, 110);
     if Length(R.Hits[i].Txt) > 110 then Line := Line + '…';
-    List.Items.Add(R.Hits[i].Ref + '   ' + Line);
+    List.Items.Add(IfThen(R.Hits[i].Topic, '◆ ', '') + IfThen(R.Hits[i].Popular, '★ ', '') + R.Hits[i].Ref + '   ' + Line);
     List.Checked[i] := IsChosen(R.Hits[i].B, R.Hits[i].C, R.Hits[i].V) >= 0;
   end;
   LbDid.Visible := False;
@@ -801,6 +815,8 @@ begin
   begin
     LbStatus.Font.Color := Th.Muted;
     if Length(R.Hits) = 0 then LbStatus.Caption := 'No verse has these words in ' + Mn + '.'
+    else if R.TopicName <> '' then LbStatus.Caption := 'About “' + R.TopicName + '” (◆), then the verses with these words.'
+    else if R.IsRef then LbStatus.Caption := 'This is a place, not words: its verses are listed.'
     else if R.ViaFallback then
       LbStatus.Caption := 'No verse of ' + Mn + ' has these words, but ' + R.FallbackName + ' does: its verses are shown here in ' + Mn + '.'
     else if R.AnyWord then LbStatus.Caption := 'No verse has all the words; these have some of them.'
@@ -878,10 +894,11 @@ begin
     begin
       P.Module := Mods[F.CbMod.ItemIndex].Name;
       P.Query := Trim(F.EdQ.Text);
-      P.Scope := F.CbScope.ItemIndex;
+      P.Scope := IndexToScope(F.CbScope.ItemIndex);
       P.CaseSens := F.ChCase.Checked;
       P.Whole := F.ChWhole.Checked;
       P.Starts := F.ChStart.Checked;
+      P.Popular := F.ChPop.Checked;
       P.RefText := RefTextOf(F.Chosen);
       P.Opts.Numbers := NumVals[Max(0, F.CbNum.ItemIndex)];
       P.Opts.Layout := LayVals[Max(0, F.CbLay.ItemIndex)];

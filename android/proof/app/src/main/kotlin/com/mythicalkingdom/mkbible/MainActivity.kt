@@ -179,6 +179,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var picking by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var searchStart by remember { mutableStateOf("") }      // a search to run when the search screen opens (a Strong's number)
     val scroll = rememberScrollState()
     val tabBarState = androidx.compose.foundation.lazy.rememberLazyListState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -482,7 +483,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             if (look.navAtEnd) Box(Modifier.padding(vertical = 20.dp)) { PrevNext({ prev() }, { next() }) }
         }
     }
-    openStrong?.let { (nums, word) -> StrongsDialog(lexicons, store, nums, word) { openStrong = null } }
+    openStrong?.let { (nums, word) -> StrongsDialog(lexicons, store, nums, word, { n -> openStrong = null; searchStart = n; searching = true }) { openStrong = null } }
     if (about) {
         val version = remember { try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (e: Exception) { "" } }
         androidx.compose.material3.AlertDialog(onDismissRequest = { about = false },
@@ -590,7 +591,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     // the fallback Bible (the KJV until the user chooses another, if it is installed) as the second place to look when a search finds nothing
     val kjvForSearch = if (searching) mods.firstOrNull { it.name.equals(fallback, true) || it.label.equals(fallback, true) }
         ?.takeIf { it.name != curModule }?.let { bibleFor(it.name) } else null
-    if (searching) SearchScreen(bible, kjvForSearch, book, prefs, { searching = false }) { list, i, term, fl, nt -> searching = false; pickHit(list, i, term, fl, nt) }
+    if (searching) SearchScreen(bible, kjvForSearch, book, prefs, searchStart, { searching = false; searchStart = "" }) { list, i, term, fl, nt -> searching = false; searchStart = ""; pickHit(list, i, term, fl, nt) }
 }
 
 @Composable
@@ -634,17 +635,31 @@ fun Picker(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int) -> Unit) {
     }
 }
 
+/** the most verses one search collects (they are ranked, and listed, from these) */
+const val SEARCH_MAX = 2000
+
+/** what the native search is given for a scope: 0 Bible, 1 OT, 2 NT, 100 + book, 200 + 4..9 for Law, History, Wisdom, Prophets, Gospels, Letters */
+fun scopeCode(scope: Int, book: Int): Int = when { scope == 3 -> 100 + book; scope >= 4 -> 200 + scope; else -> scope }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferences, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
-    var query by remember { mutableStateOf("") }
+fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferences, initial: String, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
+    var query by remember { mutableStateOf(initial) }
+    var history by remember { mutableStateOf(prefs.getString("searchHistory", "")!!.split('\t').filter { it.isNotBlank() }) }
+    fun rememberSearch(q: String) {
+        history = (listOf(q) + history.filterNot { it.equals(q, true) }).take(12)
+        prefs.edit().putString("searchHistory", history.joinToString("\t")).apply()
+    }
     var scope by remember { mutableIntStateOf(prefs.getInt("searchScope", 0)) }      // 0 whole Bible, 1 OT, 2 NT, 3 this book
+    var popular by remember { mutableStateOf(prefs.getBoolean("searchPopular", true)) }   // the well known verses first
     var flags by remember { mutableIntStateOf(0) }          // Case / Words / Regex start off for every search
     var error by remember { mutableStateOf<String?>(null) }
     var fetched by remember { mutableStateOf<List<Hit>?>(null) }   // what the engine found, with the options in fetchedWith
     var fetchedWith by remember { mutableIntStateOf(0) }
     var truncated by remember { mutableStateOf(false) }     // the engine stopped at its limit, so a narrower list cannot be cut from it
     var partial by remember { mutableStateOf(false) }       // no verse has all the words: these have some of them
+    var topicName by remember { mutableStateOf<String?>(null) }      // the search is a subject (Anxiety): topicHits are the verses about it
+    var topicHits by remember { mutableStateOf<List<Hit>>(emptyList()) }
     var didYouMean by remember { mutableStateOf<List<String>>(emptyList()) }   // close spellings, when nothing (or not everything) was found
     // The King James words people think in: when the open module has no verse (or none with all the words), the verses of the KJV
     // that do are listed, shown with their text in the open module.
@@ -656,28 +671,38 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
     // still match, so turning them on or off changes the list at once.  Regex changes the meaning of the text: a new search.
     fun usable(): Boolean = fetched != null && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) &&
         (fetchedWith == flags || (!truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
+    LaunchedEffect(Unit) { if (initial.isNotBlank()) run++ }
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
             prefs.edit().putInt("searchScope", scope).apply()
+            // a place (John 3:16, jn 3): go there instead of searching; Strong's numbers (G26) are searched
+            val q0 = query.trim()
+            if (strongsNumber(q0) == null && q0.any { it.isDigit() } && flags and SEARCH_REGEX == 0) {
+                val at = bible.find(q0.substringBefore('-').substringBefore(';').substringBefore(','))
+                if (at != null) { onPick(listOf(Hit(at.first, at.second, at.third, "")), 0, "", 0, false); return@LaunchedEffect }
+            }
+            rememberSearch(q0)
             error = null
             didYouMean = emptyList()
+            topicName = null; topicHits = emptyList()
             kjvRaw = emptyList()
             showKjv = false
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val q = if (flags and SEARCH_REGEX != 0) query else query.trim()
                     searched = q
-                    val sc = if (scope == 3) 100 + curBook else scope
+                    val sc = scopeCode(scope, curBook)
                     var used = flags and SEARCH_REGEX
-                    var r = bible.search(q, sc, used)
-                    if (r.size >= 300 && (flags and SEARCH_NARROW) != 0) { used = flags; r = bible.search(q, sc, used) }
+                    var r = bible.search(q, sc, used, SEARCH_MAX)
+                    if (r.size >= SEARCH_MAX && (flags and SEARCH_NARROW) != 0) { used = flags; r = bible.search(q, sc, used, SEARCH_MAX) }
                     partial = bible.lastSearchPartial
-                    didYouMean = if (flags and SEARCH_REGEX == 0 && (r.isEmpty() || partial)) bible.suggest(q) else emptyList()
+                    if (flags and SEARCH_REGEX == 0) bible.topic(q, sc, r.isEmpty() || partial)?.let { topicName = it.first; topicHits = it.second }
+                    didYouMean = if (flags and SEARCH_REGEX == 0 && strongsNumber(q) == null && (r.isEmpty() || partial)) bible.suggest(q) else emptyList()
                     if (kjv != null && flags and SEARCH_REGEX == 0 && (r.isEmpty() || partial)) {
                         val ob = if (scope == 3) bible.books.getOrNull(curBook - 1)?.osis else null
                         val kb = if (ob != null) kjv.books.indexOfFirst { it.osis == ob } + 1 else 0
                         if (scope != 3 || kb > 0) {
-                            val kr = kjv.search(q, if (scope == 3) 100 + kb else scope, used)
+                            val kr = kjv.search(q, scopeCode(scope, kb), used, SEARCH_MAX)
                             if (!kjv.lastSearchPartial) kjvRaw = kr.mapNotNull { k ->
                                 val osis = kjv.books.getOrNull(k.book - 1)?.osis ?: return@mapNotNull null
                                 val bk = bible.books.indexOfFirst { it.osis == osis } + 1
@@ -687,7 +712,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                             }
                         }
                     }
-                    truncated = r.size >= 300
+                    truncated = r.size >= SEARCH_MAX
                     fetchedWith = used
                     fetched = r
                 }
@@ -695,8 +720,9 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
         }
     }
     LaunchedEffect(flags) { if (run > 0 && query.isNotBlank() && fetched != null && !usable()) run++ }
-    val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error) {
-        val f = fetched
+    val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error, popular) {
+        val f0 = fetched
+        val f = if (f0 != null && popular && !partial && error == null) rankHits(f0) else f0
         if (f == null) null
         else if (fetchedWith == flags || error != null || (flags and SEARCH_NARROW) == 0) f
         else {
@@ -706,9 +732,10 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
             else f.filter { h -> res.all { it.containsMatchIn(h.text) } }
         }
     }
-    val kjvHits: List<Hit> = remember(kjvRaw, flags) {
+    val kjvHits: List<Hit> = remember(kjvRaw, flags, popular) {
         val res = if ((flags and SEARCH_NARROW) != 0) searchMatchers(searched, flags) else emptyList()
-        kjvRaw.filter { (t, _) -> res.isEmpty() || res.all { it.containsMatchIn(t) } }.map { it.second }
+        val l = kjvRaw.filter { (t, _) -> res.isEmpty() || res.all { it.containsMatchIn(t) } }.map { it.second }
+        if (popular) rankHits(l) else l
     }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     FullScreen(onClose) {
@@ -719,8 +746,8 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { fetched = null; run++ }))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                    listOf("Bible", "OT", "NT", "This book").forEachIndexed { i, s ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState())) {
+                    listOf("Bible", "OT", "NT", "This book", "Law", "History", "Wisdom", "Prophets", "Gospels", "Letters").forEachIndexed { i, s ->
                         if (i == scope) Button({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                         else OutlinedButton({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                     }
@@ -735,12 +762,19 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                     }
                 }
                 val own = if (usable()) hits else null
-                val viaKjv = own != null && kjv != null && kjvHits.isNotEmpty() && (own.isEmpty() || (partial && showKjv))
-                val h = if (viaKjv) kjvHits else own
+                val viaKjv = (topicName == null || (flags and SEARCH_NARROW) != 0) && own != null && kjv != null && kjvHits.isNotEmpty() && (own.isEmpty() || (partial && showKjv))
+                val h0 = if (viaKjv) kjvHits else own
+                val topicN = if (!viaKjv && topicName != null && h0 != null && (flags and SEARCH_NARROW) == 0) topicHits.size else 0
+                val h = if (h0 != null && topicN > 0) topicHits + (if (partial) emptyList() else h0.filter { x -> topicHits.none { it.book == x.book && it.chapter == x.chapter && it.verse == x.verse } }) else h0
                 if (run > 0 && h == null && error == null) Text("Searching…")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (h != null && error == null) {
-                    Text("${h.size}${if (!viaKjv && truncated && fetchedWith == flags && h.size >= 300) "+" else ""} verses")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${h.size}${if (!viaKjv && truncated && fetchedWith == flags && h.size >= SEARCH_MAX) "+" else ""} verses", Modifier.weight(1f))
+                        if (h.size > 1 && !(partial && !viaKjv))
+                            TextButton({ popular = !popular; prefs.edit().putBoolean("searchPopular", popular).apply() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                Text(if (popular) "Well known first ✓" else "Bible order", fontSize = 14.sp) }
+                    }
                     if (viaKjv && kjv != null) Text("${bible.name} has no verse with ${if (partial) "all of " else ""}these words, but the ${kjv.name} does: these verses of the ${kjv.name} are shown here in ${bible.name}.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!viaKjv && partial && kjv != null && kjvHits.isNotEmpty())
@@ -751,19 +785,36 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                         val off = listOfNotNull("Starts".takeIf { flags and SEARCH_START != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 }).joinToString(" and ")
                         Text("${wide.size - h.size} more verses with $off off", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (!viaKjv && didYouMean.isNotEmpty() && (h.isEmpty() || partial)) {
+                    if (!viaKjv && topicN == 0 && didYouMean.isNotEmpty() && (h.isEmpty() || partial)) {
                         Text("Did you mean", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         didYouMean.forEach { sg ->
                             TextButton({ query = sg; fetched = null; run++ }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(sg, fontSize = 16.sp, maxLines = 1) }
                         }
                     }
-                    if (partial && !viaKjv) Text("No verse has all the words; these verses have some of them.", fontSize = 13.sp,
+                    if (partial && !viaKjv && topicN == 0) Text("No verse has all the words; these verses have some of them.", fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (h.isEmpty() && flags and SEARCH_REGEX != 0 && query.trim().contains(' '))
                         Text("Regex is on, so the whole text is one expression. Turn Regex off to search for several words.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (h.isEmpty() && query.isNotBlank()) {
+                        val tips = buildList {
+                            val on = listOfNotNull("Starts".takeIf { flags and SEARCH_START != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 })
+                            if (flags and SEARCH_REGEX != 0) add("Check the pattern: a bracket or backslash that is not closed matches nothing.")
+                            else {
+                                if (on.isNotEmpty()) add("Turn off ${on.joinToString(" and ")}: they only allow the exact words.")
+                                if (scope != 0) add("Search the whole Bible: only part of it is searched now.")
+                                add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try part of the word with a ~ before it (~merc finds mercy).")
+                                add("The words may differ in this Bible: try another one, or a subject (anxiety), a Strong's number (G26) or a place (John 3:16).")
+                            }
+                        }
+                        Text("Nothing found", fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                        tips.forEach { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+                    }
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(h) { idx, x ->
+                            if (topicN > 0 && (idx == 0 || idx == topicN))
+                                Text(if (idx == 0) "About “$topicName”" else "Verses with the words", fontSize = 14.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                             Column(Modifier.fillMaxWidth().combinedClickable(
                                 onClick = { onPick(h, idx, query.trim(), flags, false) },
                                 onLongClick = { onPick(h, idx, query.trim(), flags, true) }).padding(vertical = 8.dp)) {
@@ -776,6 +827,14 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                             }
                             HorizontalDivider()
                         }
+                    }
+                } else if (run == 0 && query.isBlank() && history.isNotEmpty()) {
+                    Text("Recent searches", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(history.size) { i ->
+                            TextButton({ query = history[i]; fetched = null; run++ }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(history[i], fontSize = 17.sp, maxLines = 1) }
+                        }
+                        item { TextButton({ history = emptyList(); prefs.edit().remove("searchHistory").apply() }) { Text("Clear recent searches", fontSize = 13.sp) } }
                     }
                 } else Box(Modifier.weight(1f))
                 TextButton(onClose) { Text("Close") }
@@ -1151,7 +1210,7 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>
 }
 
 @Composable
-fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: String, onClose: () -> Unit) {
+fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: String, onFind: (String) -> Unit, onClose: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1188,6 +1247,7 @@ fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: Stri
                         e.isEmpty() -> Text("No entry for $k in this dictionary.")
                         else -> Text(e, fontSize = 15.sp)
                     }
+                    TextButton({ onFind(k) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Find verses with $k") }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
                 if (missing) {

@@ -5,6 +5,8 @@ unit mkbiblescan;
 
 interface
 
+uses Classes;
+
 type
   TModEntry = record
     Disp, Spec: String;
@@ -20,6 +22,10 @@ function ModuleBaseName(const Spec: String): String;
 function SearchFallbackName: String;                      { '' = no fallback }
 procedure SaveSearchFallback(const Name: String);         { '' = no fallback }
 function FindSearchFallback(const Arr: TModEntries): Integer;   { the index of that module in Arr, -1 if there is none }
+{ the last searches, newest first (setting 'search.recent', one line, tab separated) }
+procedure RecentSearches(Into: TStrings);
+procedure AddRecentSearch(const Term: String);
+procedure ClearRecentSearches;
 procedure ScanDir(const Dir: String; var Arr: TModEntries);
 function FindDictByFeature(const Paths: array of String; const Feature: String): String;   { the first Sword .conf in the module paths with "Feature=<Feature>" (GreekDef, HebrewDef), '' = none }
 procedure ScanDictDir(const Dir: String; var Arr: TModEntries);   { the dictionaries in a module path: Sword zLD / RawLD, MySword .dct.mybible, theWord .dct.twm }
@@ -43,7 +49,7 @@ function RemoveModule(const Spec: String; const Paths: array of String; out Err:
 implementation
 
 uses
-  SysUtils, Classes, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny, mkbiblecfg;
+  SysUtils, MKBibMod, MKBibAbs, MKBibAny, MKBibDic, MKDicAny, mkbiblecfg;
 
 function ModuleBaseName(const Spec: String): String;
 begin
@@ -59,6 +65,43 @@ end;
 procedure SaveSearchFallback(const Name: String);
 begin
   if Name = '' then PutSetting('search.fallback', 'none') else PutSetting('search.fallback', LowerCase(Name));
+end;
+
+procedure RecentSearches(Into: TStrings);
+var L: TStringList;
+begin
+  Into.Clear;
+  L := TStringList.Create;
+  try
+    L.Delimiter := #9; L.StrictDelimiter := True;
+    L.DelimitedText := GetSetting('search.recent', '');
+    Into.AddStrings(L);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure AddRecentSearch(const Term: String);
+var L: TStringList; T: String; i: Integer;
+begin
+  T := Trim(Term);
+  if (T = '') or (Pos(#9, T) > 0) or (Length(T) > 100) then Exit;
+  L := TStringList.Create;
+  try
+    RecentSearches(L);
+    for i := L.Count - 1 downto 0 do if SameText(L[i], T) then L.Delete(i);
+    L.Insert(0, T);
+    while L.Count > 12 do L.Delete(L.Count - 1);
+    L.Delimiter := #9; L.StrictDelimiter := True; L.QuoteChar := #0;
+    PutSetting('search.recent', L.DelimitedText);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure ClearRecentSearches;
+begin
+  PutSetting('search.recent', '');
 end;
 
 function FindSearchFallback(const Arr: TModEntries): Integer;

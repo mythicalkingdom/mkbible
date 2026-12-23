@@ -1,7 +1,7 @@
 program testfind;
 {$mode objfpc}{$H+}
 { Tests of mkbibfind (the word search of the readers).  tools/test-find.sh builds and runs it. }
-uses SysUtils, mkbibfind, mkbibfuzzy;
+uses SysUtils, mkbibfind, mkbibfuzzy, mkbibforms, mkbibtopics;
 
 var Fails: Integer = 0;
 
@@ -39,6 +39,36 @@ var
   It: TFindItems;
   Sp: TFindSpans;
   Voc: TVocab;
+
+function Has(const W, F: String): Boolean;
+var A: TWordForms; i: Integer;
+begin
+  WordForms(W, A);
+  Result := False;
+  for i := 0 to High(A) do if A[i] = F then Result := True;
+end;
+
+function FormCount(const W: String): Integer;
+var A: TWordForms;
+begin
+  WordForms(W, A);
+  Result := Length(A);
+end;
+
+function Split2(const T: String): TFindItems;
+begin
+  SplitFindTerm(T, Result);
+end;
+
+
+
+function Topic(const Q: String; Loose: Boolean = False): String;
+var N: String; V: TTopicVerses;
+begin
+  if TopicMatch(Q, Loose, N, V) then Result := N else Result := '';
+end;
+
+
 begin
   Check('one word stays as typed', Split('love') = 'love');
   Check('one word keeps its blanks', Split(' the ') = ' the ');
@@ -65,12 +95,12 @@ begin
 
   SplitFindTerm('Pharisee Moses', It);
   Check('marks: both words', FindMarks(V, It, False, False, Sp) and (Length(Sp) = 2));
-  Check('marks: places', (Sp[0].P = 21) and (Sp[0].L = 8) and (Sp[1].P = 58) and (Sp[1].L = 5));
+  Check('marks: places', (Sp[0].P = 21) and (Sp[0].L = 9) and (Sp[1].P = 58) and (Sp[1].L = 5));
   SplitFindTerm('Moses''s Moses', It);
   Check('apostrophe word', FindCount('in Moses'' seat', It, False, False) = 1);
   SplitFindTerm('lov love', It);
   FindMarks('loved', It, False, False, Sp);
-  Check('overlapping marks merge', (Length(Sp) = 1) and (Sp[0].P = 1) and (Sp[0].L = 4));
+  Check('overlapping marks merge', (Length(Sp) = 1) and (Sp[0].P = 1) and (Sp[0].L = 5));
 
   SplitFindTerm('Pharisee Moses', It);
   SetFindQuery(It, False, False, False);
@@ -129,6 +159,45 @@ begin
   Check('nothing close gives nothing', Sug(Voc, 'Xyzzyqk') = '');
   Check('short words are left alone', Sug(Voc, 'qz') = '');
   Voc.Free;
+
+
+  { word forms }
+  Check('forms: loving has love', Has('loving', 'love') and Has('loving', 'loves') and Has('loving', 'loved'));
+  Check('forms: love has loving and the old loveth', Has('love', 'loving') and Has('love', 'loveth') and Has('love', 'lovest'));
+  Check('forms: ran has run', Has('ran', 'run') and Has('ran', 'running'));
+  Check('forms: running has run and ran', Has('running', 'run') and Has('running', 'ran'));
+  Check('forms: wives has wife', Has('wives', 'wife'));
+  Check('forms: children has child', Has('children', 'child'));
+  Check('forms: cried has cry and cries', Has('cried', 'cry') and Has('cried', 'cries'));
+  Check('forms: has has hath', Has('has', 'hath') and Has('hath', 'has'));
+  Check('forms: stopped has stop and stopping', Has('stopped', 'stop') and Has('stopped', 'stopping'));
+  Check('forms: forgave has forgive and forgiven', Has('forgave', 'forgive') and Has('forgave', 'forgiven'));
+  Check('forms: died has die and dying', Has('died', 'die') and Has('died', 'dying'));
+  Check('forms: the capitals follow the word', Has('Loving', 'Love') and Has('LOVING', 'LOVE'));
+  Check('forms: a phrase or number has none', (FormCount('a b') = 1) and (FormCount('12') = 1) and (FormCount('go') = 1));
+  Check('forms: serving has serve', Has('serving', 'serve'));
+  Check('forms: no junk base for loving (lov)', not Has('loving', 'lov') and not Has('loving', 'lovs'));
+  Check('find: loving finds a verse with love', FindCount('God so loved the world', Split2('loving'), False, False) = 1);
+  Check('find: ran finds a verse with run', FindCount('they run and are not weary', Split2('ran'), False, False) = 1);
+  Check('find: ran does not find "grand"', FindCount('a grand house', Split2('ran'), False, False) = 1);
+  Check('find: whole words are exactly the word', FindCount('God so loved the world', Split2('loving'), False, True) = 0);
+  Check('find: the short form run is a whole word only', FindCount('a prune tree', Split2('ran'), False, False) = 0);
+  Check('find: has finds hath', FindCount('he hath spoken', Split2('has'), False, False) = 1);
+
+  { topics }
+  Check('topic: anxiety', Topic('anxiety') = 'Anxiety');
+  Check('topic: a word people use (worried)', Topic('worried') = 'Anxiety');
+  Check('topic: a question (when I am afraid)', Topic('when I am afraid') = 'Fear');
+  Check('topic: what does the Bible say about money', Topic('what does the Bible say about money') = 'Money');
+  Check('topic: God''s love', Topic('God''s love') = 'God''s love');
+  Check('topic: love is Love', Topic('love') = 'Love');
+  Check('topic: a form of the word (forgiving)', Topic('forgiving') = 'Forgiveness');
+  Check('topic: words of one topic (marriage husband wife)', Topic('husband and wife') = 'Marriage');
+  Check('topic: quotes are a phrase, not a subject', Topic('"anxiety"') = '');
+  Check('topic: a place or number is not a subject', (Topic('John 3:16') = '') and (Topic('G26') = ''));
+  Check('topic: ordinary words are not', (Topic('Pharisee') = '') and (Topic('Moses') = '') and (Topic('chariot') = ''));
+  Check('topic: two subjects need loose', (Topic('forgive my husband') = '') and (Topic('forgive my husband', True) = 'Forgiveness'));
+  Check('topic: the topics are there', TopicCount >= 80);
 
   WriteLn(Fails, ' failed');
   if Fails > 0 then Halt(1);

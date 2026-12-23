@@ -66,6 +66,14 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
         return out.lines().filter { it.isNotBlank() }
     }
 
+    /** A search that is a subject (anxiety, when I am afraid): its name and the verses about it, null when it is not one. */
+    fun topic(text: String, scope: Int, loose: Boolean): Pair<String, List<Hit>>? {
+        val out = synchronized(this) { Native.topic(handle, text, scope, loose) }
+        val lines = out.lines().filter { it.isNotBlank() }
+        if (lines.size < 2) return null
+        return lines[0] to lines.drop(1).map { val f = it.split('\t'); Hit(f[0].toInt(), f[1].toInt(), f[2].toInt(), f.getOrElse(3) { "" }.trimStart('\u00B6', ' ')) }
+    }
+
     @Synchronized fun find(ref: String): Triple<Int, Int, Int>? {
         val f = Native.find(handle, ref).split('\t')
         return if (f.size == 3) Triple(f[0].toInt(), f[1].toInt(), f[2].toInt()) else null
@@ -224,8 +232,20 @@ fun searchItems(term: String): List<String> {
 
 /** The expression a search of this kind matches with (also used to highlight), null if it is not a valid regular expression.
  *  Without SEARCH_REGEX every word or phrase of the term is an alternative. */
+private val formCache = HashMap<String, List<String>>()
+
+/** The pattern of one word of a search: the word as typed (inside words, as ever) or any of its other forms (loving: love, loved;
+ *  ran: run): a short form only as a whole word.  With Words on, exactly the word. */
+fun itemPattern(item: String, flags: Int): String {
+    val esc = Regex.escape(item)
+    if (flags and SEARCH_WORDS != 0 || ' ' in item) return esc
+    val forms = formCache.getOrPut(item) { Native.forms(item).lines().firstOrNull()?.split('\t')?.drop(1)?.filter { it.isNotBlank() } ?: emptyList() }
+    if (forms.isEmpty()) return esc
+    return "(?:" + esc + forms.joinToString("") { "|" + if (it.length < 4) "\\b" + Regex.escape(it) + "\\b" else Regex.escape(it) } + ")"
+}
+
 fun searchRegex(term: String, flags: Int): Regex? = try {
-    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
+    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { itemPattern(it, flags) }
     var p = parts.joinToString("|")
     if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b" else if (flags and SEARCH_START != 0) p = "\\b(?:$p)"
     if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE)
@@ -233,8 +253,21 @@ fun searchRegex(term: String, flags: Int): Regex? = try {
 
 /** One expression per word or phrase of a search (a single expression with SEARCH_REGEX), made with the Case and Words options;
  *  a verse matches when it has them all (empty if the text is not a valid expression). */
-fun searchMatchers(term: String, flags: Int): List<Regex> = try {
-    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { Regex.escape(it) }
+/** The hits with the well known verses first (in the order of data/popular-verses.txt), then the others, shorter ones first. */
+fun rankHits(list: List<Hit>): List<Hit> {
+    val ranks = list.map { Native.popularRank(it.book, it.chapter, it.verse) }
+    return list.indices.sortedWith(compareBy<Int>({ if (ranks[it] == 0) Int.MAX_VALUE else ranks[it] }, { if (ranks[it] == 0) list[it].text.length else 0 }, { it })).map { list[it] }
+}
+
+/** G26, h1254, strong:G0026: a search for the words that carry a Strong's number, not for text */
+fun strongsNumber(q: String): String? {
+    val m = Regex("^(?:strong'?s?:?\\s*)?([gh])\\s*0*(\\d{1,5})$", RegexOption.IGNORE_CASE).find(q.trim()) ?: return null
+    val n = m.groupValues[2].toIntOrNull() ?: return null
+    return if (n < 1) null else m.groupValues[1].uppercase() + n
+}
+
+fun searchMatchers(term: String, flags: Int): List<Regex> = if (strongsNumber(term) != null) emptyList() else try {
+    val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { itemPattern(it, flags) }
     parts.map { var p = it; if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b" else if (flags and SEARCH_START != 0) p = "\\b(?:$p)"
         if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE) }
 } catch (e: Exception) { emptyList() }

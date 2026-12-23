@@ -15,7 +15,12 @@ procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
 function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
   { a question with two buttons; the second one (the safe one) is the highlighted one }
 function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String; const GreekNow, HebrewNow: String): Boolean;
-procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
+type
+  TStrongFindEvent = procedure(const Num: String) of object;
+
+procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint;
+  const Nums: String = ''; OnFind: TStrongFindEvent = nil);
+  { a Strong's entry; with Nums ('G26 H1254') and OnFind a button for each number finds the verses that have it }
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
 function FirstRunDialog(Owner: TForm; const Th: TTheme; out FirstBible: String): Boolean;
@@ -51,6 +56,7 @@ type
   TDlg = class(TForm)
   public
     Th: TTheme;
+    FindEv: TStrongFindEvent;
     List: TListBox;
     Filter: TEdit;
     Preview: TLabel;
@@ -153,6 +159,7 @@ type
     procedure PopupDeactivate(Sender: TObject);
     procedure PopupClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure CloseClick(Sender: TObject);
+    procedure FindNumClick(Sender: TObject);
     procedure OkClick(Sender: TObject);
     procedure CancelClick(Sender: TObject);
   end;
@@ -513,8 +520,21 @@ begin
   Close;
 end;
 
-procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint);
+procedure TDlg.FindNumClick(Sender: TObject);
+var N: String; Ev: TStrongFindEvent;
+begin
+  N := TControl(Sender).Hint;
+  Ev := FindEv;
+  Close;
+  if Assigned(Ev) then Ev(N);
+end;
+
+procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint;
+  const Nums: String; OnFind: TStrongFindEvent);
 var
+  NL: TStringList;
+  k, X: Integer;
+  FB: TBCButton;
   F: TDlg;
   Inner: TPanel;
   M: TMemo;
@@ -574,6 +594,29 @@ begin
   B.SetBounds(W - S_(18) - S_(84), H - S_(52), S_(84), S_(34));
   StyleBtn(B, Th, False);
   B.OnClick := @F.CloseClick;
+  if Assigned(OnFind) and (Trim(Nums) <> '') then
+  begin
+    F.FindEv := OnFind;
+    NL := TStringList.Create;
+    try
+      NL.Delimiter := ' '; NL.StrictDelimiter := True; NL.DelimitedText := Trim(Nums);
+      X := S_(18);
+      for k := 0 to Min(NL.Count, 3) - 1 do
+        if NL[k] <> '' then
+        begin
+          FB := TBCButton.Create(F);
+          FB.Parent := Inner;
+          FB.Caption := 'Find ' + NL[k];
+          FB.Hint := NL[k];
+          FB.SetBounds(X, H - S_(52), S_(100), S_(34));
+          StyleBtn(FB, Th, True);
+          FB.OnClick := @F.FindNumClick;
+          Inc(X, S_(108));
+        end;
+    finally
+      NL.Free;
+    end;
+  end;
   F.Show;
 end;
 

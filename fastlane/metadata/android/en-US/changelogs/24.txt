@@ -1,1 +1,0 @@
-Search: new "Starts" option finds words that begin with what you type (own: own, owns, owner, not down). The Bible used when a word is not found (KJV by default) can now be changed in Settings. MKBible Helper for MKWrite: new "Find Bible Verse" action to search by words and insert the chosen verses.

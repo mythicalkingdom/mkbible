@@ -10,6 +10,9 @@ object Native {
     external fun chapter(h: Long, book: Int, chap: Int, dedupe: Boolean): String
     external fun search(h: Long, text: String, scope: Int, flags: Int, max: Int): String
     external fun suggest(h: Long, text: String): String
+    external fun forms(text: String): String
+    external fun topic(h: Long, text: String, scope: Int, loose: Boolean): String
+    external fun popularRank(book: Int, chap: Int, verse: Int): Int
     external fun find(h: Long, ref: String): String
     external fun dictOpen(conf: String): Long
     external fun dictClose(h: Long)

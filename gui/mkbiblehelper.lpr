@@ -6,7 +6,7 @@ program mkbiblehelper;
     mkbiblehelper run insert-verse      the request on stdin, the answer on stdout; a window asks for the verses
     mkbiblehelper run search-verse      a window to find verses by their words, then the same answer as insert-verse
     mkbiblehelper run insert-strongs    the same for a Strong's definition (G26, H1254)
-    mkbiblehelper search "words" [--module NAME] [--scope all|ot|nt] [--starts] [--words] [--case] [--max N]   the hits as JSON
+    mkbiblehelper search "words" [--module NAME] [--scope all|ot|nt] [--starts] [--words] [--case] [--bible-order] [--max N]   the hits as JSON (well known verses first unless --bible-order)
   For scripts and tests:  --no-window  and then  --module NAME --ref "Matthew 6:33" [--numbers auto|yes|no]
   [--layout one|verse] [--refpos after|before]; for Strong's  --no-window --number G26 [--parts pron,origin,usage|none];  --modules lists the Bibles found. }
 uses
@@ -69,7 +69,7 @@ var
   begin
     Over.Module := Opt('--module'); Over.Query := Opt('--query'); Over.Pick := Opt('--pick'); Over.Scope := Opt('--scope');
     Over.Numbers := Opt('--numbers'); Over.Layout := Opt('--layout'); Over.RefPos := Opt('--refpos');
-    Over.Starts := Flag('--starts'); Over.Words := Flag('--words'); Over.CaseOn := Flag('--case');
+    Over.Starts := Flag('--starts'); Over.Words := Flag('--words'); Over.CaseOn := Flag('--case'); Over.BibleOrder := Flag('--bible-order');
     Over.Max := StrToIntDef(Opt('--max'), 0);
   end;
 

@@ -32,7 +32,7 @@ function FindHook(const T: AnsiString): Boolean;
 
 implementation
 
-uses SysUtils, Classes, RegExpr;
+uses SysUtils, Classes, RegExpr, mkbibforms;
 
 procedure SplitFindTerm(const Term: String; out Items: TFindItems);
 var
@@ -91,7 +91,7 @@ begin
 end;
 
 { adds the places of Item in S to Spans (at most 300 in all); returns whether there was any }
-function ItemSpans(const S, Item: String; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
+function ItemSpansOne(const S, Item: String; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 var
   Hay, Pat: String;
   P, L, N: Integer;
@@ -134,14 +134,14 @@ begin
   end;
 end;
 
-function Occurs(const S, Item: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
+function OccursOne(const S, Item: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
 var Hay, Pat: String; Tmp: TFindSpans;
 begin
   if Item = '' then Exit(False);
   if Whole or Starts then
   begin
     SetLength(Tmp, 0);
-    Exit(ItemSpans(S, Item, CaseSens, Whole, Tmp, Starts));
+    Exit(ItemSpansOne(S, Item, CaseSens, Whole, Tmp, Starts));
   end;
   if CaseSens then Result := Pos(Item, S) > 0
   else
@@ -149,6 +149,47 @@ begin
     Hay := LowerCase(S); Pat := LowerCase(Item);
     Result := Pos(Pat, Hay) > 0;
   end;
+end;
+
+{ ---- the forms of a word (mkbibforms): loving finds love, ran finds run ---- }
+
+var
+  FormKeys: array[0..15] of String;
+  FormVals: array[0..15] of TWordForms;
+  FormNext: Integer = 0;
+
+{ Item and its other forms; only a single word, and not when whole words are wanted (that is exactly the word) }
+function FormsOf(const Item: String; Whole: Boolean): TWordForms;
+var i: Integer;
+begin
+  if Whole or (Pos(' ', Item) > 0) then begin SetLength(Result, 1); Result[0] := Item; Exit; end;
+  for i := 0 to High(FormKeys) do
+    if FormKeys[i] = Item then Exit(FormVals[i]);
+  WordForms(Item, Result);
+  FormKeys[FormNext] := Item;
+  FormVals[FormNext] := Result;
+  FormNext := (FormNext + 1) mod Length(FormKeys);
+end;
+
+function Occurs(const S, Item: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
+var F: TWordForms; i: Integer;
+begin
+  Result := OccursOne(S, Item, CaseSens, Whole, Starts);
+  if Result or Whole then Exit;
+  F := FormsOf(Item, Whole);
+  { a short form (ran, men) only as a whole word: it is inside too many other words }
+  for i := 1 to High(F) do
+    if OccursOne(S, F[i], CaseSens, Length(F[i]) < 4, Starts and (Length(F[i]) >= 4)) then Exit(True);
+end;
+
+function ItemSpans(const S, Item: String; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
+var F: TWordForms; i: Integer;
+begin
+  Result := ItemSpansOne(S, Item, CaseSens, Whole, Spans, Starts);
+  if Whole then Exit;
+  F := FormsOf(Item, Whole);
+  for i := 1 to High(F) do
+    if ItemSpansOne(S, F[i], CaseSens, Length(F[i]) < 4, Spans, Starts and (Length(F[i]) >= 4)) then Result := True;
 end;
 
 function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; Starts: Boolean = False): Integer;
