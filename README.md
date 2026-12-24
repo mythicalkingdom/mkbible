@@ -65,6 +65,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   English word in small type (a setting in the text settings). Both need the Strong's dictionaries.
 * **Reading options** (Settings; on Android in the text settings, all off by default): each verse on its own line, words that have a
   Strong's number in a soft blue, and the Strong's numbers shown small after their words (G26).
+* **Reading plans:** View, Reading plans... (the same plans as the Android app): pick one, see what to read next, double-click a
+  chapter to read it, tick the days off; it tells you when you are behind and can start again from today.
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.
@@ -144,7 +146,7 @@ time you open it. Everything stays on your device; the app goes online only when
 </p>
 
 * **Parallel versions:** the menu's Parallel versions... shows the same verse of up to two other installed versions under each verse, labelled and in a softer colour.
-* **Reading plans:** the menu's Reading plans... offers the Bible in a year (also with days of equal length, by verses) or in two years, the Old and New Testaments with a Psalm each day,
+* **Reading plans:** the menu's Reading plans... offers the Bible in a year (also with days of equal length: the same number of verses, long chapters split, each day ending at a chapter, heading or paragraph) or in two years, the Old and New Testaments with a Psalm each day,
   the New Testament in 90 days, the Gospels, Psalms or Proverbs in a month. It shows what to read next (a tap opens the chapter), you tick
   the days off, and it tells you when you are behind or lets you start again from today. Everything stays on the phone.
 * **Reading:** words of Jesus in red, footnotes and cross references, headings, paragraph and poetry layout. Swipe

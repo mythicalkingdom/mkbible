@@ -45,10 +45,12 @@ procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const L
   { cross references: each one shows its verse text and two links, to go there in this tab or to open it in a new tab }
 procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
   { all bookmarks, highlights and notes: go to one, remove it, export and import them }
+procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
+  { the reading plans: choose one, see what to read next, tick the days off }
 
 implementation
 
-uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst;
 
 {$I logo.inc}
 
@@ -107,6 +109,24 @@ type
     FrWhat: String;
     RefOpen: TRefOpenEvent;
     RefB, RefC, RefV: array of Integer;
+    PlBib: AbsBibPtr;
+    PlGo: TRefOpenEvent;
+    PlDays: TPlanDays;
+    PlPlan: Integer;
+    PlHead, PlNext, PlDesc: TLabel;
+    PlList, PlChaps: TListBox;
+    PlBtns: array of TBCButton;
+    procedure PlShow;
+    procedure PlFill;
+    procedure PlPickPlan(Sender: TObject);
+    procedure PlStartClick(Sender: TObject);
+    procedure PlDayPick(Sender: TObject);
+    procedure PlGoClick(Sender: TObject);
+    procedure PlToggle(Sender: TObject);
+    procedure PlReadNext(Sender: TObject);
+    procedure PlCatchUp(Sender: TObject);
+    procedure PlStopClick(Sender: TObject);
+    function PlNextDay: Integer;
     procedure FrPick(Sender: TObject);
     procedure FrDownload(Sender: TObject);
     procedure FrMore(Sender: TObject);
@@ -1467,6 +1487,202 @@ begin
     MakeBtn(D, 'Import…', 370, 504, 110, False, @D.AiImport, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.AiFill;
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- reading plans }
+
+function TDlg.PlNextDay: Integer;
+begin
+  for Result := 1 to Length(PlDays) do
+    if not DayRead(Result) then Exit;
+  Result := 0;
+end;
+
+procedure TDlg.PlShow;
+var HasPlan: Boolean; i: Integer;
+begin
+  PlPlan := PlanActive;
+  HasPlan := PlPlan >= 0;
+  PlDesc.Visible := not HasPlan;
+  for i := 0 to High(PlBtns) do PlBtns[i].Visible := (i = 0) <> HasPlan;      { button 0 starts a plan, the others work on the plan in use }
+  PlNext.Visible := HasPlan;
+  PlChaps.Visible := HasPlan;
+  if HasPlan then
+    begin
+    BuildPlan(PlPlan, PlBib, PlDays);
+    PlFill;
+    end
+  else
+    begin
+    SetLength(PlDays, 0);
+    PlHead.Caption := 'Pick a plan. Your place is kept; you can read at your own pace.';
+    PlList.Items.BeginUpdate;
+    try
+      PlList.Items.Clear;
+      for i := 0 to PlanCount - 1 do PlList.Items.Add(PlanName(i));
+    finally
+      PlList.Items.EndUpdate;
+    end;
+    PlList.ItemIndex := 0;
+    PlPickPlan(nil);
+    end;
+end;
+
+procedure TDlg.PlFill;
+var
+  i, Today, Nxt, Behind, Keep: Integer;
+  Mark: String;
+begin
+  Today := TodayNumber - PlanStartDay + 1;
+  if Today < 1 then Today := 1;
+  if Today > Length(PlDays) then Today := Length(PlDays);
+  Nxt := PlNextDay;
+  PlHead.Caption := PlanName(PlPlan) + ':  ' + IntToStr(DaysRead) + ' of ' + IntToStr(Length(PlDays)) + ' days read (' + IntToStr(DaysRead * 100 div Length(PlDays)) + '%)';
+  if Nxt = 0 then PlNext.Caption := 'You have finished this plan.'
+  else
+    begin
+    Behind := Today - Nxt;
+    if Behind > 0 then PlNext.Caption := 'Next to read: day ' + IntToStr(Nxt) + '  (' + IntToStr(Behind) + ' day(s) behind; the plan is at day ' + IntToStr(Today) + ')'
+    else if Behind < 0 then PlNext.Caption := 'Next to read: day ' + IntToStr(Nxt) + '  (ahead of the plan)'
+    else PlNext.Caption := 'Today: day ' + IntToStr(Nxt);
+    PlBtns[3].Visible := Behind > 0;
+    end;
+  if Nxt = 0 then PlBtns[3].Visible := False;
+  Keep := PlList.ItemIndex;
+  PlList.Items.BeginUpdate;
+  try
+    PlList.Items.Clear;
+    for i := 1 to Length(PlDays) do
+      begin
+      if DayRead(i) then Mark := '☑ ' else Mark := '☐ ';
+      PlList.Items.Add(Mark + 'Day ' + IntToStr(i) + '   ' + DayLabel(PlBib, PlDays[i - 1]));
+      end;
+  finally
+    PlList.Items.EndUpdate;
+  end;
+  if Keep < 0 then Keep := Nxt - 1;
+  if Keep < 0 then Keep := 0;
+  if Keep < PlList.Items.Count then PlList.ItemIndex := Keep;
+  PlDayPick(nil);
+end;
+
+procedure TDlg.PlPickPlan(Sender: TObject);
+begin
+  if PlPlan >= 0 then Exit;
+  if (PlList.ItemIndex >= 0) and (PlList.ItemIndex < PlanCount) then PlDesc.Caption := PlanText(PlList.ItemIndex);
+end;
+
+procedure TDlg.PlStartClick(Sender: TObject);
+begin
+  if PlList.ItemIndex < 0 then Exit;
+  PlanStart(PlList.ItemIndex);
+  PlList.ItemIndex := -1;
+  PlShow;
+end;
+
+procedure TDlg.PlDayPick(Sender: TObject);
+var i, D: Integer;
+begin
+  PlChaps.Items.Clear;
+  D := PlList.ItemIndex;
+  if (PlPlan < 0) or (D < 0) or (D > High(PlDays)) then Exit;
+  for i := 0 to High(PlDays[D]) do
+    if PlDays[D][i].V1 > 0 then PlChaps.Items.Add(PlBib^.GetBookName(PlDays[D][i].B) + ' ' + IntToStr(PlDays[D][i].C) + ':' + IntToStr(PlDays[D][i].V1) + '-' + IntToStr(PlDays[D][i].V2))
+    else PlChaps.Items.Add(PlBib^.GetBookName(PlDays[D][i].B) + ' ' + IntToStr(PlDays[D][i].C));
+  if PlChaps.Items.Count > 0 then PlChaps.ItemIndex := 0;
+end;
+
+procedure TDlg.PlGoClick(Sender: TObject);
+var D, K: Integer;
+begin
+  D := PlList.ItemIndex;
+  K := PlChaps.ItemIndex;
+  if (PlPlan < 0) or (D < 0) or (D > High(PlDays)) then Exit;
+  if (K < 0) or (K > High(PlDays[D])) then Exit;
+  ModalResult := mrOK;
+  if Assigned(PlGo) then PlGo(PlDays[D][K].B, PlDays[D][K].C, Max(1, PlDays[D][K].V1), False);
+end;
+
+procedure TDlg.PlToggle(Sender: TObject);
+var D: Integer;
+begin
+  D := PlList.ItemIndex;
+  if (PlPlan < 0) or (D < 0) or (D > High(PlDays)) then Exit;
+  SetDayRead(D + 1, not DayRead(D + 1));
+  PlFill;
+end;
+
+procedure TDlg.PlReadNext(Sender: TObject);
+var N: Integer;
+begin
+  N := PlNextDay;
+  if N = 0 then Exit;
+  SetDayRead(N, True);
+  PlList.ItemIndex := -1;
+  PlFill;
+end;
+
+procedure TDlg.PlCatchUp(Sender: TObject);
+var N: Integer;
+begin
+  N := PlNextDay;
+  if N = 0 then Exit;
+  PlanSetStartDay(TodayNumber - (N - 1));
+  PlFill;
+end;
+
+procedure TDlg.PlStopClick(Sender: TObject);
+begin
+  if not ConfirmDialog(Self, Th, 'Stop the plan', 'Stop this plan? Your progress in it is forgotten.', 'Stop the plan', 'Keep it') then Exit;
+  PlanStop;
+  PlShow;
+end;
+
+procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
+var
+  D: TDlg;
+  B: TBCButton;
+begin
+  if Bib = nil then Exit;
+  D := NewDlg(Owner, Th, 'Reading plans', 780, 560);
+  try
+    D.PlBib := Bib;
+    D.PlGo := OnGo;
+    D.PlHead := MakeLabel(D, '', 20, 16, 13, True, Th.Text);
+    D.PlNext := MakeLabel(D, '', 20, 44, 11, False, Th.Accent);
+    D.PlDesc := MakeLabel(D, '', 312, 76, 11, False, Th.Muted);
+    D.PlDesc.AutoSize := False;
+    D.PlDesc.WordWrap := True;
+    D.PlDesc.SetBounds(S_(312), S_(76), S_(448), S_(200));
+    D.PlList := TListBox.Create(D);
+    D.PlList.Parent := D;
+    D.PlList.SetBounds(S_(20), S_(76), S_(440), S_(372));
+    D.PlList.Color := Th.Panel;
+    D.PlList.Font.Color := Th.Text;
+    D.PlList.BorderStyle := bsNone;
+    D.PlList.OnClick := @D.PlDayPick;
+    D.PlList.OnSelectionChange := nil;
+    D.PlList.OnDblClick := @D.PlToggle;
+    D.PlChaps := TListBox.Create(D);
+    D.PlChaps.Parent := D;
+    D.PlChaps.SetBounds(S_(472), S_(76), S_(288), S_(372));
+    D.PlChaps.Color := Th.Panel;
+    D.PlChaps.Font.Color := Th.Text;
+    D.PlChaps.BorderStyle := bsNone;
+    D.PlChaps.OnDblClick := @D.PlGoClick;
+    SetLength(D.PlBtns, 6);
+    D.PlBtns[0] := MakeBtn(D, 'Start this plan', 20, 504, 150, True, @D.PlStartClick, 0);
+    D.PlBtns[1] := MakeBtn(D, 'Read this chapter', 472, 456, 150, True, @D.PlGoClick, 0);
+    D.PlBtns[2] := MakeBtn(D, 'Day read', 20, 504, 110, True, @D.PlReadNext, 0);
+    D.PlBtns[3] := MakeBtn(D, 'Start today from here', 140, 504, 190, False, @D.PlCatchUp, 0);
+    D.PlBtns[4] := MakeBtn(D, 'Tick / untick the day', 340, 504, 170, False, @D.PlToggle, 0);
+    D.PlBtns[5] := MakeBtn(D, 'Stop this plan…', 520, 504, 130, False, @D.PlStopClick, 0);
+    MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
+    D.PlShow;
     D.ShowModal;
   finally
     D.Free;

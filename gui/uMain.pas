@@ -474,6 +474,7 @@ begin
         'about': DoCommand(11);
         'modules': DoCommand(41);
         'aids': DoCommand(42);
+        'plans': DoCommand(51);
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
         'keys': DoCommand(10);
       end;
@@ -3338,7 +3339,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3457,6 +3458,7 @@ begin
        Add('', '', 0);
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
        Add('Bookmarks and notes…', '', cmAids);
+       Add('Reading plans…', '', cmPlans);
        Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
@@ -3608,6 +3610,7 @@ begin
     cmGoto: OpenLoc;
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
     cmAids: DoAids;
+    cmPlans: PlansDialog(Self, Theme, Bib, @RefOpen);
     cmModules:
       begin
       SetLength(Open_, Tabs.Count);

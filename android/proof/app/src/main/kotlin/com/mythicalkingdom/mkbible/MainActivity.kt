@@ -602,7 +602,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
-    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false }) { bk, ch -> plansScreen = false; go(bk, ch, 0) }
+    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
     if (aidsScreen) AidsScreen(aids, bible, dark, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }

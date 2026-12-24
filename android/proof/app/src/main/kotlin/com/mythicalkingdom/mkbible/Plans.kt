@@ -23,7 +23,7 @@ class PlanDef(val id: String, val name: String, val description: String, val day
 
 val PLANS = listOf(
     PlanDef("bible365", "Bible in a year", "The whole Bible from Genesis to Revelation, about three chapters a day.", 365, listOf(OSIS66)),
-    PlanDef("bible365even", "Bible in a year, even days", "The whole Bible with the chapters grouped by length, so that every day is about the same amount of reading (a day may have one long chapter, or five short ones).", 365, listOf(OSIS66), true),
+    PlanDef("bible365even", "Bible in a year, even days", "The whole Bible cut into days of about the same number of verses, ending at a chapter, a heading or a paragraph: a long chapter is split over two days (Psalm 119:1–88), and a day may go from the end of one chapter into the next.", 365, listOf(OSIS66), true),
     PlanDef("mixed365", "Old Testament, New Testament and Psalms in a year", "Every day a piece of the Old Testament, of the New Testament and a Psalm or two.", 365,
         listOf(OT.filter { it != "Ps" }, NT, listOf("Ps"))),
     PlanDef("nt90", "New Testament in 90 days", "The New Testament, about three chapters a day.", 90, listOf(NT)),
@@ -33,21 +33,54 @@ val PLANS = listOf(
     PlanDef("bible730", "Bible in two years", "The whole Bible at a gentler pace, about a chapter and a half a day.", 730, listOf(OSIS66)),
 )
 
+/** A part of the reading of a day: the verses [v1]..[v2] of a chapter, or the whole chapter when v1 is 0. */
+data class Seg(val book: Int, val chap: Int, val v1: Int = 0, val v2: Int = 0)
+
+/** The verses of every chapter, and how natural a place to stop it is before each verse (3 a chapter starts, 2 a heading, 1 a paragraph). */
+class PlanInfo(val verses: Map<Pair<Int, Int>, Int>, val breaks: Map<Pair<Int, Int>, IntArray>)
+
 /** The chapters (book number of [bible], chapter) of every day of a plan. */
-fun planDays(def: PlanDef, bible: Bible, weights: Map<Pair<Int, Int>, Int>? = null): List<List<Pair<Int, Int>>> {
+fun planDays(def: PlanDef, bible: Bible, info: PlanInfo? = null): List<List<Seg>> {
     val byOsis = bible.books.associateBy { it.osis }
     val perTrack = def.tracks.map { track -> track.flatMap { o -> byOsis[o]?.let { b -> (1..b.chapters).map { b.number to it } } ?: emptyList() } }
-    if (def.even && weights != null) {
-        // every chapter goes to the day its middle falls on, with the verses as the measure: the days weigh about the same
-        val days = List(def.days) { ArrayList<Pair<Int, Int>>() }
+    if (def.even && info != null) {
+        // every day gets about the same number of verses, but a day ends at a natural break near the exact place
+        val days = List(def.days) { ArrayList<Seg>() }
         for (ch in perTrack) {
-            val total = ch.sumOf { weights[it] ?: 1 }.toDouble()
-            var before = 0
+            val total = ch.sumOf { info.verses[it] ?: 1 }
+            val str = IntArray(total)
+            var g = 0
             for (c in ch) {
-                val w = weights[c] ?: 1
-                val d = ((before + w / 2.0) / total * def.days).toInt().coerceIn(0, def.days - 1)
-                days[d].add(c)
-                before += w
+                val n = info.verses[c] ?: 1
+                val br = info.breaks[c]
+                for (v in 1..n) { str[g] = if (v == 1) 3 else (br?.getOrNull(v - 1) ?: 0); g++ }
+            }
+            val cut = IntArray(def.days + 1)
+            cut[def.days] = total
+            val win = maxOf(3, total / def.days / 4)
+            for (d in 1 until def.days) {
+                val ideal = Math.round(d.toDouble() * total / def.days).toInt()
+                var best = ideal
+                var bestScore = -1000
+                for (i in maxOf(cut[d - 1] + 1, ideal - win)..minOf(total - 1, ideal + win)) {
+                    val sc = str[i] * 6 - Math.abs(i - ideal)
+                    if (sc > bestScore) { bestScore = sc; best = i }
+                }
+                cut[d] = if (best <= cut[d - 1]) minOf(total, cut[d - 1] + 1) else best
+            }
+            var before = 0
+            var d = 0
+            for (c in ch) {
+                val n = info.verses[c] ?: 1
+                var v = 1
+                while (v <= n) {
+                    while (d < def.days - 1 && cut[d + 1] <= before + v - 1) d++
+                    var e = v
+                    while (e < n && !(d < def.days - 1 && cut[d + 1] <= before + e)) e++
+                    days[d].add(if (v == 1 && e == n) Seg(c.first, c.second) else Seg(c.first, c.second, v, e))
+                    v = e + 1
+                }
+                before += n
             }
         }
         return days
@@ -56,32 +89,48 @@ fun planDays(def: PlanDef, bible: Bible, weights: Map<Pair<Int, Int>, Int>? = nu
         perTrack.flatMap { ch ->
             val from = (d.toLong() * ch.size / def.days).toInt()
             val to = ((d + 1).toLong() * ch.size / def.days).toInt()
-            ch.subList(from, to)
+            ch.subList(from, to).map { Seg(it.first, it.second) }
         }
     }
 }
 
-/** The number of verses of every chapter of [bible] (found once per module: reading all the chapters takes a moment). */
-private val weightCache = HashMap<Long, Map<Pair<Int, Int>, Int>>()
-fun chapterWeights(bible: Bible): Map<Pair<Int, Int>, Int> = synchronized(weightCache) {
-    weightCache.getOrPut(bible.handle) {
-        val m = HashMap<Pair<Int, Int>, Int>()
-        for (b in bible.books) for (c in 1..b.chapters) m[b.number to c] = bible.chapter(b.number, c).lineSequence().count { it.startsWith("V\t") }.coerceAtLeast(1)
-        m
+/** The verses of every chapter and the natural breaks (found once per module: reading all the chapters takes a moment). */
+private val infoCache = HashMap<Long, PlanInfo>()
+fun planInfo(bible: Bible): PlanInfo = synchronized(infoCache) {
+    infoCache.getOrPut(bible.handle) {
+        val verses = HashMap<Pair<Int, Int>, Int>()
+        val breaks = HashMap<Pair<Int, Int>, IntArray>()
+        for (b in bible.books) for (c in 1..b.chapters) {
+            var n = 0
+            var br = 0
+            val arr = ArrayList<Int>()
+            for (line in bible.chapter(b.number, c).lineSequence()) {
+                val code = line.substringBefore('\t')
+                when (code) {
+                    "H+" -> br = maxOf(br, 2)
+                    "S", "P" -> br = maxOf(br, 1)
+                    "V" -> { arr.add(br); br = 0; n++ }
+                }
+            }
+            verses[b.number to c] = n.coerceAtLeast(1)
+            breaks[b.number to c] = arr.toIntArray()
+        }
+        PlanInfo(verses, breaks)
     }
 }
 
-/** "Genesis 1–3, Matthew 1" */
-fun dayLabel(chapters: List<Pair<Int, Int>>, bible: Bible): String {
-    if (chapters.isEmpty()) return "(rest day)"
+/** "Genesis 1–3, Psalms 119:1–88, Matthew 1" */
+fun dayLabel(segs: List<Seg>, bible: Bible): String {
+    if (segs.isEmpty()) return "(rest day)"
     val out = ArrayList<String>()
     var i = 0
-    while (i < chapters.size) {
-        val (b, c) = chapters[i]
+    while (i < segs.size) {
+        val s = segs[i]
+        val name = bible.books.getOrNull(s.book - 1)?.name ?: ""
+        if (s.v1 > 0) { out.add("$name ${s.chap}:${s.v1}\u2013${s.v2}"); i++; continue }
         var j = i
-        while (j + 1 < chapters.size && chapters[j + 1].first == b && chapters[j + 1].second == chapters[j].second + 1) j++
-        val name = bible.books.getOrNull(b - 1)?.name ?: ""
-        out.add(if (j > i) "$name $c\u2013${chapters[j].second}" else "$name $c")
+        while (j + 1 < segs.size && segs[j + 1].v1 == 0 && segs[j + 1].book == s.book && segs[j + 1].chap == segs[j].chap + 1) j++
+        out.add(if (j > i) "$name ${s.chap}\u2013${segs[j].chap}" else "$name ${s.chap}")
         i = j + 1
     }
     return out.joinToString(", ")
@@ -106,14 +155,14 @@ class PlanState(private val prefs: SharedPreferences) {
 
 /** The reading plans: choose one, see what to read next (tap a chapter to read it), tick the days off. */
 @Composable
-fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int, Int) -> Unit) {
+fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var confirmStop by remember { mutableStateOf(false) }
     val def = remember(tick) { PLANS.firstOrNull { it.id == state.id } }
-    val weights by produceState<Map<Pair<Int, Int>, Int>?>(null, bible, def?.even) {
-        value = if (def?.even == true) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { chapterWeights(bible) } else emptyMap()
+    val info by produceState<PlanInfo?>(null, bible, def?.even) {
+        value = if (def?.even == true) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { planInfo(bible) } else PlanInfo(emptyMap(), emptyMap())
     }
-    val days = remember(def, bible, weights) { if (def == null || weights == null) emptyList() else planDays(def, bible, weights) }
+    val days = remember(def, bible, info) { if (def == null || info == null) emptyList() else planDays(def, bible, info) }
     val done = remember(tick) { state.done }
 
     FullScreen(onClose) {
@@ -150,9 +199,9 @@ fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int,
                              else if (behind < 0) "Next to read: day $next (ahead of the plan)" else "Today: day $next",
                             fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                         Column(Modifier.padding(top = 4.dp)) {
-                            days[next - 1].forEach { (b, c) ->
-                                TextButton({ onGo(b, c) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                                    Text("${bible.books.getOrNull(b - 1)?.name ?: ""} $c")
+                            days[next - 1].forEach { sg ->
+                                TextButton({ onGo(sg.book, sg.chap, maxOf(1, sg.v1)) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                    Text("${bible.books.getOrNull(sg.book - 1)?.name ?: ""} ${sg.chap}" + (if (sg.v1 > 0) ":${sg.v1}\u2013${sg.v2}" else ""))
                                 }
                             }
                         }
