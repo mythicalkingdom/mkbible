@@ -168,6 +168,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val aids = remember { AidsStore(File(context.filesDir, "readingaids.txt")) }
     var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
     var aidsScreen by remember { mutableStateOf(false) }
+    var plansScreen by remember { mutableStateOf(false) }
+    val planState = remember { PlanState(prefs) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
@@ -435,6 +437,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 text = { Text(if (parallel.isEmpty()) "Parallel versions…" else "Parallel versions (${parallel.size})…") },
                                 onClick = { viewMenu = false; parallelPick = true })
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Reading plans…") }, onClick = { viewMenu = false; plansScreen = true })
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Bookmarks and notes…") }, onClick = { viewMenu = false; aidsScreen = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
@@ -598,6 +602,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
+    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false }) { bk, ch -> plansScreen = false; go(bk, ch, 0) }
     if (aidsScreen) AidsScreen(aids, bible, dark, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }

@@ -144,6 +144,9 @@ time you open it. Everything stays on your device; the app goes online only when
 </p>
 
 * **Parallel versions:** the menu's Parallel versions... shows the same verse of up to two other installed versions under each verse, labelled and in a softer colour.
+* **Reading plans:** the menu's Reading plans... offers the Bible in a year (also with days of equal length, by verses) or in two years, the Old and New Testaments with a Psalm each day,
+  the New Testament in 90 days, the Gospels, Psalms or Proverbs in a month. It shows what to read next (a tap opens the chapter), you tick
+  the days off, and it tells you when you are behind or lets you start again from today. Everything stays on the phone.
 * **Reading:** words of Jesus in red, footnotes and cross references, headings, paragraph and poetry layout. Swipe
   left or right, or use the Previous and Next buttons. Text size, line spacing, light or dark theme and fonts
   (the system fonts, Charis SIL and Atkinson Hyperlegible).
