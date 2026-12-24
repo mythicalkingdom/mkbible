@@ -13,6 +13,10 @@ procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String);
 procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
   { the program name and version, the logo, the licence and the project address }
 function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
+function RemoveChoiceDialog(Owner: TForm; const Th: TTheme; const Title, Text: String): Integer;
+  { 0 keep, 1 remove on this device only, 2 remove on every device that syncs }
+procedure SyncDialog(Owner: TForm; const Th: TTheme; OnSynced: TNotifyEvent);
+  { the sync folder: choose it, sync now, turn syncing off }
   { a question with two buttons; the second one (the safe one) is the highlighted one }
 function StrongsDialog(Owner: TForm; const Th: TTheme; var Greek, Hebrew: String; const GreekNow, HebrewNow: String): Boolean;
 type
@@ -59,7 +63,7 @@ procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRef
 
 implementation
 
-uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst, Clipbrd;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, mkbibsync, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst, Clipbrd;
 
 {$I logo.inc}
 
@@ -121,6 +125,8 @@ type
     FrWhat: String;
     RefOpen: TRefOpenEvent;
     RefB, RefC, RefV: array of Integer;
+    SyLbl, SyState: TLabel;
+    SyOnSynced: TNotifyEvent;
     CmpText: String;
     VtB, VtC, VtV: Integer;
     VtGo: TRefOpenEvent;
@@ -135,6 +141,10 @@ type
     procedure AiTagsEdit(Sender: TObject);
     procedure AiChanged(Sender: TObject);
     function AiPass(const A: TAid): Boolean;
+    procedure SyChoose(Sender: TObject);
+    procedure SyNow(Sender: TObject);
+    procedure SyOff(Sender: TObject);
+    procedure SyShow;
     procedure CmpCopy(Sender: TObject);
     procedure VtRead(Sender: TObject);
     procedure PlShow;
@@ -1318,6 +1328,124 @@ begin
   end;
 end;
 
+function RemoveChoiceDialog(Owner: TForm; const Th: TTheme; const Title, Text: String): Integer;
+var
+  D: TDlg;
+  Lbl: TLabel;
+  R: Integer;
+begin
+  Result := 0;
+  D := NewDlg(Owner, Th, Title, 600, 300);
+  try
+    Lbl := MakeLabel(D, Text, 20, 20, 11, False, Th.Text);
+    Lbl.AutoSize := False;
+    Lbl.WordWrap := True;
+    Lbl.SetBounds(S_(20), S_(20), S_(560), S_(190));
+    MakeBtn(D, 'Remove on all devices', 20, 248, 210, False, nil, mrOK);
+    MakeBtn(D, 'Remove here only', 240, 248, 170, False, nil, mrYes);
+    MakeBtn(D, 'Keep', 476, 248, 104, True, nil, mrCancel);
+    R := D.ShowModal;
+    if R = mrOK then Result := 2 else if R = mrYes then Result := 1;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- sync }
+
+procedure TDlg.SyShow;
+begin
+  if SyncOn then
+    begin
+    SyLbl.Caption := 'Sync folder: ' + SyncFolder;
+    if SyncLast <> '' then SyState.Caption := SyncLast else SyState.Caption := 'Not synced yet.';
+    end
+  else
+    begin
+    SyLbl.Caption := 'Syncing is off.';
+    SyState.Caption := 'Choose a folder that your own sync tool (Syncthing, Nextcloud, Dropbox, OneDrive ...) carries to your other devices.';
+    end;
+end;
+
+procedure TDlg.SyChoose(Sender: TObject);
+var
+  Sel: TSelectDirectoryDialog;
+  Msg: String;
+begin
+  Sel := TSelectDirectoryDialog.Create(Self);
+  try
+    Sel.Title := 'The folder to sync in';
+    Sel.InitialDir := SyncFolder;
+    if Sel.Execute then
+      begin
+      SetSyncFolder(Sel.FileName);
+      SyncNow(Msg);
+      if Assigned(SyOnSynced) then SyOnSynced(Self);
+      end;
+  finally
+    Sel.Free;
+  end;
+  SyShow;
+end;
+
+procedure TDlg.SyNow(Sender: TObject);
+var Msg: String;
+begin
+  if not SyncOn then begin SyChoose(nil); Exit; end;
+  Screen.Cursor := crHourGlass;
+  try
+    SyncNow(Msg);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if Assigned(SyOnSynced) then SyOnSynced(Self);
+  SyShow;
+end;
+
+procedure TDlg.SyOff(Sender: TObject);
+begin
+  if not SyncOn then Exit;
+  if not ConfirmDialog(Self, Th, 'Turn syncing off', 'Stop syncing? Nothing is deleted: the file stays in the folder and your bookmarks, notes and plan stay on this device.', 'Turn off', 'Keep syncing') then Exit;
+  SetSyncFolder('');
+  SyShow;
+end;
+
+procedure SyncDialog(Owner: TForm; const Th: TTheme; OnSynced: TNotifyEvent);
+var
+  D: TDlg;
+  L: TLabel;
+begin
+  D := NewDlg(Owner, Th, 'Sync', 640, 420);
+  try
+    D.SyOnSynced := OnSynced;
+    MakeLabel(D, 'Sync your bookmarks, highlights, notes, tags and reading plan', 20, 16, 13, True, Th.Text);
+    L := MakeLabel(D, 'There is no server and no account. MKBible keeps one small file, mkbible-sync.txt, in a folder you choose, and ' +
+      'merges it with what is on this device when it starts, when you come back to the window and when you change something. ' +
+      'Your own tool (Syncthing, Nextcloud, Dropbox, OneDrive, a memory stick ...) carries that folder to your other devices; ' +
+      'choose the same folder in the app there.' + LineEnding + LineEnding +
+      'The version changed last wins for each verse. Removing a verse from the list asks whether to remove it on every device or only here.',
+      20, 52, 11, False, Th.Muted);
+    L.AutoSize := False;
+    L.WordWrap := True;
+    L.SetBounds(S_(20), S_(52), S_(600), S_(170));
+    D.SyLbl := MakeLabel(D, '', 20, 236, 11, False, Th.Text);
+    D.SyLbl.AutoSize := False;
+    D.SyLbl.SetBounds(S_(20), S_(236), S_(600), S_(24));
+    D.SyState := MakeLabel(D, '', 20, 262, 10, False, Th.Muted);
+    D.SyState.AutoSize := False;
+    D.SyState.WordWrap := True;
+    D.SyState.SetBounds(S_(20), S_(262), S_(600), S_(60));
+    MakeBtn(D, 'Choose folder…', 20, 350, 160, True, @D.SyChoose, 0);
+    MakeBtn(D, 'Sync now', 190, 350, 120, False, @D.SyNow, 0);
+    MakeBtn(D, 'Turn off', 320, 350, 110, False, @D.SyOff, 0);
+    MakeBtn(D, 'Close', 516, 350, 104, False, nil, mrCancel);
+    D.SyShow;
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
 { ---------------------------------------------------------------- reading aids: the note editor and the list of all of them }
 
 function NoteDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
@@ -1553,8 +1681,20 @@ end;
 procedure TDlg.AiRemove(Sender: TObject);
 begin
   if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then Exit;
-  if not ConfirmDialog(Self, Th, 'Remove', 'Remove the bookmark, highlight and note on ' + ModList.Items[ModList.ItemIndex] + '?', 'Remove', 'Keep') then Exit;
-  AidRemoveAt(AidIdx[ModList.ItemIndex]);
+  if SyncOn then
+    begin
+    case RemoveChoiceDialog(Self, Th, 'Remove', 'Remove the bookmark, highlight, note and tags on ' + ModList.Items[ModList.ItemIndex] + '?' + LineEnding + LineEnding +
+      'Syncing is on: remove it on all your devices, or only on this one (the others keep it).') of
+      1: AidRemoveAt(AidIdx[ModList.ItemIndex], False);
+      2: AidRemoveAt(AidIdx[ModList.ItemIndex], True);
+      else Exit;
+    end;
+    end
+  else
+    begin
+    if not ConfirmDialog(Self, Th, 'Remove', 'Remove the bookmark, highlight, note and tags on ' + ModList.Items[ModList.ItemIndex] + '?', 'Remove', 'Keep') then Exit;
+    AidRemoveAt(AidIdx[ModList.ItemIndex], True);
+    end;
   AiFill;
 end;
 

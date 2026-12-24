@@ -138,18 +138,45 @@ fun dayLabel(segs: List<Seg>, bible: Bible): String {
 
 /** The plan in use, when it started and the days read, kept in the preferences. */
 class PlanState(private val prefs: SharedPreferences) {
+    private fun touched() { prefs.edit().putLong("planMod", System.currentTimeMillis()).apply() }
     var id: String
         get() = prefs.getString("plan", "") ?: ""
-        set(v) { prefs.edit().putString("plan", v).apply() }
+        set(v) { prefs.edit().putString("plan", v).apply(); touched() }
     var startDay: Long
         get() = prefs.getLong("planStart", 0L)
-        set(v) { prefs.edit().putLong("planStart", v).apply() }
+        set(v) { prefs.edit().putLong("planStart", v).apply(); touched() }
     var done: Set<Int>
         get() = (prefs.getString("planDone", "") ?: "").split(',').mapNotNull { it.toIntOrNull() }.toSet()
-        set(v) { prefs.edit().putString("planDone", v.sorted().joinToString(",")).apply() }
+        set(v) { prefs.edit().putString("planDone", v.sorted().joinToString(",")).apply(); touched() }
+    val modified: Long get() = prefs.getLong("planMod", 0L)
 
     fun start(def: PlanDef) { id = def.id; startDay = today(); done = emptySet() }
     fun stop() { id = ""; done = emptySet() }
+
+    /** For syncing: the plan as one line "P id start(days since 1970) days-read time" (the same as the desktop program writes). */
+    fun syncLine() = "P\t$id\t$startDay\t${done.sorted().joinToString(",")}\t$modified"
+
+    /** The line of another device: the newer choice of plan wins; days read on the same plan are added.  True if this device changed. */
+    fun mergeSync(text: String): Boolean {
+        var changed = false
+        for (line in text.lineSequence()) {
+            if (!line.startsWith("P\t")) continue
+            val f = line.split('\t')
+            if (f.size < 5) continue
+            val rId = f[1]; val rStart = f[2].toLongOrNull() ?: continue
+            val rDone = f[3].split(',').mapNotNull { it.toIntOrNull() }.toSet()
+            val rMod = f[4].toLongOrNull() ?: 0L
+            if (rId == id && rId.isNotEmpty() && rStart == startDay) {
+                val all = done + rDone
+                if (all != done) { prefs.edit().putString("planDone", all.sorted().joinToString(",")).apply(); changed = true }
+                if (rMod > modified) prefs.edit().putLong("planMod", rMod).apply()
+            } else if (rMod > modified) {
+                prefs.edit().putString("plan", rId).putLong("planStart", rStart).putString("planDone", rDone.sorted().joinToString(",")).putLong("planMod", rMod).apply()
+                changed = true
+            }
+        }
+        return changed
+    }
     companion object { fun today(): Long = java.time.LocalDate.now().toEpochDay() }
 }
 

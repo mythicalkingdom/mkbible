@@ -31,10 +31,14 @@ function DayRead(N: Integer): Boolean;
 procedure SetDayRead(N: Integer; Read: Boolean);
 function DaysRead: Integer;
 function TodayNumber: Integer;     { days since a fixed date: what PlanStartDay counts in }
+{ for syncing (see mkbibsync): the plan in use as one line 'P <TAB> id <TAB> start (days since 1970) <TAB> days read <TAB> time of the last change',
+  and the line of another device merged in: the newer plan wins, days read on the same plan are added; True if this device changed }
+function PlanSyncLine: String;
+function PlanMergeSync(const Text: String): Boolean;
 
 implementation
 
-uses SysUtils, Classes, Math, MKBibMkp, mkbiblecfg;
+uses SysUtils, Classes, Math, DateUtils, MKBibMkp, mkbiblecfg;
 
 const
   OT = 'Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra Neh Esth Job Ps Prov Eccl Song Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah Hab Zeph Hag Zech Mal';
@@ -239,8 +243,14 @@ begin
   Result.CommaText := GetSetting('plan.done', '');
 end;
 
+procedure Touched;
+begin
+  PutSetting('plan.mod', IntToStr(Int64(DateTimeToUnix(Now, False)) * 1000));
+end;
+
 procedure PlanStart(I: Integer);
 begin
+  Touched;
   PutSetting('plan', Plans[I].Id);
   PutSetting('plan.start', IntToStr(TodayNumber));
   PutSetting('plan.done', '');
@@ -248,6 +258,7 @@ end;
 
 procedure PlanStop;
 begin
+  Touched;
   PutSetting('plan', '');
   PutSetting('plan.done', '');
 end;
@@ -259,6 +270,7 @@ end;
 
 procedure PlanSetStartDay(D: Integer);
 begin
+  Touched;
   PutSetting('plan.start', IntToStr(D));
 end;
 
@@ -278,6 +290,7 @@ begin
     if Read and (X < 0) then L.Add(IntToStr(N))
     else if (not Read) and (X >= 0) then L.Delete(X);
     PutSetting('plan.done', L.CommaText);
+    Touched;
   finally
     L.Free;
   end;
@@ -288,6 +301,64 @@ var L: TStringList;
 begin
   L := ReadList;
   try Result := L.Count; finally L.Free; end;
+end;
+
+
+const
+  EpochDelta = 25569;       { days from 1899-12-30 to 1970-01-01 }
+
+function PlanSyncLine: String;
+begin
+  Result := 'P' + #9 + GetSetting('plan', '') + #9 + IntToStr(PlanStartDay - EpochDelta) + #9 + GetSetting('plan.done', '') + #9 + GetSetting('plan.mod', '0');
+end;
+
+function PlanMergeSync(const Text: String): Boolean;
+var
+  L, F, Mine, Theirs: TStringList;
+  i, K: Integer;
+  RId, RDone: String;
+  RStart: Integer;
+  RMod, LMod: Int64;
+begin
+  Result := False;
+  L := TStringList.Create;
+  F := TStringList.Create;
+  Mine := TStringList.Create;
+  Theirs := TStringList.Create;
+  try
+    L.Text := Text;
+    F.Delimiter := #9;
+    F.StrictDelimiter := True;
+    for i := 0 to L.Count - 1 do
+      if Copy(L[i], 1, 2) = 'P' + #9 then
+        begin
+        F.DelimitedText := L[i];
+        if F.Count < 5 then Continue;
+        RId := F[1]; RStart := StrToIntDef(F[2], 0) + EpochDelta; RDone := F[3]; RMod := StrToInt64Def(F[4], 0);
+        LMod := StrToInt64Def(GetSetting('plan.mod', '0'), 0);
+        if (RId = GetSetting('plan', '')) and (RId <> '') and (RStart = PlanStartDay) then
+          begin
+          { the same plan: the days read on either device count }
+          Mine.CommaText := GetSetting('plan.done', '');
+          Theirs.CommaText := RDone;
+          for K := 0 to Theirs.Count - 1 do
+            if Mine.IndexOf(Theirs[K]) < 0 then begin Mine.Add(Theirs[K]); Result := True; end;
+          if Result then PutSetting('plan.done', Mine.CommaText);
+          if RMod > LMod then PutSetting('plan.mod', IntToStr(RMod));
+          end
+        else if RMod > LMod then
+          begin
+          { another plan, or none: the newer choice wins }
+          PutSetting('plan', RId);
+          PutSetting('plan.start', IntToStr(RStart));
+          PutSetting('plan.done', RDone);
+          PutSetting('plan.mod', IntToStr(RMod));
+          Result := True;
+          end;
+        end;
+  finally
+    L.Free; F.Free; Mine.Free; Theirs.Free;
+  end;
 end;
 
 end.

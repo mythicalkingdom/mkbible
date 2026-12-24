@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
@@ -219,6 +219,10 @@ type
     procedure StrongFind(const Num: String);
     procedure StrongStudy(const Num: String);
     procedure DoVotd;
+    procedure DoSync;
+    procedure SyncQuiet;
+    procedure SyncChanged(Sender: TObject);
+    procedure AppActivated(Sender: TObject);
     procedure VotdAsync(Data: PtrInt);
     function HitCap: Integer;
     procedure WarmCaches;
@@ -453,6 +457,8 @@ begin
   OnShow := nil;
   if Pane.CanFocus then Pane.SetFocus;
   Application.QueueAsyncCall(@FirstRunAsync, 0);
+  Application.OnActivate := @AppActivated;
+  if SyncOn then SyncQuiet;
   if GetSetting('gui.votd', '0') = '1' then Application.QueueAsyncCall(@VotdAsync, 0);
   { the parallel versions of the last time }
   Saved := GetSetting('gui.parallel', '');
@@ -488,6 +494,7 @@ begin
         'aids': DoCommand(42);
         'plans': DoCommand(51);
         'votd': DoCommand(54);
+        'sync': DoCommand(56);
         'study': StrongStudy('G2316');
         'compare': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuCompare(nil); end;
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
@@ -2298,8 +2305,38 @@ begin
     end;
 end;
 
-procedure TMainForm.AidsChanged;
+{ merge with the sync folder, when there is one (nothing to say if all is well) }
+procedure TMainForm.SyncQuiet;
+var Msg: String;
 begin
+  if not SyncOn then Exit;
+  SyncNow(Msg);
+  LoadVerseAids;
+  if not SearchMode then begin ClearSel; LayoutRuns; ClampScroll; end;
+  Redraw;
+end;
+
+procedure TMainForm.SyncChanged(Sender: TObject);
+begin
+  LoadVerseAids;
+  if not SearchMode then begin ClearSel; LayoutRuns; ClampScroll; end;
+  Redraw;
+end;
+
+procedure TMainForm.DoSync;
+begin
+  SyncDialog(Self, Theme, @SyncChanged);
+end;
+
+procedure TMainForm.AppActivated(Sender: TObject);
+begin
+  if SyncOn and (Bib <> nil) then SyncQuiet;
+end;
+
+procedure TMainForm.AidsChanged;
+var Msg: String;
+begin
+  if SyncOn then SyncNow(Msg);
   LoadVerseAids;
   if not SearchMode then begin ClearSel; LayoutRuns; ClampScroll; end;
   Redraw;
@@ -3507,7 +3544,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmVotd = 54; cmVotdStart = 55; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmVotd = 54; cmSync = 56; cmVotdStart = 55; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3628,6 +3665,7 @@ begin
        Add('Bookmarks and notes…', '', cmAids);
        Add('Reading plans…', '', cmPlans);
        Add('Verse of the day…', '', cmVotd);
+       Add('Sync…', '', cmSync);
        Add(CheckMark(GetSetting('gui.votd', '0') = '1') + 'Show the verse of the day at start', '', cmVotdStart);
        Add('Back to the previous chapter read', 'Alt+Left', cmBack);
        Add('Forward', 'Alt+Right', cmForward);
@@ -3782,8 +3820,9 @@ begin
     cmGoto: OpenLoc;
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
     cmAids: DoAids;
-    cmPlans: PlansDialog(Self, Theme, Bib, @RefOpen);
+    cmPlans: begin PlansDialog(Self, Theme, Bib, @RefOpen); SyncQuiet; end;
     cmVotd: DoVotd;
+    cmSync: DoSync;
     cmVotdStart: if GetSetting('gui.votd', '0') = '1' then PutSetting('gui.votd', '0') else PutSetting('gui.votd', '1');
     cmBack: HistGo(-1);
     cmForward: HistGo(1);

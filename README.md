@@ -80,6 +80,10 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   shows it, and can send a notification every day at a time you choose (off until you turn it on).
 * **Tags:** give a verse tags of your own (prayer, anxiety, memorize): right-click it on the desktop, or tap its number on Android.
   The bookmarks and notes list can be filtered by tag and searched; tags travel in the export file with the notes.
+* **Sync without an account:** View, Sync (desktop) or the menu, Sync (Android): choose a folder that your own tool (Syncthing,
+  Nextcloud, Dropbox, OneDrive, a memory stick) carries to your other devices. MKBible keeps `mkbible-sync.txt` there with your bookmarks,
+  highlights, notes, tags and reading plan, and merges it when it starts, when you return to the app and when you change something;
+  for each verse the version changed last wins. Removing a verse from the list asks whether to remove it everywhere or only here.
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.

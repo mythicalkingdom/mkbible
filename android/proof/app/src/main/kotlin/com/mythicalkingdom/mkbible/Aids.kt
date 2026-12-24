@@ -15,11 +15,14 @@ class Aid(
     var bookmark: Long = 0,          // when it was bookmarked (milliseconds), 0 = not bookmarked
     var color: Int = 0,              // 0 none, 1..AIDS_COLORS
     var noteText: String = "", var noteCreated: Long = 0, var noteModified: Long = 0,
-    var tags: String = "",          // "prayer, hope": the reader's own words to sort verses by
+    var tags: String = "",
+    var modified: Long = 0,          // when it was last changed (milliseconds), 0 = not known          // "prayer, hope": the reader's own words to sort verses by
 ) {
     val key get() = "$osis|$chapter|$verse"
     val empty get() = bookmark == 0L && color == 0 && noteText.isEmpty() && tags.isEmpty()
     val tagList get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    /** The version of the verse that syncing compares: when it was last changed (an old file has no times: its newest bookmark or note). */
+    val version get() = if (modified > 0) modified else maxOf(bookmark, noteModified, 1L)
     fun hasTag(t: String) = tagList.any { it.equals(t, true) }
 }
 
@@ -49,11 +52,16 @@ fun highlightColor(i: Int, dark: Boolean): Color = if (dark) when (i) {
  *     A TAB osis TAB chapter TAB verse TAB bookmark TAB colour TAB noteCreated TAB noteModified TAB note text
  *
  *     T TAB osis TAB chapter TAB verse TAB tag, tag    (the tags of a verse; older versions skip these lines)
+ *     M TAB osis TAB chapter TAB verse TAB time        (when the verse was last changed: syncing keeps the newest version)
+ *     D TAB osis TAB chapter TAB verse TAB time        (the verse was removed then: so that the removal reaches the other devices)
+ *     X TAB ...                                       (this device only: removed 'here only'; never exported)
  *
  * one A line per verse; times are milliseconds since 1970; in the note text \\ is a backslash, \t a tab and \n a line break.
  */
 class AidsStore(private val file: File) {
     private val map = LinkedHashMap<String, Aid>()
+    private val tombs = HashMap<String, Long>()         // removed verses (shared with the other devices)
+    private val hush = HashMap<String, Long>()          // removed "here only": what the other devices have of them is ignored until they change it
     /** Changes whenever something is edited, so that screens showing aids redraw. */
     var version by mutableIntStateOf(0)
         private set
@@ -68,7 +76,9 @@ class AidsStore(private val file: File) {
         val key = "$osis|$chapter|$verse"
         val a = map.getOrPut(key) { Aid(osis, chapter, verse) }
         f(a)
-        if (a.empty) map.remove(key)
+        a.modified = System.currentTimeMillis()
+        tombs.remove(key); hush.remove(key)
+        if (a.empty) { map.remove(key); tombs[key] = a.modified }       // nothing is left of it: that is a removal too
         save(); version++
     }
 
@@ -96,7 +106,12 @@ class AidsStore(private val file: File) {
         return m.entries.sortedByDescending { it.value }.map { names[it.key]!! to it.value }
     }
 
-    fun remove(a: Aid) { map.remove(a.key); save(); version++ }
+    /** [everywhere]: the removal reaches the other devices that sync; otherwise only this device forgets the verse. */
+    fun remove(a: Aid, everywhere: Boolean = true) {
+        map.remove(a.key)
+        if (everywhere) { tombs[a.key] = System.currentTimeMillis(); hush.remove(a.key) } else hush[a.key] = System.currentTimeMillis()
+        save(); version++
+    }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "").replace("\n", "\\n")
     private fun unesc(s: String): String {
@@ -117,66 +132,114 @@ class AidsStore(private val file: File) {
         for (a in map.values)
             sb.append("A\t${a.osis}\t${a.chapter}\t${a.verse}\t${a.bookmark}\t${a.color}\t${a.noteCreated}\t${a.noteModified}\t${esc(a.noteText)}\n")
         for (a in map.values) if (a.tags.isNotEmpty()) sb.append("T\t${a.osis}\t${a.chapter}\t${a.verse}\t${esc(a.tags)}\n")
+        for (a in map.values) if (a.modified > 0) sb.append("M\t${a.osis}\t${a.chapter}\t${a.verse}\t${a.modified}\n")
+        for ((k, t) in tombs) { val f = k.split('|'); sb.append("D\t${f[0]}\t${f[1]}\t${f[2]}\t$t\n") }
         return sb.toString()
     }
 
-    private fun parse(text: String): List<Aid> {
-        val out = ArrayList<Aid>()
+    /** What a file holds: the verses, which of them have a time of last change, the removals and (this device's own file) the hushed ones. */
+    private class Parsed(val aids: LinkedHashMap<String, Aid> = LinkedHashMap(), val hasTime: HashSet<String> = HashSet(),
+                         val tombs: HashMap<String, Long> = HashMap(), val hush: HashMap<String, Long> = HashMap(), var lines: Int = 0)
+
+    private fun parse(text: String): Parsed {
+        val p = Parsed()
         for (line in text.lineSequence()) {
-            if (line.startsWith("T\t")) {
-                val f = line.split('\t')
-                if (f.size >= 5 && f[1].isNotBlank()) {
-                    val ch = f[2].toIntOrNull(); val v = f[3].toIntOrNull()
-                    if (ch != null && v != null) out.add(Aid(f[1], ch, v, tags = unesc(f.subList(4, f.size).joinToString("\t"))))
-                }
-                continue
-            }
-            if (!line.startsWith("A\t")) continue
+            if (line.length < 2 || line[1] != '\t') continue
             val f = line.split('\t')
-            if (f.size < 9) continue
+            if (f.size < 5 || f[1].isBlank()) continue
             val ch = f[2].toIntOrNull() ?: continue
             val v = f[3].toIntOrNull() ?: continue
-            if (f[1].isBlank()) continue
-            out.add(Aid(f[1], ch, v, f[4].toLongOrNull() ?: 0, (f[5].toIntOrNull() ?: 0).coerceIn(0, AIDS_COLORS),
-                unesc(f.subList(8, f.size).joinToString("\t")), f[6].toLongOrNull() ?: 0, f[7].toLongOrNull() ?: 0))
+            val key = "${f[1]}|$ch|$v"
+            when (line[0]) {
+                'A' -> if (f.size >= 9) {
+                    val a = p.aids.getOrPut(key) { Aid(f[1], ch, v) }
+                    a.bookmark = f[4].toLongOrNull() ?: 0; a.color = (f[5].toIntOrNull() ?: 0).coerceIn(0, AIDS_COLORS)
+                    a.noteCreated = f[6].toLongOrNull() ?: 0; a.noteModified = f[7].toLongOrNull() ?: 0
+                    a.noteText = unesc(f.subList(8, f.size).joinToString("\t"))
+                    p.lines++
+                }
+                'T' -> p.aids.getOrPut(key) { Aid(f[1], ch, v) }.tags = cleanTags(unesc(f.subList(4, f.size).joinToString("\t")))
+                'M' -> { val t = f[4].toLongOrNull() ?: 0; if (t > 0) { p.aids.getOrPut(key) { Aid(f[1], ch, v) }.modified = t; p.hasTime.add(key) } }
+                'D' -> p.tombs[key] = f[4].toLongOrNull() ?: 0
+                'X' -> p.hush[key] = f[4].toLongOrNull() ?: 0
+            }
         }
-        return out
+        return p
     }
 
-    /** Merges the aids of an exported file into these: a bookmark is kept if either has it, an existing colour stays, the newer note wins.  Returns how many verses were touched. */
-    fun importText(text: String): Int {
-        var n = 0
-        for (i in parse(text)) {
-            val a = map.getOrPut(i.key) { Aid(i.osis, i.chapter, i.verse) }
-            a.bookmark = maxOf(a.bookmark, i.bookmark)
-            if (a.color == 0) a.color = i.color
-            if (i.noteText.isNotEmpty() && i.noteModified >= a.noteModified) {
-                a.noteText = i.noteText; a.noteCreated = if (a.noteCreated > 0) minOf(a.noteCreated, i.noteCreated) else i.noteCreated; a.noteModified = i.noteModified
+    /**
+     * Merges a file of another device (or an exported file) into these aids: of each verse the version that was changed last is kept
+     * (a removal counts as a change); a file without times (an old export) is added to what is here.  Returns how many verses are
+     * different now, and in [read] how many verse lines the file had.
+     */
+    private fun merge(text: String, read: IntArray? = null): Int {
+        val p = parse(text)
+        read?.set(0, p.lines)
+        var changed = 0
+        for ((key, r) in p.aids) {
+            val mine = map[key]
+            if (key !in p.hasTime) {
+                val a = mine ?: Aid(r.osis, r.chapter, r.verse).also { map[key] = it }
+                a.bookmark = maxOf(a.bookmark, r.bookmark)
+                if (a.color == 0) a.color = r.color
+                if (r.noteText.isNotEmpty() && r.noteModified >= a.noteModified) {
+                    a.noteText = r.noteText; a.noteCreated = if (a.noteCreated > 0) minOf(a.noteCreated, r.noteCreated) else r.noteCreated; a.noteModified = r.noteModified
+                }
+                if (r.tags.isNotEmpty()) a.tags = cleanTags(a.tags + "," + r.tags)
+                if (r.version > a.modified) a.modified = r.version
+                tombs.remove(key)
+                if (a.empty) map.remove(key) else changed++
+                continue
             }
-            if (i.tags.isNotEmpty()) a.tags = cleanTags(a.tags + "," + i.tags)      // the tags of both sides are kept
-            if (a.empty) map.remove(i.key)
-            n++
+            val tr = r.modified
+            val tl = mine?.version ?: tombs[key] ?: 0L
+            val sup = hush[key] ?: 0L
+            if (sup > 0) { if (tr > sup) hush.remove(key) else continue }       // removed here only: ignored until it is changed over there
+            if (tr > tl) { map[key] = r; tombs.remove(key); changed++ }
         }
+        for ((key, t) in p.tombs) {
+            val mine = map[key]
+            val tl = mine?.version ?: tombs[key] ?: 0L
+            if (t > tl) { if (mine != null) { map.remove(key); changed++ }; tombs[key] = t }
+        }
+        val cut = System.currentTimeMillis() - 365L * 86400_000L
+        tombs.entries.removeAll { it.value < cut }
+        map.entries.removeAll { it.value.empty }
+        return changed
+    }
+
+    /** The import of a file chosen by the reader: returns how many verse lines it had. */
+    fun importText(text: String): Int {
+        val read = IntArray(1)
+        merge(text, read)
         save(); version++
+        return read[0]
+    }
+
+    /** The merge of the sync file; returns how many verses changed here. */
+    fun mergeSync(text: String): Int {
+        if (!text.startsWith("mkbible-aids")) return 0
+        val n = merge(text)
+        if (n > 0) { save(); version++ }
         return n
     }
 
     private fun load() {
         try {
-            if (file.exists()) for (a in parse(file.readText())) {
-                val old = map[a.key]
-                if (old == null) map[a.key] = a
-                else if (a.tags.isNotEmpty() && a.bookmark == 0L && a.color == 0 && a.noteText.isEmpty()) old.tags = a.tags      // a tags line
-                else { a.tags = old.tags; map[a.key] = a }
-            }
+            if (!file.exists()) return
+            val p = parse(file.readText())
+            for ((k, a) in p.aids) map[k] = a
+            tombs.putAll(p.tombs); hush.putAll(p.hush)
+            map.entries.removeAll { it.value.empty }
         } catch (e: Exception) { }
     }
 
     private fun save() {
         try {
+            val text = exportText() + hush.entries.joinToString("") { val f = it.key.split('|'); "X\t${f[0]}\t${f[1]}\t${f[2]}\t${it.value}\n" }
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(exportText())
-            if (!tmp.renameTo(file)) { file.writeText(exportText()); tmp.delete() }
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) { file.writeText(text); tmp.delete() }
         } catch (e: Exception) { }
     }
 }

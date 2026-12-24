@@ -174,6 +174,28 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
     var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
+    val syncStore = remember { SyncStore(context, prefs) }
+    var syncOpen by remember { mutableStateOf(false) }
+    var syncText by remember { mutableStateOf(syncStore.last) }
+    var syncBusy by remember { mutableStateOf(false) }
+    var syncOn by remember { mutableStateOf(syncStore.on) }
+    val syncScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun runSync() {
+        if (!syncStore.on || syncBusy) return
+        syncBusy = true
+        syncScope.launch { syncText = syncStore.syncNow(aids, planState); syncBusy = false }
+    }
+    // sync when the app comes back to the front, and a moment after the aids are changed
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) runSync() }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(aids.version, syncOn) { if (syncOn) { kotlinx.coroutines.delay(1500); runSync() } }
+    val pickSyncFolder = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { syncStore.choose(uri); syncOn = true; syncText = ""; runSync() }
+    }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
     var strongOn by remember { mutableStateOf(prefs.getBoolean("strong", true)) }
@@ -470,6 +492,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Verse of the day…") }, onClick = { viewMenu = false; votdOpen = true })
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Sync…") }, onClick = { viewMenu = false; syncOpen = true })
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Bookmarks and notes…") }, onClick = { viewMenu = false; aidsScreen = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
@@ -627,6 +651,28 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             })
     }
     if (tagFor > 0) TagsDialog(aids, "${b.name} $chap:$tagFor", b.osis, chap, tagFor) { tagFor = 0 }
+    if (syncOpen) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { syncOpen = false },
+            confirmButton = { TextButton({ syncOpen = false }) { Text("Close") } },
+            title = { Text("Sync", fontSize = 18.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(if (syncOn) "Sync folder: ${syncStore.folderName()}" else "Syncing is off.", fontSize = 15.sp)
+                    Text(if (syncBusy) "Syncing\u2026" else if (syncOn) syncText.ifEmpty { "Not synced yet." } else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedButton({ pickSyncFolder.launch(null) }) { Text(if (syncOn) "Change folder\u2026" else "Choose folder\u2026") }
+                        if (syncOn) OutlinedButton({ runSync() }) { Text("Sync now") }
+                    }
+                    if (syncOn) TextButton({ syncStore.off(); syncOn = false; syncText = "" }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Turn syncing off") }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Sync your bookmarks, highlights, notes, tags and reading plan between your devices. There is no server and no account: " +
+                        "MKBible keeps one small file, mkbible-sync.txt, in a folder you choose, and merges it with what is on this device when the app " +
+                        "opens and when you change something. Your own tool (Syncthing, Nextcloud, Dropbox, OneDrive ...) carries that folder to your other " +
+                        "devices; choose the same folder in the app there.\n\nThe version changed last wins for each verse. Removing a verse from the list " +
+                        "asks whether to remove it on every device or only here.", fontSize = 14.sp)
+                }
+            })
+    }
     if (votdOpen) {
         val vd = remember(bible, book) { votdFor(bible) }
         var notify by remember { mutableStateOf(prefs.getBoolean("votdNotify", false)) }
@@ -740,8 +786,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
-    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
-    if (aidsScreen) AidsScreen(aids, bible, dark, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
+    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false; runSync() }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
+    if (aidsScreen) AidsScreen(aids, bible, dark, syncOn, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
     if (settings) SettingsDialog(look, dark, lexicons, mods, fallback, { fallback = it; prefs.edit().putString("searchFallback", it).apply() }, onLook) { settings = false }

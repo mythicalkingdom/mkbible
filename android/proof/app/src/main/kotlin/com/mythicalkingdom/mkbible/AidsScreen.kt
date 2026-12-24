@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 
 /** All the bookmarks, highlights and notes, in the order of the Bible: tap one to go there; export and import them as a text file. */
 @Composable
-fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
+fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
     val context = LocalContext.current
     var filter by remember { mutableIntStateOf(0) }            // 0 all, 1 bookmarks, 2 highlights, 3 notes
     var tagFilter by remember { mutableStateOf<String?>(null) }
@@ -112,9 +112,15 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
     }
     confirm?.let { a ->
         AlertDialog(onDismissRequest = { confirm = null },
-            confirmButton = { TextButton({ aids.remove(a); confirm = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ confirm = null }) { Text("Keep") } },
-            text = { Text("Remove the bookmark, highlight and note on ${bible.books.firstOrNull { it.osis == a.osis }?.name ?: a.osis} ${a.chapter}:${a.verse}?") })
+            confirmButton = { TextButton({ aids.remove(a, true); confirm = null }) { Text(if (syncOn) "Remove on all devices" else "Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = {
+                Row {
+                    if (syncOn) TextButton({ aids.remove(a, false); confirm = null }) { Text("Here only") }
+                    TextButton({ confirm = null }) { Text("Keep") }
+                }
+            },
+            text = { Text("Remove the bookmark, highlight, note and tags on ${bible.books.firstOrNull { it.osis == a.osis }?.name ?: a.osis} ${a.chapter}:${a.verse}?" +
+                if (syncOn) "\n\nSyncing is on: remove it on all your devices, or only on this one (the others keep it)." else "") })
     }
     message?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })

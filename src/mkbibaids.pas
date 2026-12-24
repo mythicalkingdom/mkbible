@@ -11,6 +11,16 @@ unit mkbibaids;
   one A line per verse; times are milliseconds since 1970 (0 = none); colour 0 is none, 1..5 yellow, green, blue, pink, orange;
   in the note text \\ is a backslash, \t a tab and \n a line break.
 
+  For syncing between devices (see mkbibsync) every verse also has a time of last change, and a verse that was removed leaves a
+  record, so that the removal reaches the other devices.  Both are on lines of their own, which older versions skip:
+
+      M <TAB> osis <TAB> chapter <TAB> verse <TAB> time of the last change (milliseconds)
+      D <TAB> osis <TAB> chapter <TAB> verse <TAB> time of the removal
+
+  Merging takes, for each verse, the version that was changed last (a removal counts as a change).  A verse removed with 'here only'
+  is remembered on this device alone (X lines of the file on this device, never exported): what the other devices have of it is
+  ignored until one of them changes it again.
+
   The tags of a verse (a few words of the reader's own, like prayer or anxiety, to sort the verses by) are kept on lines of their own,
   which older versions skip:
 
@@ -35,11 +45,20 @@ type
     Color: Integer;
     NoteText: String;
     NoteCreated, NoteModified: Int64;
+    Modified: Int64;            { time of the last change, 0 = not known }
     Tags: String;               { 'prayer, hope': separated by commas, no two alike (capitals do not count) }
   end;
 
 var
   Aids: array of TAid;
+
+type
+  TAidMark = record
+    Osis: String;
+    Chapter, Verse: Integer;
+    At: Int64;
+  end;
+  TAidMarks = array of TAidMark;
 
 function AidsFileName: String;
 procedure AidsLoad;
@@ -55,7 +74,8 @@ function AidTags(const Osis: String; Chapter, Verse: Integer): String;
 function AidHasTag(const A: TAid; const Tag: String): Boolean;
 { every tag in use, with the number of verses that have it, most used first }
 procedure AidTagList(out Names: TTagNames; out Counts: TTagCounts);
-procedure AidRemoveAt(Index: Integer);
+procedure AidRemoveAt(Index: Integer; Everywhere: Boolean = True);      { everywhere: the removal reaches the other devices; else only this one }
+function AidsMergeSync(const Text: String): Integer;      { merges the file of another device; returns how many verses changed here }
 function AidsExportText: String;
 function AidsImportText(const Text: String): Integer;      { merges, returns the number of verses read; -1 when it is not an aids file }
 
@@ -119,6 +139,46 @@ begin
     if (Aids[i].Chapter = Chapter) and (Aids[i].Verse = Verse) and (Aids[i].Osis = Osis) then begin Result := i; Exit; end;
 end;
 
+var
+  Tombs, Hush: TAidMarks;               { removed verses (shared) and verses removed 'here only' (this device) }
+
+function MarkFind(const M: TAidMarks; const Osis: String; Chapter, Verse: Integer): Integer;
+var i: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(M) do
+    if (M[i].Chapter = Chapter) and (M[i].Verse = Verse) and (M[i].Osis = Osis) then begin Result := i; Exit; end;
+end;
+
+function MarkAt(const M: TAidMarks; const Osis: String; Chapter, Verse: Integer): Int64;
+var i: Integer;
+begin
+  i := MarkFind(M, Osis, Chapter, Verse);
+  if i >= 0 then Result := M[i].At else Result := 0;
+end;
+
+procedure MarkSet(var M: TAidMarks; const Osis: String; Chapter, Verse: Integer; At: Int64);
+var i: Integer;
+begin
+  i := MarkFind(M, Osis, Chapter, Verse);
+  if i < 0 then
+    begin
+    SetLength(M, Length(M) + 1);
+    i := High(M);
+    M[i].Osis := Osis; M[i].Chapter := Chapter; M[i].Verse := Verse;
+    end;
+  M[i].At := At;
+end;
+
+procedure MarkDel(var M: TAidMarks; const Osis: String; Chapter, Verse: Integer);
+var i, j: Integer;
+begin
+  i := MarkFind(M, Osis, Chapter, Verse);
+  if i < 0 then Exit;
+  for j := i to High(M) - 1 do M[j] := M[j + 1];
+  SetLength(M, Length(M) - 1);
+end;
+
 function IsEmpty(const A: TAid): Boolean;
 begin
   Result := (A.Bookmark = 0) and (A.Color = 0) and (A.NoteText = '') and (A.Tags = '');
@@ -135,23 +195,31 @@ begin
     Result := High(Aids);
     Aids[Result].Osis := Osis; Aids[Result].Chapter := Chapter; Aids[Result].Verse := Verse;
     Aids[Result].Bookmark := 0; Aids[Result].Color := 0; Aids[Result].NoteText := '';
-    Aids[Result].NoteCreated := 0; Aids[Result].NoteModified := 0; Aids[Result].Tags := '';
+    Aids[Result].NoteCreated := 0; Aids[Result].NoteModified := 0; Aids[Result].Tags := ''; Aids[Result].Modified := 0;
     end;
 end;
 
-procedure AidRemoveAt(Index: Integer);
+procedure AidRemoveAt(Index: Integer; Everywhere: Boolean);
 var
   i: Integer;
+  A: TAid;
 begin
   if (Index < 0) or (Index > High(Aids)) then Exit;
+  A := Aids[Index];
   for i := Index to High(Aids) - 1 do Aids[i] := Aids[i + 1];
   SetLength(Aids, Length(Aids) - 1);
+  if Everywhere then begin MarkSet(Tombs, A.Osis, A.Chapter, A.Verse, NowMs); MarkDel(Hush, A.Osis, A.Chapter, A.Verse); end
+  else MarkSet(Hush, A.Osis, A.Chapter, A.Verse, NowMs);
   SaveAids;
 end;
 
+{ something was changed on verse I: it is the newest version of the verse now }
 procedure Settle(I: Integer);
 begin
-  if IsEmpty(Aids[I]) then AidRemoveAt(I) else SaveAids;
+  Aids[I].Modified := NowMs;
+  MarkDel(Tombs, Aids[I].Osis, Aids[I].Chapter, Aids[I].Verse);
+  MarkDel(Hush, Aids[I].Osis, Aids[I].Chapter, Aids[I].Verse);
+  if IsEmpty(Aids[I]) then AidRemoveAt(I, True) else SaveAids;
 end;
 
 function AidIsBookmarked(const Osis: String; Chapter, Verse: Integer): Boolean;
@@ -312,91 +380,190 @@ begin
   for i := 0 to High(Aids) do
     if Aids[i].Tags <> '' then
       Result := Result + 'T' + #9 + Aids[i].Osis + #9 + IntToStr(Aids[i].Chapter) + #9 + IntToStr(Aids[i].Verse) + #9 + Esc(Aids[i].Tags) + #10;
+  for i := 0 to High(Aids) do
+    if Aids[i].Modified > 0 then
+      Result := Result + 'M' + #9 + Aids[i].Osis + #9 + IntToStr(Aids[i].Chapter) + #9 + IntToStr(Aids[i].Verse) + #9 + IntToStr(Aids[i].Modified) + #10;
+  for i := 0 to High(Tombs) do
+    Result := Result + 'D' + #9 + Tombs[i].Osis + #9 + IntToStr(Tombs[i].Chapter) + #9 + IntToStr(Tombs[i].Verse) + #9 + IntToStr(Tombs[i].At) + #10;
 end;
 
-{ merge the A lines of Text into Aids (without saving); returns how many lines were read }
-function Merge(const Text: String): Integer;
+{ the version of a verse that a record stands for: the time it was last changed; a file without times (an old export) gets the
+  time of its newest bookmark or note }
+function VersionOf(const A: TAid): Int64;
+begin
+  Result := A.Modified;
+  if Result = 0 then Result := A.Bookmark;
+  if A.NoteModified > Result then Result := A.NoteModified;
+  if Result = 0 then Result := 1;
+end;
+
+{ merge the lines of Text into Aids (without saving); returns how many verse lines were read, Changed how many verses are different now }
+function Merge(const Text: String; out Changed: Integer): Integer;
 var
   L, F: TStringList;
-  i, K, J: Integer;
+  R: array of TAid;
+  RHas: array of Boolean;
+  RT: TAidMarks;
+  i, K, J, N, Cut: Integer;
   Ch, V, Col: Integer;
-  Bm, NC, NM: Int64;
+  Bm, NC, NM, Tr, Tl, Sup: Int64;
   Note, Line: String;
+
+  function RFind(const O: String; C, Vs: Integer): Integer;
+  var q: Integer;
+  begin
+    Result := -1;
+    for q := 0 to High(R) do if (R[q].Chapter = C) and (R[q].Verse = Vs) and (R[q].Osis = O) then begin Result := q; Exit; end;
+  end;
+
+  function RTouch(const O: String; C, Vs: Integer): Integer;
+  begin
+    Result := RFind(O, C, Vs);
+    if Result >= 0 then Exit;
+    SetLength(R, Length(R) + 1); SetLength(RHas, Length(R));
+    Result := High(R);
+    R[Result].Osis := O; R[Result].Chapter := C; R[Result].Verse := Vs;
+    R[Result].Bookmark := 0; R[Result].Color := 0; R[Result].NoteText := ''; R[Result].NoteCreated := 0;
+    R[Result].NoteModified := 0; R[Result].Modified := 0; R[Result].Tags := '';
+    RHas[Result] := False;
+  end;
+
 begin
   Result := 0;
+  Changed := 0;
+  SetLength(R, 0); SetLength(RHas, 0); SetLength(RT, 0);
   L := TStringList.Create;
   F := TStringList.Create;
   try
     L.Text := Text;
+    F.Delimiter := #9;
+    F.StrictDelimiter := True;
+    { first read the whole file }
     for i := 0 to L.Count - 1 do
       begin
       Line := L[i];
-      if Copy(Line, 1, 2) = 'T' + #9 then
-        begin
-        F.Clear;
-        F.Delimiter := #9;
-        F.StrictDelimiter := True;
-        F.DelimitedText := Line;
-        if F.Count < 5 then Continue;
-        Ch := StrToIntDef(F[2], -1); V := StrToIntDef(F[3], -1);
-        if (Ch < 0) or (V < 0) or (Trim(F[1]) = '') then Continue;
-        K := Touch(F[1], Ch, V);
-        Aids[K].Tags := CleanTags(Aids[K].Tags + ',' + Unesc(F[4]));      { tags of both sides are kept }
-        Continue;
-        end;
-      if Copy(Line, 1, 2) <> 'A' + #9 then Continue;
-      F.Clear;
-      F.Delimiter := #9;
-      F.StrictDelimiter := True;
+      if (Length(Line) < 2) or (Line[2] <> #9) or not (Line[1] in ['A', 'T', 'M', 'D']) then Continue;
       F.DelimitedText := Line;
-      if F.Count < 9 then Continue;
+      if F.Count < 5 then Continue;
       Ch := StrToIntDef(F[2], -1); V := StrToIntDef(F[3], -1);
       if (Ch < 0) or (V < 0) or (Trim(F[1]) = '') then Continue;
-      Bm := StrToInt64Def(F[4], 0);
-      Col := StrToIntDef(F[5], 0);
-      if (Col < 0) or (Col > AidColors) then Col := 0;
-      NC := StrToInt64Def(F[6], 0); NM := StrToInt64Def(F[7], 0);
-      Note := F[8];
-      for J := 9 to F.Count - 1 do Note := Note + #9 + F[J];
-      Note := Unesc(Note);
-      K := Touch(F[1], Ch, V);
-      if Bm > Aids[K].Bookmark then Aids[K].Bookmark := Bm;
-      if Aids[K].Color = 0 then Aids[K].Color := Col;
-      if (Note <> '') and (NM >= Aids[K].NoteModified) then
+      case Line[1] of
+        'T': begin K := RTouch(F[1], Ch, V); R[K].Tags := CleanTags(Unesc(F[4])); end;
+        'M': begin K := RTouch(F[1], Ch, V); R[K].Modified := StrToInt64Def(F[4], 0); RHas[K] := R[K].Modified > 0; end;
+        'D': MarkSet(RT, F[1], Ch, V, StrToInt64Def(F[4], 0));
+        'A':
+          begin
+          if F.Count < 9 then Continue;
+          Bm := StrToInt64Def(F[4], 0);
+          Col := StrToIntDef(F[5], 0);
+          if (Col < 0) or (Col > AidColors) then Col := 0;
+          NC := StrToInt64Def(F[6], 0); NM := StrToInt64Def(F[7], 0);
+          Note := F[8];
+          for J := 9 to F.Count - 1 do Note := Note + #9 + F[J];
+          K := RTouch(F[1], Ch, V);
+          R[K].Bookmark := Bm; R[K].Color := Col; R[K].NoteCreated := NC; R[K].NoteModified := NM; R[K].NoteText := Unesc(Note);
+          Inc(Result);
+          end;
+      end;
+      end;
+    { then the verses, one at a time }
+    for J := 0 to High(R) do
+      begin
+      K := AidsFind(R[J].Osis, R[J].Chapter, R[J].Verse);
+      if not RHas[J] then
         begin
-        Aids[K].NoteText := Note;
-        if (Aids[K].NoteCreated = 0) or (NC < Aids[K].NoteCreated) then Aids[K].NoteCreated := NC;
-        Aids[K].NoteModified := NM;
+        { a file without times (an old export): what is in it is added to what is here }
+        K := Touch(R[J].Osis, R[J].Chapter, R[J].Verse);
+        if R[J].Bookmark > Aids[K].Bookmark then Aids[K].Bookmark := R[J].Bookmark;
+        if Aids[K].Color = 0 then Aids[K].Color := R[J].Color;
+        if (R[J].NoteText <> '') and (R[J].NoteModified >= Aids[K].NoteModified) then
+          begin
+          Aids[K].NoteText := R[J].NoteText;
+          if (Aids[K].NoteCreated = 0) or (R[J].NoteCreated < Aids[K].NoteCreated) then Aids[K].NoteCreated := R[J].NoteCreated;
+          Aids[K].NoteModified := R[J].NoteModified;
+          end;
+        if R[J].Tags <> '' then Aids[K].Tags := CleanTags(Aids[K].Tags + ',' + R[J].Tags);
+        if VersionOf(R[J]) > Aids[K].Modified then Aids[K].Modified := VersionOf(R[J]);
+        MarkDel(Tombs, R[J].Osis, R[J].Chapter, R[J].Verse);
+        Inc(Changed);
+        Continue;
         end;
-      Inc(Result);
+      Tr := R[J].Modified;
+      if K >= 0 then Tl := VersionOf(Aids[K]) else Tl := MarkAt(Tombs, R[J].Osis, R[J].Chapter, R[J].Verse);
+      Sup := MarkAt(Hush, R[J].Osis, R[J].Chapter, R[J].Verse);
+      if Sup > 0 then
+        begin
+        if Tr > Sup then MarkDel(Hush, R[J].Osis, R[J].Chapter, R[J].Verse) else Continue;      { removed here only: ignored until changed over there }
+        end;
+      if Tr > Tl then
+        begin
+        if K < 0 then K := Touch(R[J].Osis, R[J].Chapter, R[J].Verse);
+        Aids[K] := R[J];
+        MarkDel(Tombs, R[J].Osis, R[J].Chapter, R[J].Verse);
+        Inc(Changed);
+        end;
+      end;
+    { the removals of the other device }
+    for J := 0 to High(RT) do
+      begin
+      K := AidsFind(RT[J].Osis, RT[J].Chapter, RT[J].Verse);
+      if K >= 0 then Tl := VersionOf(Aids[K]) else Tl := MarkAt(Tombs, RT[J].Osis, RT[J].Chapter, RT[J].Verse);
+      if RT[J].At > Tl then
+        begin
+        if K >= 0 then
+          begin
+          for N := K to High(Aids) - 1 do Aids[N] := Aids[N + 1];
+          SetLength(Aids, Length(Aids) - 1);
+          Inc(Changed);
+          end;
+        MarkSet(Tombs, RT[J].Osis, RT[J].Chapter, RT[J].Verse, RT[J].At);
+        end;
       end;
   finally
     F.Free;
     L.Free;
   end;
-  { drop anything that ended up empty }
+  { drop anything that ended up empty, and removals older than a year }
   K := 0;
   for i := 0 to High(Aids) do
     if not IsEmpty(Aids[i]) then begin Aids[K] := Aids[i]; Inc(K); end;
   SetLength(Aids, K);
+  Cut := 0;
+  Tl := NowMs - Int64(365) * 86400 * 1000;
+  for i := 0 to High(Tombs) do
+    if Tombs[i].At >= Tl then begin Tombs[Cut] := Tombs[i]; Inc(Cut); end;
+  SetLength(Tombs, Cut);
 end;
 
 function AidsImportText(const Text: String): Integer;
+var Changed: Integer;
 begin
   if Copy(Text, 1, 12) <> 'mkbible-aids' then begin Result := -1; Exit; end;
-  Result := Merge(Text);
+  Result := Merge(Text, Changed);
   SaveAids;
+end;
+
+function AidsMergeSync(const Text: String): Integer;
+var Read: Integer;
+begin
+  Result := 0;
+  if Copy(Text, 1, 12) <> 'mkbible-aids' then Exit;
+  Read := Merge(Text, Result);
+  if Read < 0 then Exit;
+  if Result > 0 then SaveAids;
 end;
 
 procedure SaveAids;
 var
-  F: TStringStream;
   Tmp: String;
   Fs: TFileStream;
   S: String;
+  i: Integer;
 begin
   ForceDirectories(ExtractFileDir(AidsFileName));
   S := AidsExportText;
+  for i := 0 to High(Hush) do      { only on this device }
+    S := S + 'X' + #9 + Hush[i].Osis + #9 + IntToStr(Hush[i].Chapter) + #9 + IntToStr(Hush[i].Verse) + #9 + IntToStr(Hush[i].At) + #10;
   Tmp := AidsFileName + '.tmp';
   try
     Fs := TFileStream.Create(Tmp, fmCreate);
@@ -409,23 +576,33 @@ begin
     RenameFile(Tmp, AidsFileName);
   except
   end;
-  F := nil;
 end;
 
 procedure AidsLoad;
 var
-  L: TStringList;
+  L, F: TStringList;
+  i, Dummy: Integer;
 begin
-  SetLength(Aids, 0);
+  SetLength(Aids, 0); SetLength(Tombs, 0); SetLength(Hush, 0);
   if not FileExists(AidsFileName) then Exit;
   L := TStringList.Create;
+  F := TStringList.Create;
   try
     try
       L.LoadFromFile(AidsFileName);
-      Merge(L.Text);
+      Merge(L.Text, Dummy);
+      F.Delimiter := #9;
+      F.StrictDelimiter := True;
+      for i := 0 to L.Count - 1 do
+        if Copy(L[i], 1, 2) = 'X' + #9 then
+          begin
+          F.DelimitedText := L[i];
+          if F.Count >= 5 then MarkSet(Hush, F[1], StrToIntDef(F[2], 0), StrToIntDef(F[3], 0), StrToInt64Def(F[4], 0));
+          end;
     except
     end;
   finally
+    F.Free;
     L.Free;
   end;
 end;
