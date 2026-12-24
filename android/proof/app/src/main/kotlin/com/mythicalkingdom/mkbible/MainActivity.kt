@@ -374,6 +374,27 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     }
     // the list of hits belongs to the module it was found in
     LaunchedEffect(curModule) { hitList = emptyList(); hitTerm = "" }
+    // the chapters read in this tab, for Back and Forward (the phone's back button steps back through them too)
+    val hist = remember { mutableStateListOf<Pair<Int, Int>>() }
+    var histPos by remember { mutableIntStateOf(-1) }
+    var histMoving by remember { mutableStateOf(false) }
+    var histTab by remember { mutableIntStateOf(active) }
+    LaunchedEffect(active, book, chap) {
+        if (histTab != active) { hist.clear(); histPos = -1; histTab = active }
+        if (histMoving) { histMoving = false; return@LaunchedEffect }
+        if (histPos >= 0 && hist[histPos] == (book to chap)) return@LaunchedEffect
+        while (hist.size > histPos + 1) hist.removeAt(hist.size - 1)      // going somewhere new drops what was ahead
+        hist.add(book to chap)
+        if (hist.size > 100) hist.removeAt(0)
+        histPos = hist.size - 1
+    }
+    fun histGo(d: Int) {
+        val n = histPos + d
+        if (n < 0 || n >= hist.size) return
+        histPos = n; histMoving = true
+        book = hist[n].first; chap = hist[n].second; targetVerse = 0; topVerse = 0
+    }
+    androidx.activity.compose.BackHandler(enabled = histPos > 0) { histGo(-1) }
     fun next() {
         topVerse = 0
         if (chap < b.chapters) chap++
@@ -416,6 +437,10 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 text = { Text("New tab") }, onClick = { viewMenu = false; newTab(book, chap) })
                             if (closedTabs.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Reopen closed tab") }, onClick = { viewMenu = false; reopenTab() })
+                            if (histPos > 0) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Back to ${bible.books[hist[histPos - 1].first - 1].name} ${hist[histPos - 1].second}") }, onClick = { viewMenu = false; histGo(-1) })
+                            if (histPos in 0 until hist.size - 1) androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Forward to ${bible.books[hist[histPos + 1].first - 1].name} ${hist[histPos + 1].second}") }, onClick = { viewMenu = false; histGo(1) })
                             HorizontalDivider()
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Copy chapter") }, onClick = {

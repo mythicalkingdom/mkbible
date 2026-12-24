@@ -62,6 +62,8 @@ type
     HitFlags: Integer;
     Hits: array of THit;
     PendV: Integer;             { verse to scroll to the first time the tab is shown }
+    HistB, HistC: array of Integer;     { the chapters read in this tab, for Back and Forward }
+    HistPos: Integer;
   end;
 
   TClosedTab = record
@@ -148,6 +150,9 @@ type
     Reg: array of TOpenMod;
     Closed: array of TClosedTab;     { closed tabs, the last one closed at the end }
     DragFrom, DragX: Integer;
+    HistB, HistC: array of Integer;
+    HistPos: Integer;
+    InHist: Boolean;
     TabDragging: Boolean;
     ParSpec: array of String;    { the other versions of the parallel view (at most two) }
     ParBib: array of AbsBibPtr;
@@ -252,6 +257,7 @@ type
     procedure ReleaseBib(B: AbsBibPtr);
     procedure ModNames(B: AbsBibPtr; const Spec: String; out ADesc, AShort: String);
     procedure UpdateModCaption;
+    procedure HistGo(Delta: Integer);
     procedure SaveTabState;
     procedure LoadTabState;
     procedure ActivateTab(I: Integer);
@@ -763,6 +769,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   T.Bib := Bib; T.ModSpec := ModSpec; T.ModName := ModName;
   T.Book := CurBook; T.Chap := CurChap; T.ScrollY := ScrollY;
+  T.HistB := HistB; T.HistC := HistC; T.HistPos := HistPos;
   T.SearchMode := SearchMode; T.HitTerm := HitTerm; T.HitInfo := HitInfo; T.HitFlags := HitFlags; T.Hits := Hits; T.HitFuzzy := HitFuzzy;
 end;
 
@@ -774,6 +781,7 @@ begin
   T := TTab(Tabs[ActiveTab]);
   Bib := T.Bib; ModSpec := T.ModSpec; ModName := T.ModName;
   CurBook := T.Book; CurChap := T.Chap;
+  HistB := T.HistB; HistC := T.HistC; HistPos := T.HistPos;
   Hits := T.Hits; HitTerm := T.HitTerm; HitInfo := T.HitInfo; HitFlags := T.HitFlags; HitFuzzy := T.HitFuzzy;
   ClearSel;
   HoverRun := -1;
@@ -1124,6 +1132,18 @@ begin
   if B > Bib^.GetBookCount then B := Bib^.GetBookCount;
   if C < 1 then C := 1;
   if C > Bib^.GetChapterCount(B) then C := Bib^.GetChapterCount(B);
+  if not InHist then
+    if (Length(HistB) = 0) or (HistB[HistPos] <> B) or (HistC[HistPos] <> C) then
+      begin
+      if Length(HistB) = 0 then HistPos := 0 else Inc(HistPos);          { going somewhere new drops what was ahead }
+      SetLength(HistB, HistPos + 1); SetLength(HistC, HistPos + 1);
+      HistB[HistPos] := B; HistC[HistPos] := C;
+      if Length(HistB) > 100 then
+        begin
+        Move(HistB[1], HistB[0], 99 * SizeOf(Integer)); Move(HistC[1], HistC[0], 99 * SizeOf(Integer));
+        SetLength(HistB, 100); SetLength(HistC, 100); HistPos := 99;
+        end;
+      end;
   CurBook := B; CurChap := C;
   SearchMode := False;
   ClearSel;
@@ -1134,6 +1154,21 @@ begin
   TitleLbl.Caption := '';
   BtnLoc.Caption := Bib^.GetBookName(B) + ' ' + IntToStr(C) + '  ▾';
   Redraw;
+end;
+
+{ Back (-1) and Forward (+1) through the chapters read in this tab }
+procedure TMainForm.HistGo(Delta: Integer);
+var N: Integer;
+begin
+  N := HistPos + Delta;
+  if (N < 0) or (N > High(HistB)) then Exit;
+  HistPos := N;
+  InHist := True;
+  try
+    GoChapter(HistB[N], HistC[N]);
+  finally
+    InHist := False;
+  end;
 end;
 
 procedure TMainForm.GoVerse(B, C, V: Integer);
@@ -2324,8 +2359,8 @@ begin
     end;
   if SearchEd.Focused then Exit;
   case Key of
-    VK_LEFT: begin PrevClick(nil); Key := 0; end;
-    VK_RIGHT: begin NextClick(nil); Key := 0; end;
+    VK_LEFT: begin if ssAlt in Shift then HistGo(-1) else PrevClick(nil); Key := 0; end;
+    VK_RIGHT: begin if ssAlt in Shift then HistGo(1) else NextClick(nil); Key := 0; end;
     VK_DOWN: begin Inc(ScrollY, S_(60)); ClampScroll; Redraw; Key := 0; end;
     VK_UP: begin Dec(ScrollY, S_(60)); ClampScroll; Redraw; Key := 0; end;
     VK_NEXT: begin Inc(ScrollY, Pane.Height - S_(80)); ClampScroll; Redraw; Key := 0; end;
@@ -3392,7 +3427,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3512,6 +3547,8 @@ begin
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
        Add('Bookmarks and notes…', '', cmAids);
        Add('Reading plans…', '', cmPlans);
+       Add('Back to the previous chapter read', 'Alt+Left', cmBack);
+       Add('Forward', 'Alt+Right', cmForward);
        Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
@@ -3664,6 +3701,8 @@ begin
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
     cmAids: DoAids;
     cmPlans: PlansDialog(Self, Theme, Bib, @RefOpen);
+    cmBack: HistGo(-1);
+    cmForward: HistGo(1);
     cmModules:
       begin
       SetLength(Open_, Tabs.Count);

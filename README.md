@@ -69,6 +69,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   chapter to read it, tick the days off; it tells you when you are behind and can start again from today.
 * **Compare verses:** right-click a verse, Compare this verse in all versions... shows it in every installed version, one under the other,
   and copies them all. On Android tap a verse number, Compare in all versions (tap a version's name to open the verse in it).
+* **Back and Forward:** each tab remembers the chapters you read. Desktop: Alt+Left and Alt+Right (also in the View menu); Android: the
+  phone's back button steps back through them, and the menu shows Back and Forward.
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.
