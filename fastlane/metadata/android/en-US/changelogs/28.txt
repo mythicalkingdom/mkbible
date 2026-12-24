@@ -1,1 +1,0 @@
-New reading options (all off by default): each verse on its own line, words with a Strong's number in blue, and the Strong's numbers shown after their words. The web search now supports the same quotes, -word, * and NEAR as the apps.
