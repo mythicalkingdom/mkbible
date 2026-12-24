@@ -19,6 +19,7 @@ type
     Note: String;            { tkNote: the footnote text, or the cross references (separated by ';') }
     NoteX: Boolean;          { tkNote: a cross reference note }
     Ref: Integer;            { verse number, or the index of a search hit }
+    Col: Integer;            { the column of a parallel view (0 the version of the tab) }
   end;
   TRun = record
     X, Y, W: Integer;
@@ -144,6 +145,10 @@ type
     Closed: array of TClosedTab;     { closed tabs, the last one closed at the end }
     DragFrom, DragX: Integer;
     TabDragging: Boolean;
+    ParSpec: array of String;    { the other versions of the parallel view (at most two) }
+    ParBib: array of AbsBibPtr;
+    TokBib: AbsBibPtr;           { the module AddVerseToks reads the markup of }
+    TokCol: Integer;
     ModMode: Integer;         { 0: the module list replaces the module of this tab, 1: opens the location in a new tab, 2: chooses the search fallback Bible }
     PendB, PendC, PendV: Integer;
     PaneMenu: TPopupMenu;
@@ -229,6 +234,10 @@ type
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
     procedure RefineHits(const Term: String);
+    procedure AddParallel(const Spec: String);
+    procedure ClearParallel;
+    function ParallelOn: Boolean;
+    procedure LoadParallelToks;
     function StrongPixel: TColor;
     procedure MakeSuggestions(const Term: String);
     function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String; const Strong: String = ''): Boolean;
@@ -328,6 +337,8 @@ begin
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
   VerseLines := GetSetting('gui.verselines', '0') = '1';
+  SetLength(ParBib, 0); SetLength(ParSpec, 0);
+  TokBib := nil; TokCol := 0;
   StrongColor := GetSetting('gui.strong.color', '0') = '1';
   StrongNums := GetSetting('gui.strong.nums', '0') = '1';
   SrchScope := Max(0, Min(ScopeLast, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
@@ -418,10 +429,20 @@ end;
 procedure TMainForm.ShowOnce(Sender: TObject);
 var
   B, CC: Integer;
+  Saved, One: String;
 begin
   OnShow := nil;
   if Pane.CanFocus then Pane.SetFocus;
   Application.QueueAsyncCall(@FirstRunAsync, 0);
+  { the parallel versions of the last time }
+  Saved := GetSetting('gui.parallel', '');
+  while (Saved <> '') and (Length(ParBib) < 2) do
+    begin
+    if Pos(';', Saved) > 0 then begin One := Copy(Saved, 1, Pos(';', Saved) - 1); Delete(Saved, 1, Pos(';', Saved)); end
+    else begin One := Saved; Saved := ''; end;
+    if (One <> '') and FileExists(One) then AddParallel(One);
+    end;
+  if Length(ParBib) > 0 then begin LoadChapterToks; LayoutRuns; Redraw; end;
   WarmCaches;
   { options for trying it out: --dark, --search WORD, --chapter BOOK CHAPTER }
   for B := 1 to ParamCount do
@@ -1141,7 +1162,7 @@ var
 
   procedure Push(K: TTokKind; const Txt: String);
   begin
-    T.Txt := Txt; T.Kind := K; T.Red := Red; T.Ital := Ital; T.Bold := Bold; T.Mark := False; T.Ref := V;
+    T.Txt := Txt; T.Kind := K; T.Red := Red; T.Ital := Ital; T.Bold := Bold; T.Mark := False; T.Ref := V; T.Col := TokCol;
     T.Strong := Cur;
     T.Glue := False;
     T.Note := '';
@@ -1243,7 +1264,7 @@ var
   end;
 
 begin
-  S := MkpTranslate(Raw, Bib^.GetMkpFormat, mfOSIS, [moHeadings]);
+  S := MkpTranslate(Raw, TokBib^.GetMkpFormat, mfOSIS, [moHeadings]);
   Red := False; Ital := False; Bold := False; InTitle := False; NumDone := False; NoteDepth := 0;
   Cur := ''; W := ''; TitleBuf := ''; NoteBuf := ''; NoteRefs := ''; NoteIsX := False; Gap := True; WGlue := False; LastWord := False;
   SetLength(QStack, 0);
@@ -1479,6 +1500,91 @@ begin
   Emit;
 end;
 
+function TMainForm.ParallelOn: Boolean;
+begin
+  Result := (Length(ParBib) > 0) and not SearchMode;
+end;
+
+procedure TMainForm.ClearParallel;
+var i: Integer;
+begin
+  for i := 0 to High(ParBib) do ReleaseBib(ParBib[i]);
+  SetLength(ParBib, 0);
+  SetLength(ParSpec, 0);
+  PutSetting('gui.parallel', '');
+end;
+
+procedure TMainForm.AddParallel(const Spec: String);
+var NB: AbsBibPtr; i: Integer; Save: String;
+begin
+  if Length(ParBib) >= 2 then Exit;
+  NB := AcquireBib(Spec);
+  if NB = nil then begin ShowMessage('Could not open that version'); Exit; end;
+  SetLength(ParBib, Length(ParBib) + 1);
+  SetLength(ParSpec, Length(ParSpec) + 1);
+  ParBib[High(ParBib)] := NB;
+  ParSpec[High(ParSpec)] := Spec;
+  Save := '';
+  for i := 0 to High(ParSpec) do begin if i > 0 then Save := Save + ';'; Save := Save + ParSpec[i]; end;
+  PutSetting('gui.parallel', Save);
+end;
+
+{ the chapter in every column: verse by verse (a row of the verse in each version), the heads are the names of the versions }
+procedure TMainForm.LoadParallelToks;
+var
+  Cols: array of AbsBibPtr;
+  Names: array of String;
+  Books: array of Integer;
+  V, N, c, k, Start, i: Integer;
+  Osis: String;
+  Raw: String;
+begin
+  SetLength(Cols, Length(ParBib) + 1);
+  SetLength(Names, Length(Cols));
+  SetLength(Books, Length(Cols));
+  Cols[0] := Bib; Names[0] := UpperCase(ModuleBaseName(ModSpec)); Books[0] := CurBook;
+  Osis := Bib^.GetBookOSIS(CurBook);
+  for c := 1 to High(Cols) do
+    begin
+    Cols[c] := ParBib[c - 1];
+    Names[c] := UpperCase(ModuleBaseName(ParSpec[c - 1]));
+    Books[c] := 0;
+    for k := 1 to Cols[c]^.GetBookCount do
+      if SameText(Cols[c]^.GetBookOSIS(k), Osis) then Books[c] := k;
+    end;
+  { the heads: the names of the versions }
+  for c := 0 to High(Cols) do
+    begin
+    TokBib := Cols[c]; TokCol := c;
+    SetLength(Toks, Length(Toks) + 1);
+    FillChar(Toks[High(Toks)], SizeOf(TTok), 0);
+    with Toks[High(Toks)] do begin Txt := Names[c]; Kind := tkHead; Ref := -1; Col := c; end;
+    end;
+  N := Bib^.GetVerseCount(CurBook, CurChap);
+  for V := 1 to N do
+    for c := 0 to High(Cols) do
+      begin
+      TokBib := Cols[c]; TokCol := c;
+      if Books[c] = 0 then Continue;
+      if (CurChap > Cols[c]^.GetChapterCount(Books[c])) or (V > Cols[c]^.GetVerseCount(Books[c], CurChap)) then Continue;
+      if not Cols[c]^.SetRef(Books[c], CurChap, V) then Continue;
+      Raw := Cols[c]^.GetRawVerse;
+      Start := Length(Toks);
+      AddVerseToks(Raw, V);
+      { the headings of the other versions would push their rows out of line }
+      if c > 0 then
+        begin
+        k := Start;
+        for i := Start to High(Toks) do
+          if Toks[i].Kind <> tkHead then begin Toks[k] := Toks[i]; Inc(k); end;
+        SetLength(Toks, k);
+        end;
+      end;
+  TokBib := Bib; TokCol := 0;
+  SetLength(VerseY, N);
+  LoadVerseAids;
+end;
+
 procedure TMainForm.LoadChapterToks;
 var
   V, N: Integer;
@@ -1486,6 +1592,8 @@ var
 begin
   SetLength(Toks, 0);
   if Bib = nil then Exit;
+  TokBib := Bib; TokCol := 0;
+  if ParallelOn and not Bib^.IsCommentary then begin LoadParallelToks; Exit; end;
   N := Bib^.GetVerseCount(CurBook, CurChap);
   Last := '';
   if Bib^.IsCommentary and Bib^.SetRef(CurBook, CurChap, 1) then
@@ -1524,6 +1632,8 @@ var
   T: TTok;
   Lines: Integer;
   NeedSp, PendHard: Boolean;
+  Par: Boolean;
+  NCol, ColGap, BaseLeft, CurCol, RowVerse, RowY, RowBottom: Integer;
 
   procedure NewLine(Extra: Integer);
   begin
@@ -1544,9 +1654,24 @@ var
 begin
   SetLength(Runs, 0);
   if Pane = nil then Exit;
-  ColW := Min(ColMax, Pane.Width - S_(80));
-  if ColW < S_(200) then ColW := S_(200);
-  Left0 := (Pane.Width - ColW) div 2;
+  Par := ParallelOn;
+  NCol := 1;
+  if Par then NCol := Length(ParBib) + 1;
+  ColGap := S_(30);
+  if Par then
+    begin
+    ColW := Min(ColMax, (Pane.Width - S_(60) - ColGap * (NCol - 1)) div NCol);
+    if ColW < S_(160) then ColW := S_(160);
+    BaseLeft := Max(S_(10), (Pane.Width - (ColW * NCol + ColGap * (NCol - 1))) div 2);
+    Left0 := BaseLeft;
+    end
+  else
+    begin
+    ColW := Min(ColMax, Pane.Width - S_(80));
+    if ColW < S_(200) then ColW := S_(200);
+    Left0 := (Pane.Width - ColW) div 2;
+    end;
+  CurCol := 0; RowVerse := -2; RowY := S_(34); RowBottom := 0;
   LineH := Round(FontSize * 1.7);
   NumSz := Max(S_(10), Round(FontSize * 0.62));
   HeadSz := Max(S_(12), Round(FontSize * 0.85));
@@ -1557,11 +1682,20 @@ begin
     begin
     T := Toks[i];
     R.T := T;
+    if Par and ((T.Ref <> RowVerse) or (T.Col <> CurCol)) then
+      begin
+      { a column of the row of a verse ends, the next one starts at the top of the row }
+      if RowVerse <> -2 then RowBottom := Max(RowBottom, Y + LineH);
+      if T.Ref <> RowVerse then begin if RowVerse <> -2 then RowY := RowBottom + S_(4); RowBottom := RowY; RowVerse := T.Ref; end;
+      CurCol := T.Col;
+      Left0 := BaseLeft + CurCol * (ColW + ColGap);
+      Y := RowY; X := 0; NeedSp := False; PendHard := True;
+      end;
     case T.Kind of
       tkNum:
         begin
         CurVerse := T.Ref;
-        if (CurVerse >= 1) and (CurVerse <= Length(VerseY)) and not SearchMode then VerseY[CurVerse - 1] := Y;
+        if (CurVerse >= 1) and (CurVerse <= Length(VerseY)) and not SearchMode and ((not Par) or (T.Col = 0)) then VerseY[CurVerse - 1] := Y;
         W := MeasureText(T.Txt, NumSz, True, False, False);
         if (not SearchMode) and (T.Ref >= 1) and (T.Ref <= Length(VerseMark)) and (VerseMark[T.Ref - 1] <> '') then
           W := W + S_(2) + MeasureText(VerseMark[T.Ref - 1], NumSz, True, False, False);     { room for ★ ✎ after the number }
@@ -1614,6 +1748,7 @@ begin
         AddRun(R);
         Y := Y + Round(LineH * 0.9);
         X := 0; NeedSp := False; PendHard := True;
+        if Par and (T.Col = 0) and (T.Ref >= 0) then RowY := Y;      { the other versions start their verse under the heading }
         end;
       tkBreak:
         begin
@@ -1628,6 +1763,7 @@ begin
         end;
     end;
     end;
+  if Par then Y := Max(Y, RowBottom);
   Lines := Y + LineH + S_(60);
   if not SearchMode then
     begin
@@ -2923,6 +3059,14 @@ begin
     if I < 0 then SaveSearchFallback('') else SaveSearchFallback(ModuleBaseName(Mods[I].Spec));
     Exit;
     end;
+  if ModMode = 3 then
+    begin
+    ModMode := 0;
+    AddParallel(Mods[I].Spec);
+    if not SearchMode then begin ClearSel; HoverRun := -1; LoadChapterToks; LayoutRuns; ClampScroll; end;
+    Redraw;
+    Exit;
+    end;
   if ModMode = 1 then
     begin
     ModMode := 0;
@@ -3104,7 +3248,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3226,6 +3370,9 @@ begin
        Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
        if ShowXrefs then Add('Hide cross references', 'Ctrl+R', cmXrefs) else Add('Show cross references', 'Ctrl+R', cmXrefs);
+       Add('', '', 0);
+       if Length(ParBib) < 2 then Add('Add a parallel version…', '', cmParAdd);
+       if Length(ParBib) > 0 then Add('Remove the parallel versions', '', cmParClear);
        end;
     2: begin
        Add('Find…', 'Ctrl+F', cmFind);
@@ -3380,6 +3527,13 @@ begin
       begin
       CopyNums := not CopyNums;
       PutSetting('gui.copy.numbers', IntToStr(Ord(CopyNums)));
+      end;
+    cmParAdd: begin ModMode := 3; ShowModList; end;
+    cmParClear:
+      begin
+      ClearParallel;
+      if not SearchMode then begin ClearSel; HoverRun := -1; LoadChapterToks; LayoutRuns; ClampScroll; end;
+      Redraw;
       end;
     cmVerseLines, cmStrongColor, cmStrongNums:
       begin

@@ -158,6 +158,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var openNote by remember { mutableStateOf<NoteItem?>(null) }
     var downloading by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var parallelPick by remember { mutableStateOf(false) }
+    var parallel by remember { mutableStateOf(prefs.getString("parallel", "")!!.split(';').filter { it.isNotBlank() }) }   // the other versions shown under each verse
     var pinned by remember { mutableStateOf(loadNames(prefs, "pinned")) }
     var recent by remember { mutableStateOf(loadNames(prefs, "recent")) }
     var about by remember { mutableStateOf(false) }
@@ -305,8 +307,18 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val bible = bb
     val b = bible.books[book - 1]
     val aidsVersion = aids.version
-    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm, hitFlags, aidsVersion) {
-        val v = renderChapter(bible.chapter(book, chap), bible, showFoot, showXref, look, dark, strongOn,
+    val view = remember(bible, book, chap, showFoot, showXref, look, dark, strongOn, hitTerm, hitFlags, aidsVersion, parallel) {
+        var src = bible.chapter(book, chap)
+        if (parallel.isNotEmpty() && !bible.commentary) {
+            val extras = parallel.filter { it != curModule }.mapNotNull { id ->
+                val m = mods.firstOrNull { it.name == id } ?: return@mapNotNull null
+                val ob = bibleFor(id) ?: return@mapNotNull null
+                val k = ob.books.indexOfFirst { it.osis == b.osis } + 1
+                m.label.uppercase() to (if (k > 0 && chap <= ob.books[k - 1].chapters) ob.chapter(k, chap) else "")
+            }
+            if (extras.isNotEmpty()) src = mergeParallel(src, extras)
+        }
+        val v = renderChapter(src, bible, showFoot, showXref, look, dark, strongOn,
             if (bible.commentary) emptyMap() else aids.chapter(b.osis, chap))
         if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
     }
@@ -420,6 +432,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                                 onClick = { strongOn = !strongOn; prefs.edit().putBoolean("strong", strongOn).apply() })
                             HorizontalDivider()
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(if (parallel.isEmpty()) "Parallel versions…" else "Parallel versions (${parallel.size})…") },
+                                onClick = { viewMenu = false; parallelPick = true })
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Bookmarks and notes…") }, onClick = { viewMenu = false; aidsScreen = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
@@ -485,6 +500,27 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         }
     }
     openStrong?.let { (nums, word) -> StrongsDialog(lexicons, store, nums, word, { n -> openStrong = null; searchStart = n; searching = true }) { openStrong = null } }
+    if (parallelPick) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { parallelPick = false },
+            confirmButton = { TextButton({ parallelPick = false }) { Text("Done") } },
+            title = { Text("Parallel versions") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("The same verse of up to two other versions is shown under each verse.", Modifier.padding(bottom = 8.dp))
+                    mods.filter { it.name != curModule }.forEach { mo ->
+                        val on = mo.name in parallel
+                        Row(Modifier.fillMaxWidth().clickable {
+                            val n = if (on) parallel - mo.name else if (parallel.size < 2) parallel + mo.name else parallel
+                            parallel = n
+                            prefs.edit().putString("parallel", n.joinToString(";")).apply()
+                        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(on, null)
+                            Text(mo.label + "  " + mo.description.take(40), Modifier.padding(start = 8.dp), maxLines = 1)
+                        }
+                    }
+                }
+            })
+    }
     if (about) {
         val version = remember { try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (e: Exception) { "" } }
         androidx.compose.material3.AlertDialog(onDismissRequest = { about = false },

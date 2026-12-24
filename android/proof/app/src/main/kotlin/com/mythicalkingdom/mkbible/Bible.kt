@@ -109,6 +109,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
     val offsets = HashMap<Int, Int>()
     val ends = HashMap<Int, Int>()          // where the text of each verse stops (for the highlights)
     val markColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
+    val secColor = if (dark) Color(0xFFB8B2C8) else Color(0xFF55506A)
     val strongBlue = if (dark) Color(0xFF87ACE1) else Color(0xFF446CAA)
     val text = buildAnnotatedString {
         var italic = 0; var bold = 0; var jesus = 0; var head = 0
@@ -120,11 +121,13 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
         var atStart = true
         var needGap = false
         var pendingNum: String? = null
+        var sec = false          // inside the text of another version (parallel view)
+        var afterSec = false
         fun style() = SpanStyle(
             fontStyle = if (italic > 0) FontStyle.Italic else null,
             fontWeight = if (bold > 0 || head > 0) FontWeight.Bold else null,
-            color = if (jesus > 0 && look.redLetters) jesusRed else if (strong > 0 && look.strongColor) strongBlue else Color.Unspecified,
-            fontSize = (if (head > 0) base - 1f else base).sp,
+            color = if (sec) secColor else if (jesus > 0 && look.redLetters) jesusRed else if (strong > 0 && look.strongColor) strongBlue else Color.Unspecified,
+            fontSize = (if (head > 0) base - 1f else if (sec) base - 1f else base).sp,
         )
         fun gap() { if (needGap) { if (!atStart) append("\n\n"); needGap = false } }
         for (line in src.lineSequence()) {
@@ -164,7 +167,8 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 "S" -> { if (!atStart) append("\n\n"); atStart = true }
                 "V" -> {
                     gap()
-                    if (!atStart) append(if (look.verseLines && head == 0) "\n" else " ")
+                    if (!atStart && !afterSec) append(if (look.verseLines && head == 0) "\n" else " ")
+                    afterSec = false
                     pendingNum = arg
                     verse = arg.toIntOrNull() ?: verse
                     offsets[verse] = length
@@ -184,9 +188,15 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                         pendingNum = null
                     }
                     withStyle(style()) { append(arg) }
-                    if (head == 0) ends[verse] = length
+                    if (head == 0 && !sec) ends[verse] = length
                     atStart = false
                 }
+                "Q+" -> {
+                    append("\n")
+                    withStyle(SpanStyle(fontSize = (base - 3f).sp, fontWeight = FontWeight.Bold, color = secColor)) { append(arg + "  ") }
+                    sec = true
+                }
+                "Q-" -> { sec = false; append("\n"); afterSec = true; atStart = false }
                 "P" -> if (!atStart) needGap = true
                 "L" -> if (!atStart) append("\n")
                 "W+" -> if (arg.isNotBlank() && strongOn) { pushStringAnnotation("strong", arg); strong = 1; strongArg = arg }
@@ -353,4 +363,49 @@ fun refineMatches(text: String, term: String, flags: Int): Boolean {
     val keep2 = keep.map { if (it.length > 1 && it[0] == '-' && it[1].isLetter()) { drop.add(it.substring(1)); "" } else it }.filter { it.isNotEmpty() }
     val ms = { w: String -> searchMatchers(w, flags) }
     return keep2.all { w -> ms(w).all { it.containsMatchIn(text) } } && drop.none { w -> ms(w).any { it.containsMatchIn(text) } }
+}
+
+/** The chapter of the main version with, under each verse, the same verse of the other versions: "Q+" label ... "Q-" (the text
+ *  of an other version without its verse numbers, headings, notes and Strong's numbers).  Each of [extras] is its label and chapter text. */
+fun mergeParallel(main: String, extras: List<Pair<String, String>>): String {
+    fun groups(src: String): Pair<List<String>, Map<Int, List<String>>> {
+        val head = ArrayList<String>()
+        val map = LinkedHashMap<Int, ArrayList<String>>()
+        var cur: ArrayList<String>? = null
+        for (line in src.lineSequence()) {
+            if (line.isEmpty()) continue
+            if (line.startsWith("V\t")) { cur = ArrayList(); map[line.substring(2).trim().toIntOrNull() ?: 0] = cur }
+            (cur ?: head).add(line)
+        }
+        return head to map
+    }
+    val (head, verses) = groups(main)
+    val others = extras.map { (label, src) -> label to groups(src).second }
+    val out = StringBuilder()
+    head.forEach { out.append(it).append('\n') }
+    for ((v, lines) in verses) {
+        lines.forEach { out.append(it).append('\n') }
+        for ((label, map) in others) {
+            val g = map[v] ?: continue
+            val body = ArrayList<String>()
+            var depth = 0
+            var inHead = false
+            for (line in g) {
+                val code = line.substringBefore('\t')
+                if (depth > 0) { if (code == "N-") depth--; else if (code == "N+") depth++; continue }
+                if (inHead) { if (code == "H-") inHead = false; continue }
+                when (code) {
+                    "N+" -> depth = 1
+                    "H+" -> inHead = true
+                    "T", "I+", "I-", "B+", "B-", "J+", "J-" -> body.add(line)
+                }
+            }
+            if (body.any { it.startsWith("T\t") && it.length > 2 }) {
+                out.append("Q+\t").append(label).append('\n')
+                body.forEach { out.append(it).append('\n') }
+                out.append("Q-\n")
+            }
+        }
+    }
+    return out.toString()
 }
