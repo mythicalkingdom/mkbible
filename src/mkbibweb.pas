@@ -51,7 +51,7 @@ procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: S
 
 implementation
 
-uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch;
+uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch, mkbibvotd, mkbibplans;
 
 { ================================================================ text helpers }
 
@@ -809,7 +809,7 @@ end;
 type
   THit = record Book, Chapter, Verse: Integer; end;
 
-{ /search?q=love+one+another&v=kjv[&mode=all|any|regex][&scope=ot|nt|all][&book=john][&limit=25][&offset=0][&format=json|html|text] }
+{ /search?q=love+one+another&v=kjv[&mode=all|any|regex][&scope=ot|nt|all][&book=john[&chapter=3]][&limit=25][&offset=0][&format=json|html|text] }
 procedure DoSearch(const C: TWebConfig; Params: TStrings; out R: TWebReply);
 var
   Idx, i, j, Limit, Offset, Total, Book: Integer;
@@ -898,7 +898,8 @@ begin
       O.Starts := (Params.Values['starts'] = '1') and not O.Whole;
       O.Popular := Params.Values['popular'] = '1';
       O.Topics := Params.Values['topic'] = '1';
-      if Book > 0 then begin O.Scope := 3; O.Book := Book; end
+      if (Book > 0) and (StrToIntDef(Params.Values['chapter'], 0) > 0) then begin O.Scope := 10; O.Book := Book; O.Chap := StrToIntDef(Params.Values['chapter'], 0); end
+      else if Book > 0 then begin O.Scope := 3; O.Book := Book; end
       else if Scope = 'ot' then O.Scope := 1
       else if Scope = 'nt' then O.Scope := 2
       else O.Scope := 0;
@@ -968,6 +969,193 @@ begin
   end;
 end;
 
+
+{ the date of a request: date=2026-12-24, else today (of the server) }
+function RequestDate(Params: TStrings; out D: TDateTime): Boolean;
+var S: String; Y, M, Dd: Word;
+begin
+  S := Trim(Params.Values['date']);
+  if S = '' then begin D := Date; Exit(True); end;
+  Result := (Length(S) = 10) and (S[5] = '-') and (S[8] = '-') and
+    TryEncodeDate(StrToIntDef(Copy(S, 1, 4), 0), StrToIntDef(Copy(S, 6, 2), 0), StrToIntDef(Copy(S, 9, 2), 0), D);
+  if Result then begin DecodeDate(D, Y, M, Dd); Result := (Y >= 1900) and (Y <= 2200); end;
+end;
+
+{ /votd?v=kjv[&date=2026-12-24][&format=json|html|text] : a well known verse, a different one each day (the same as the apps show) }
+procedure DoVotd(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Idx: Integer;
+  B: AbsBibPtr;
+  D: TDateTime;
+  Heading, Txt, Fmt, S: String;
+  Bk, Ch, V: Integer;
+begin
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  if not RequestDate(Params, D) then begin Fail(R, 400, 'date is YYYY-MM-DD'); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'html') and (Fmt <> 'text') then begin Fail(R, 400, 'format is json, html or text'); Exit; end;
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  try
+    if not VotdText(B, D, Heading, Txt, Bk, Ch, V) then begin Fail(R, 404, 'this module does not have the verse of the day'); Exit; end;
+    if Fmt = 'json' then
+      Reply(R, 200, 'application/json; charset=utf-8', '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"date":' + JsonStr(FormatDateTime('yyyy-mm-dd', D)) +
+        ',"ref":' + JsonStr(Heading) + ',"book":' + JsonStr(B^.GetBookName(Bk)) + ',"chapter":' + IntToStr(Ch) + ',"verse":' + IntToStr(V) +
+        ',"text":' + JsonStr(Txt) + ',"copyright":' + JsonStr(B^.GetCopyright) + '}' + #10)
+    else if Fmt = 'html' then
+      Reply(R, 200, 'text/html; charset=utf-8', '<div class="mkb-votd" data-module="' + HtmlEsc(C.Mods[Idx].Name) + '" data-ref="' + HtmlEsc(Heading) + '">' +
+        '<span class="mkb-votd-ref">' + HtmlEsc(Heading) + '</span> <span class="mkb-votd-text">' + HtmlEsc(Txt) + '</span></div>' + #10)
+    else
+    begin
+      S := Heading + #10 + Txt + #10;
+      Reply(R, 200, 'text/plain; charset=utf-8', S);
+    end;
+  finally
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+end;
+
+{ /plans : the reading plans offered; /plan?id=gospels30&day=3[&v=kjv] : what to read on a day of a plan.  The plan that cuts days by
+  verses (it reads the whole Bible to find the places to stop) is not offered here. }
+procedure DoPlans(const C: TWebConfig; out R: TWebReply);
+var I, N: Integer; S: String;
+begin
+  S := '{"plans":[';
+  N := 0;
+  for I := 0 to PlanCount - 1 do
+  begin
+    if PlanIsEven(I) then Continue;
+    if N > 0 then S := S + ',';
+    Inc(N);
+    S := S + '{"id":' + JsonStr(PlanId(I)) + ',"name":' + JsonStr(PlanName(I)) + ',"description":' + JsonStr(PlanText(I)) +
+         ',"days":' + IntToStr(PlanLength(I)) + '}';
+  end;
+  Reply(R, 200, 'application/json; charset=utf-8', S + ']}' + #10);
+end;
+
+procedure DoPlanDay(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Idx, I, P, Day, J, K, V1, V2: Integer;
+  B: AbsBibPtr;
+  Days: TPlanDays;
+  Id, Fmt, S, Lbl, Refs: String;
+  Ch: TChap;
+begin
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  Id := LowerCase(Params.Values['id']);
+  P := -1;
+  for I := 0 to PlanCount - 1 do if (PlanId(I) = Id) and not PlanIsEven(I) then P := I;
+  if P < 0 then begin Fail(R, 404, 'unknown plan (see /plans)'); Exit; end;
+  Day := StrToIntDef(Params.Values['day'], 0);
+  if (Day < 1) or (Day > PlanLength(P)) then begin Fail(R, 400, 'day is 1 to ' + IntToStr(PlanLength(P))); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'text') then begin Fail(R, 400, 'format is json or text'); Exit; end;
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  try
+    BuildPlan(P, B, Days);
+    Lbl := DayLabel(B, Days[Day - 1]);
+    if Fmt = 'text' then begin Reply(R, 200, 'text/plain; charset=utf-8', 'Day ' + IntToStr(Day) + ' of ' + IntToStr(PlanLength(P)) + ': ' + Lbl + #10); Exit; end;
+    Refs := '';
+    for J := 0 to High(Days[Day - 1]) do
+    begin
+      Ch := Days[Day - 1][J];
+      if J > 0 then Refs := Refs + ',';
+      Refs := Refs + '{"book":' + JsonStr(B^.GetBookName(Ch.B)) + ',"chapter":' + IntToStr(Ch.C);
+      V1 := Ch.V1; V2 := Ch.V2;
+      if V1 > 0 then Refs := Refs + ',"verse_from":' + IntToStr(V1) + ',"verse_to":' + IntToStr(V2);
+      Refs := Refs + '}';
+    end;
+    K := 0;
+    S := '{"plan":' + JsonStr(PlanId(P)) + ',"name":' + JsonStr(PlanName(P)) + ',"day":' + IntToStr(Day) + ',"days":' + IntToStr(PlanLength(P)) +
+         ',"module":' + JsonStr(C.Mods[Idx].Name) + ',"label":' + JsonStr(Lbl) + ',"readings":[' + Refs + ']}';
+    Reply(R, 200, 'application/json; charset=utf-8', S + #10);
+  finally
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+end;
+
+{ /compare?ref=John+3:16[&v=kjv,asv,...][&format=json|text] : the same verse(s) in several versions (all that are served when v is left out) }
+procedure DoCompare(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+var
+  Names: TStringArray;
+  I, J, K, Idx, NMods, Cnt: Integer;
+  B: AbsBibPtr;
+  Ranges: TRanges;
+  Res: TRefResults;
+  Err, Fmt, Ref, S, T, Lbl: String;
+  Trunc: Boolean;
+  Used: array of Integer;
+begin
+  Ref := Params.Values['ref'];
+  if Ref = '' then Ref := Params.Values['q'];
+  if Trim(Ref) = '' then begin Fail(R, 400, 'no reference: use ref=John+3:16'); Exit; end;
+  if Length(Ref) > 300 then begin Fail(R, 414, 'reference too long'); Exit; end;
+  Fmt := LowerCase(Params.Values['format']);
+  if Fmt = '' then Fmt := 'json';
+  if (Fmt <> 'json') and (Fmt <> 'text') then begin Fail(R, 400, 'format is json or text'); Exit; end;
+  SetLength(Used, 0);
+  if Trim(Params.Values['v']) = '' then
+    for I := 0 to High(C.Mods) do begin SetLength(Used, Length(Used) + 1); Used[High(Used)] := I; end
+  else
+  begin
+    Names := SplitWords(StringReplace(Params.Values['v'], ',', ' ', [rfReplaceAll]));
+    for I := 0 to High(Names) do
+    begin
+      Idx := FindServed(C, Names[I]);
+      if Idx < 0 then begin Fail(R, 404, 'unknown module ' + Names[I]); Exit; end;
+      SetLength(Used, Length(Used) + 1); Used[High(Used)] := Idx;
+    end;
+  end;
+  if Length(Used) > 12 then SetLength(Used, 12);
+  S := '';
+  T := '';
+  NMods := 0;
+  Lbl := '';
+  for K := 0 to High(Used) do
+  begin
+    Idx := Used[K];
+    B := OpenServed(C, Idx);
+    if B = nil then Continue;
+    try
+      if not ParseRefs(B, Ref, 1, Ranges, Err) then
+      begin
+        if K = 0 then begin Fail(R, 400, Err); Exit; end;
+        Continue;
+      end;
+      CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
+      if (Length(Res) = 0) or (Length(Res[0].Verses) = 0) then Continue;
+      Cnt := 0;
+      if Lbl = '' then Lbl := Res[0].Lbl;
+      if NMods > 0 then S := S + ',';
+      S := S + '{"module":' + JsonStr(C.Mods[Idx].Name) + ',"ref":' + JsonStr(Res[0].Lbl) + ',"verses":[';
+      T := T + C.Mods[Idx].Name + #10;
+      for J := 0 to High(Res[0].Verses) do
+      begin
+        if J > 0 then S := S + ',';
+        S := S + '{"chapter":' + IntToStr(Res[0].Verses[J].Chapter) + ',"verse":' + IntToStr(Res[0].Verses[J].Verse) +
+             ',"text":' + JsonStr(PlainOf(Res[0].Verses[J].Runs)) + '}';
+        T := T + '  ' + IntToStr(Res[0].Verses[J].Verse) + ' ' + PlainOf(Res[0].Verses[J].Runs) + #10;
+        Inc(Cnt);
+      end;
+      S := S + ']}';
+      Inc(NMods);
+    finally
+      B^.CloseBible;
+      FreeBibObj(B);
+    end;
+  end;
+  if NMods = 0 then begin Fail(R, 404, 'none of the versions has that passage'); Exit; end;
+  if Fmt = 'json' then Reply(R, 200, 'application/json; charset=utf-8', '{"ref":' + JsonStr(Lbl) + ',"versions":[' + S + ']}' + #10)
+  else Reply(R, 200, 'text/plain; charset=utf-8', Lbl + #10 + T);
+end;
+
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 var E: String;
 begin
@@ -979,6 +1167,10 @@ begin
   else if E = 'get_chapter' then DoGetChapter(C, Params, R)
   else if E = 'strongs' then DoStrongs(C, Params, R)
   else if E = 'search' then DoSearch(C, Params, R)
+  else if E = 'votd' then DoVotd(C, Params, R)
+  else if E = 'plans' then DoPlans(C, R)
+  else if E = 'plan' then DoPlanDay(C, Params, R)
+  else if E = 'compare' then DoCompare(C, Params, R)
   else Fail(R, 404, 'unknown endpoint ' + E);
 end;
 

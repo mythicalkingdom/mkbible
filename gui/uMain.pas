@@ -939,7 +939,7 @@ end;
 { the chips above the search results: where to search, the exact-words options, and the order }
 procedure TMainForm.ChipBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
 const
-  ScopeChip: array[0..9] of String = ('Bible', 'OT', 'NT', 'This book', 'Law', 'History', 'Wisdom', 'Prophets', 'Gospels', 'Letters');
+  ScopeChip: array[0..10] of String = ('Bible', 'OT', 'NT', 'This book', 'Law', 'History', 'Wisdom', 'Prophets', 'Gospels', 'Letters', 'This chapter');
 var
   X, i, W: Integer;
   R: TRect;
@@ -974,7 +974,7 @@ begin
   Chip(22, 'Regex', (SrchFlags and 4) <> 0);
   Chip(23, 'Case', (SrchFlags and 1) <> 0);
   X := X + S_(8);
-  for i := 0 to 9 do Chip(i, ScopeChip[i], SrchScope = i);
+  for i := 0 to 10 do Chip(i, ScopeChip[i], SrchScope = i);
 end;
 
 procedure TMainForm.ChipBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -986,7 +986,7 @@ begin
     if PtInRect(ChipRects[i], Point(X, Y)) then
       begin
       Id := ChipIds[i];
-      if Id < 10 then begin SrchScope := Id; PutSetting('gui.search.scope', IntToStr(SrchScope)); end
+      if Id <= 10 then begin SrchScope := Id; PutSetting('gui.search.scope', IntToStr(SrchScope)); end
       else if Id = 20 then begin SrchFlags := (SrchFlags xor 8) and not 2; end
       else if Id = 21 then begin SrchFlags := (SrchFlags xor 2) and not 8; end
       else if Id = 22 then SrchFlags := SrchFlags xor 4
@@ -2769,7 +2769,7 @@ end;
 
 procedure TMainForm.RunSearch(const Term: String);
 const
-  ScopeNames: array[0..9] of String = ('', 'Old Testament', 'New Testament', '', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters');
+  ScopeNames: array[0..10] of String = ('', 'Old Testament', 'New Testament', '', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters', '');
 var
   B, C, V, N, B1, B2, Cnt, K, J: Integer;
   T: String;
@@ -2821,6 +2821,7 @@ begin
     HitFlags := SrchFlags;
     HitInfo := ScopeNames[SrchScope];
     if SrchScope = 3 then HitInfo := Bib^.GetBookName(CurBook);
+    if SrchScope = 10 then HitInfo := Bib^.GetBookName(CurBook) + ' ' + IntToStr(CurChap);
     if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
     if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
     if (SrchFlags and 8) <> 0 then HitInfo := HitInfo + ', word starts';
@@ -2835,8 +2836,10 @@ begin
       Exit;
       end;
     Cache := TextCacheFor(Bib);
+    if SrchScope = 10 then Cache := nil;
     for B := B1 to B2 do
       for C := 1 to Bib^.GetChapterCount(B) do
+       if (SrchScope <> 10) or (C = CurChap) then
         begin
         N := Bib^.GetVerseCount(B, C);
         if (Cache <> nil) and (C = 1) then CI := Cache.First[B - 1];
@@ -2985,7 +2988,7 @@ var
 begin
   Result := False;
   O := DefaultSearchOpts;
-  O.Scope := SrchScope; O.Book := CurBook;
+  O.Scope := SrchScope; O.Book := CurBook; O.Chap := CurChap;
   O.CaseSens := (SrchFlags and 1) <> 0; O.Whole := (SrchFlags and 2) <> 0; O.Starts := (SrchFlags and 8) <> 0;
   O.Max := 3000; O.Popular := False; O.Topics := False;
   Paths := LoadPaths;
@@ -3093,6 +3096,7 @@ begin
   for i := 0 to High(TV) do
     begin
     if (TV[i].B < B1) or (TV[i].B > B2) then Continue;
+    if (SrchScope = 10) and (TV[i].C <> CurChap) then Continue;
     if not Bib^.SetRef(TV[i].B, TV[i].C, TV[i].V) then Continue;
     T := Bib^.GetVerseText;
     TakePilcrow(T);
@@ -3132,6 +3136,7 @@ begin
     HitInfo := 'Strong''s ' + Num + ' (the words with this number are in the verses below)';
     for B := B1 to B2 do
       for C := 1 to Bib^.GetChapterCount(B) do
+       if (SrchScope <> 10) or (C = CurChap) then
         begin
         N := Bib^.GetVerseCount(B, C);
         for V := 1 to N do
@@ -3620,7 +3625,7 @@ procedure TMainForm.OpenMenu(Idx: Integer);
   end;
 
 const
-  ScopeCaps: array[0..9] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters');
+  ScopeCaps: array[0..10] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters', 'This chapter');
 
   function ScopeMark(On: Boolean): String;
   begin

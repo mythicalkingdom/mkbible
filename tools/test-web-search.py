@@ -39,6 +39,26 @@ check('fuzzy phrase', f['fuzzy'] and f['total'] > 0 and f['results'][0]['ref'] =
 check('regex still works', search('q=%5Elove&mode=regex')['total'] > 0)
 check('any', search('q=love+mercy&mode=any')['total'] > plain)
 check('topic', search('q=anxiety&topic=1&limit=1')['topic'] == 'Anxiety')
+ch = search('q=love&book=john&chapter=3&limit=50')
+check('one chapter (book=john&chapter=3)', 0 < ch['total'] < search('q=love&book=john&limit=50')['total'] and all(r['ref'].startswith('John 3:') for r in ch['results']), ch['total'])
+
+def call(endpoint, qs):
+    env = dict(os.environ, REQUEST_METHOD='GET', PATH_INFO='/' + endpoint, QUERY_STRING=qs)
+    t = subprocess.run([BIN, '--conf', conf.name], env=env, capture_output=True, text=True).stdout
+    return t[t.index('\n\n') + 2:] if '\n\n' in t else t
+
+
+vd = json.loads(call('votd', 'date=2026-12-24'))
+check('verse of the day of 2026-12-24 is Psalm 5:3 (as in the apps)', vd['ref'].startswith('Psalms 5:3') and vd['text'], vd.get('ref'))
+check('verse of the day: another day, another verse', json.loads(call('votd', 'date=2026-12-25'))['ref'] != vd['ref'])
+check('verse of the day: a bad date is refused', 'date is' in call('votd', 'date=nonsense'))
+pl = json.loads(call('plans', ''))['plans']
+check('plans: listed, the even plan is not offered', any(p['id'] == 'gospels30' for p in pl) and not any('even' in p['id'] for p in pl), [p['id'] for p in pl])
+d = json.loads(call('plan', 'id=gospels30&day=1'))
+check('plan day 1 of the Gospels is Matthew 1-2', d['label'] == 'Matthew 1-2' and d['readings'][0]['book'] == 'Matthew', d.get('label'))
+check('plan: day out of range refused', 'day is 1 to 30' in call('plan', 'id=gospels30&day=31'))
+cmpd = json.loads(call('compare', 'ref=John+3:16'))
+check('compare: John 3:16', cmpd['ref'] == 'John 3:16' and len(cmpd['versions']) >= 1 and 'loved' in cmpd['versions'][0]['verses'][0]['text'], cmpd.get('ref'))
 os.unlink(conf.name)
 print('\n%d failed' % fails)
 sys.exit(1 if fails else 0)

@@ -82,5 +82,5 @@ class VotdReceiver : android.content.BroadcastReceiver() {
 
 /** After a restart the alarm has to be set again. */
 class VotdBootReceiver : android.content.BroadcastReceiver() {
-    override fun onReceive(context: android.content.Context, intent: android.content.Intent) { VotdReminder.schedule(context) }
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent) { VotdReminder.schedule(context); PlanReminder.schedule(context) }
 }

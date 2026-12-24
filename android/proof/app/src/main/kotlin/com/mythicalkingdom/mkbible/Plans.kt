@@ -182,7 +182,17 @@ class PlanState(private val prefs: SharedPreferences) {
 
 /** The reading plans: choose one, see what to read next (tap a chapter to read it), tick the days off. */
 @Composable
-fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
+fun PlansScreen(state: PlanState, bible: Bible, prefs: SharedPreferences, curModule: String, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var notify by remember { mutableStateOf(prefs.getBoolean("planNotify", false)) }
+    var hour by remember { mutableIntStateOf(prefs.getInt("planHour", 19)) }
+    val askPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    fun setNotify(on: Boolean) {
+        notify = on
+        prefs.edit().putBoolean("planNotify", on).putInt("planHour", hour).putString("planModule", curModule).apply()
+        if (on && android.os.Build.VERSION.SDK_INT >= 33) askPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        PlanReminder.schedule(context)
+    }
     var tick by remember { mutableIntStateOf(0) }
     var confirmStop by remember { mutableStateOf(false) }
     val def = remember(tick) { PLANS.firstOrNull { it.id == state.id } }
@@ -237,6 +247,15 @@ fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int,
                             if (behind > 0) OutlinedButton({ state.startDay = PlanState.today() - (next - 1); tick++ }) { Text("Start today from day $next") }
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("Remind me every day", Modifier.weight(1f), fontSize = 14.sp)
+                        Switch(notify, { setNotify(it) })
+                    }
+                    if (notify) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("At ${hour}:00 (not when today's reading is done)", Modifier.weight(1f), fontSize = 13.sp)
+                        TextButton({ hour = (hour + 23) % 24; setNotify(true) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Earlier") }
+                        TextButton({ hour = (hour + 1) % 24; setNotify(true) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Later") }
+                    }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(days) { i, ch ->
@@ -259,4 +278,74 @@ fun PlansScreen(state: PlanState, bible: Bible, onClose: () -> Unit, onGo: (Int,
         confirmButton = { TextButton({ state.stop(); confirmStop = false; tick++ }) { Text("Stop the plan") } },
         dismissButton = { TextButton({ confirmStop = false }) { Text("Keep it") } },
         title = { Text("Stop this plan?") }, text = { Text("Your progress in it is forgotten.") })
+}
+
+/** The daily reminder of the reading plan: an alarm once a day that says what to read next (off until the reader turns it on).
+ *  There is no notification when the plan is finished, when none is in use, or when the reading of today is already done. */
+object PlanReminder {
+    const val CHANNEL = "plan"
+
+    fun schedule(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("mkbible", android.content.Context.MODE_PRIVATE)
+        val am = context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
+        val pi = pending(context)
+        am.cancel(pi)
+        if (!prefs.getBoolean("planNotify", false)) return
+        val now = java.util.Calendar.getInstance()
+        val at = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, prefs.getInt("planHour", 19)); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+            if (!after(now)) add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        am.setInexactRepeating(android.app.AlarmManager.RTC, at.timeInMillis, android.app.AlarmManager.INTERVAL_DAY, pi)
+    }
+
+    private fun pending(context: android.content.Context) = android.app.PendingIntent.getBroadcast(
+        context, 9, android.content.Intent(context, PlanReceiver::class.java),
+        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+
+    /** What the notification says, or null when there is nothing to remind of: (title, text). */
+    fun message(bible: Bible, state: PlanState, info: () -> PlanInfo): Pair<String, String>? {
+        val def = PLANS.firstOrNull { it.id == state.id } ?: return null
+        val days = planDays(def, bible, if (def.even) info() else PlanInfo(emptyMap(), emptyMap()))
+        val done = state.done
+        val next = (1..days.size).firstOrNull { it !in done } ?: return null
+        val todayNo = (PlanState.today() - state.startDay).toInt() + 1
+        if (next > todayNo) return null                       // the reading of today (and more) is done
+        val behind = todayNo - next
+        val head = "Day $next of ${days.size}: ${dayLabel(days[next - 1], bible)}"
+        return def.name to (if (behind > 0) "$head (you are $behind day${if (behind > 1) "s" else ""} behind)" else head)
+    }
+
+    fun show(context: android.content.Context) {
+        try { post(context) } catch (e: Exception) { android.util.Log.w("mkbible", "plan reminder: " + e) }
+    }
+
+    private fun post(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("mkbible", android.content.Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("planNotify", false)) return
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val store = ModuleStore(java.io.File(context.filesDir, "sword"))
+        val mods = store.list()
+        val mod = mods.firstOrNull { it.name == prefs.getString("planModule", "") } ?: mods.firstOrNull() ?: return
+        val h = Native.open(mod.conf)
+        if (h == 0L) return
+        val bible = Bible(h, mod.label)
+        val msg = try { message(bible, PlanState(prefs)) { planInfo(bible) } } finally { Native.close(h) } ?: return
+        val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        nm.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "Reading plan", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.content.Intent(context, MainActivity::class.java).putExtra("plans", true)
+        val pi = android.app.PendingIntent.getActivity(context, 10, open, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(9, android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(msg.first).setContentText(msg.second)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(msg.second)).setContentIntent(pi).setAutoCancel(true).build())
+    }
+}
+
+class PlanReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+        // reading all the chapters of an even plan takes a moment: not on the main thread
+        val pending = goAsync()
+        Thread { try { PlanReminder.show(context) } finally { pending.finish() } }.start()
+    }
 }

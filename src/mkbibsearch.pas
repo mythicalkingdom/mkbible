@@ -13,7 +13,8 @@ uses MKBibAbs;
 type
   TSearchOpts = record
     Scope: Integer;           { 0 the whole Bible, 1 Old Testament, 2 New Testament, 3 one book (Book) }
-    Book: Integer;            { the book of scope 3, in the numbering of the module searched }
+    Book: Integer;            { the book of scope 3 and 10, in the numbering of the module searched }
+    Chap: Integer;            { the chapter of scope 10 }
     CaseSens, Whole, Starts, Regex: Boolean;
     Max: Integer;             { most hits returned }
     Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
@@ -46,13 +47,13 @@ var
 
 { the parts of the Bible a search can be limited to: 0 whole Bible, 1 Old Testament, 2 New Testament, 3 one book,
   4 Law (Genesis - Deuteronomy), 5 History (Joshua - Esther), 6 Wisdom (Job - Song of Solomon), 7 Prophets (Isaiah - Malachi),
-  8 Gospels (Matthew - John), 9 Letters (Romans - Jude) }
+  8 Gospels (Matthew - John), 9 Letters (Romans - Jude), 10 one chapter (Book, Chap) }
 const
-  ScopeLast = 9;
+  ScopeLast = 10;
   ScopeLabels: array[0..ScopeLast] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book', 'Law', 'History',
-    'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters');
-  ScopeWords: array[0..ScopeLast] of String = ('all', 'ot', 'nt', 'book', 'law', 'history', 'wisdom', 'prophets', 'gospels', 'letters');
-{ the books (numbers of the 66 book order) of a scope; Cur is the book of scope 3 }
+    'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters', 'This chapter');
+  ScopeWords: array[0..ScopeLast] of String = ('all', 'ot', 'nt', 'book', 'law', 'history', 'wisdom', 'prophets', 'gospels', 'letters', 'chapter');
+{ the books (numbers of the 66 book order) of a scope; Cur is the book of scopes 3 and 10 }
 procedure ScopeBooks(Scope, Cur, BookCount: Integer; out B1, B2: Integer);
 { 'ot', 'law' ... as a scope number (0 when unknown) }
 function ScopeFromWord(const W: String): Integer;
@@ -87,7 +88,7 @@ end;
 
 function DefaultSearchOpts: TSearchOpts;
 begin
-  Result.Scope := 0; Result.Book := 1;
+  Result.Scope := 0; Result.Book := 1; Result.Chap := 1;
   Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False;
   Result.Max := 50;
   Result.Popular := False;
@@ -182,7 +183,7 @@ begin
   case Scope of
     1: if B2 > OTBooks then B2 := OTBooks;
     2: B1 := OTBooks + 1;
-    3: begin B1 := Cur; B2 := Cur; end;
+    3, 10: begin B1 := Cur; B2 := Cur; end;
     4: B2 := 5;
     5: begin B1 := 6; B2 := 17; end;
     6: begin B1 := 18; B2 := 22; end;
@@ -229,6 +230,7 @@ var
   begin
     Result := False;
     if T = '' then Exit;
+    if (O.Scope = 10) and (C <> O.Chap) then Exit;
     if (SearchDeadline > 0) and (GetTickCount64 > SearchDeadline) then begin SearchTimedOut := True; Exit(True); end;
     Cnt := 0;
     if O.Regex then
@@ -287,6 +289,7 @@ begin
         if SB = 0 then Continue;
       end;
       for C := 1 to Src^.GetChapterCount(SB) do
+        if (O.Scope <> 10) or (C = O.Chap) then
         for V := 1 to Src^.GetVerseCount(SB, C) do
         begin
           if not Src^.SetRef(SB, C, V) then Continue;
@@ -341,6 +344,7 @@ begin
         if SB = 0 then Continue;
       end;
       for C := 1 to Src^.GetChapterCount(SB) do
+        if (O.Scope <> 10) or (C = O.Chap) then
         for V := 1 to Src^.GetVerseCount(SB, C) do
         begin
           if not Src^.SetRef(SB, C, V) then Continue;
@@ -474,6 +478,7 @@ begin
   for i := 0 to High(TV) do
   begin
     if (TV[i].B < B1) or (TV[i].B > B2) then Continue;
+    if (O.Scope = 10) and (TV[i].C <> O.Chap) then Continue;
     if not B^.SetRef(TV[i].B, TV[i].C, TV[i].V) then Continue;
     H.B := TV[i].B; H.C := TV[i].C; H.V := TV[i].V;
     H.Txt := CleanVerse(B^.GetVerseText);

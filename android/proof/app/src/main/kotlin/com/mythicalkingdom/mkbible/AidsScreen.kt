@@ -26,6 +26,7 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
     val context = LocalContext.current
     var filter by remember { mutableIntStateOf(0) }            // 0 all, 1 bookmarks, 2 highlights, 3 notes
     var tagFilter by remember { mutableStateOf<String?>(null) }
+    var colorFilter by remember { mutableIntStateOf(0) }       // 0 any colour, 1..5 one colour of highlight
     var query by remember { mutableStateOf("") }
     var tagging by remember { mutableStateOf<Aid?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -49,10 +50,13 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
 
     val tagCounts = remember(tick) { aids.tagCounts() }
     if (tagFilter != null && tagCounts.none { it.first.equals(tagFilter, true) }) tagFilter = null
-    val list = remember(tick, filter, tagFilter, query, order) {
+    val colorNames = listOf("Yellow", "Green", "Blue", "Pink", "Orange")
+    val colorsUsed = remember(tick) { aids.all().map { it.color }.filter { it > 0 }.toSortedSet() }
+    if (colorFilter != 0 && colorFilter !in colorsUsed) colorFilter = 0
+    val list = remember(tick, filter, tagFilter, colorFilter, query, order) {
         aids.all().filter {
             when (filter) { 1 -> it.bookmark > 0; 2 -> it.color > 0; 3 -> it.noteText.isNotEmpty(); else -> true }
-        }.filter { tagFilter == null || it.hasTag(tagFilter!!) }.filter {
+        }.filter { colorFilter == 0 || it.color == colorFilter }.filter { tagFilter == null || it.hasTag(tagFilter!!) }.filter {
             query.isBlank() || (it.noteText + " " + it.tags + " " + (bible.books.firstOrNull { b -> b.osis == it.osis }?.name ?: it.osis) + " " + it.chapter + ":" + it.verse).contains(query.trim(), true)
         }.sortedWith(compareBy({ order[it.osis] ?: 999 }, { it.chapter }, { it.verse }))
     }
@@ -65,6 +69,12 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
                     listOf("All", "Bookmarks", "Highlights", "Notes").forEachIndexed { i, n ->
                         FilterChip(filter == i, { filter = i }, { Text(n, maxLines = 1, fontSize = 13.sp) })
                     }
+                }
+                if (colorsUsed.size > 1) Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (c in colorsUsed)
+                        FilterChip(colorFilter == c, { colorFilter = if (colorFilter == c) 0 else c },
+                            { Text(colorNames[c - 1], maxLines = 1, fontSize = 13.sp) },
+                            leadingIcon = { Box(Modifier.size(12.dp).clip(CircleShape).background(highlightColor(c, dark))) })
                 }
                 if (tagCounts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((t, n) in tagCounts)

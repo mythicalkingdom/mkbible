@@ -17,9 +17,10 @@ program mkbiblet;
   F1                this key list   q             quit }
 
 uses
-  SysUtils, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
+  SysUtils, Classes, StrUtils, RegExpr, Process, BaseUnix, termio, Math, base64,
   Video, uScreen, uCP437, uKeys, uPick,
-  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch;
+  MKBibMod, MKBibAbs, MKBibAny, mkbiblecfg, mkbiblescan, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch,
+  mkbibvotd, mkbibplans, mkbibaids, mkbibsync;
 
 const
   VERSION = MkVersion;
@@ -40,6 +41,13 @@ const
   cmCase        = 14;
   cmFallback    = 99;
   cmRegex       = 15;
+  cmBack        = 20;
+  cmForward     = 21;
+  cmVotd        = 22;
+  cmPlans       = 23;
+  cmAids        = 24;
+  cmSyncNow     = 25;
+  cmSyncFolder  = 26;
   MaxHits       = 5000;
   BibOTBooksN   = 39;
 
@@ -98,8 +106,13 @@ begin
   Menus[0].Items[1].Text := 'Module &Paths...'; Menus[0].Items[1].Cmd := cmPaths;
   Menus[0].Items[2].Text := '&Quit';            Menus[0].Items[2].Cmd := cmQuit;
   Menus[1].Title := '&Go';
-  SetLength(Menus[1].Items, 1);
+  SetLength(Menus[1].Items, 6);
   Menus[1].Items[0].Text := '&Book/Chapter...  Alt+B'; Menus[1].Items[0].Cmd := cmBookChapter;
+  Menus[1].Items[1].Text := 'Bac&k  [';                Menus[1].Items[1].Cmd := cmBack;
+  Menus[1].Items[2].Text := '&Forward  ]';             Menus[1].Items[2].Cmd := cmForward;
+  Menus[1].Items[3].Text := '&Verse of the day  Alt+V'; Menus[1].Items[3].Cmd := cmVotd;
+  Menus[1].Items[4].Text := 'Reading &plans...  Alt+P'; Menus[1].Items[4].Cmd := cmPlans;
+  Menus[1].Items[5].Text := 'Bookmarks and &notes...  Alt+N'; Menus[1].Items[5].Cmd := cmAids;
   Menus[2].Title := '&Search';
   SetLength(Menus[2].Items, 5);
   Menus[2].Items[0].Text := '&Find...  /';           Menus[2].Items[0].Cmd := cmFind;
@@ -111,7 +124,7 @@ begin
   SetLength(Menus[3].Items, 1);
   Menus[3].Items[0].Text := '&Copy Chapter  Alt+C'; Menus[3].Items[0].Cmd := cmCopy;
   Menus[4].Title := 'Se&ttings';
-  SetLength(Menus[4].Items, 4);
+  SetLength(Menus[4].Items, 6);
   if SearchCase then CaseMark := '[x]' else CaseMark := '[ ]';
   Menus[4].Items[0].Text := '&Colors...';                         Menus[4].Items[0].Cmd := cmColors;
   Menus[4].Items[1].Text := CaseMark + ' Case &Sensitive Search'; Menus[4].Items[1].Cmd := cmCase;
@@ -119,6 +132,8 @@ begin
   Menus[4].Items[2].Text := CaseMark + ' &Regular Expression Search'; Menus[4].Items[2].Cmd := cmRegex;
   if SearchFallbackName = '' then CaseMark := 'none' else CaseMark := UpperCase(SearchFallbackName);
   Menus[4].Items[3].Text := 'Search &Fallback Bible (' + CaseMark + ')...'; Menus[4].Items[3].Cmd := cmFallback;
+  Menus[4].Items[4].Text := 'Sync &folder...';           Menus[4].Items[4].Cmd := cmSyncFolder;
+  Menus[4].Items[5].Text := 'Sync &now';                 Menus[4].Items[5].Cmd := cmSyncNow;
   Menus[5].Title := '&Help';
   SetLength(Menus[5].Items, 2);
   Menus[5].Items[0].Text := '&Keys  F1'; Menus[5].Items[0].Cmd := cmKeys;
@@ -289,10 +304,46 @@ begin
   end;
 end;
 
+{ the chapters read, for Back and Forward }
+var
+  HistB, HistC: array of Integer;
+  HistPos: Integer = -1;
+
+procedure HistPush(B, C: Integer);
+var i: Integer;
+begin
+  if (HistPos >= 0) and (HistB[HistPos] = B) and (HistC[HistPos] = C) then Exit;
+  SetLength(HistB, HistPos + 2);                  { what was forward of here is dropped }
+  SetLength(HistC, HistPos + 2);
+  Inc(HistPos);
+  HistB[HistPos] := B; HistC[HistPos] := C;
+  if HistPos >= 100 then
+  begin
+    for i := 0 to HistPos - 1 do begin HistB[i] := HistB[i + 1]; HistC[i] := HistC[i + 1]; end;
+    Dec(HistPos);
+    SetLength(HistB, HistPos + 1); SetLength(HistC, HistPos + 1);
+  end;
+end;
+
 procedure GotoChapter(B, C: Integer);
 begin
   if Bib = nil then Exit;
+  if HistPos < 0 then HistPush(CurBook, CurChap);
   CurBook := B; CurChap := C;
+  LoadChapter;
+  SaveLast(ModSpec, CurBook, CurChap);
+  HistPush(B, C);
+end;
+
+procedure HistGo(Delta: Integer);
+var N: Integer;
+begin
+  if Bib = nil then Exit;
+  N := HistPos + Delta;
+  if (N < 0) or (N > High(HistB)) then begin StatusMsg := 'No chapter to go ' + IfThen(Delta < 0, 'back', 'forward') + ' to'; Exit; end;
+  if (HistB[N] > Bib^.GetBookCount) or (HistC[N] > Bib^.GetChapterCount(HistB[N])) then Exit;
+  HistPos := N;
+  CurBook := HistB[N]; CurChap := HistC[N];
   LoadChapter;
   SaveLast(ModSpec, CurBook, CurChap);
 end;
@@ -664,7 +715,7 @@ begin
     begin
     { Law, Gospels ...: the verses of those books }
     O := DefaultSearchOpts;
-    O.Scope := Scope; O.CaseSens := SearchCase; O.Regex := SearchRegex; O.Max := MaxHits;
+    O.Scope := Scope; O.Book := CurBook; O.Chap := CurChap; O.CaseSens := SearchCase; O.Regex := SearchRegex; O.Max := MaxHits;
     SearchBible(Bib, Term, O, SR);
     for B := 0 to High(SR.Hits) do
       begin
@@ -897,6 +948,7 @@ begin
   SetLength(Scopes, ScopeLast + 1);
   for sc := 0 to ScopeLast do Scopes[sc] := ScopeLabels[sc];
   Scopes[0] := 'The whole Bible'; Scopes[3] := 'This book: ' + Bib^.GetBookName(CurBook);
+  Scopes[10] := 'This chapter: ' + Bib^.GetBookName(CurBook) + ' ' + IntToStr(CurChap);
   sc := PickList('Search in', Scopes, LastScope, @RedrawScreen);
   if sc < 0 then Exit;
   LastScope := sc;
@@ -973,7 +1025,11 @@ begin
     'Alt+B                Book/Chapter...  (pick a book, then a chapter)',
     'Alt+O                Open Module...',
     'Alt+C                Copy Chapter  (to the system clipboard)',
-    '/                    Find text (whole Bible, a testament or this book); lists the verses',
+    '[  ]  or  Alt+Left/Right   back / forward through the chapters read',
+    'Alt+V                Verse of the day',
+    'Alt+P                Reading plans (the same plan as the other readers)',
+    'Alt+N                Bookmarks, highlights and notes (made in the other readers)',
+    '/                    Find text (whole Bible, a testament, a part, this book or this chapter); lists the verses',
     'n  or  F3            next hit          N  or  Shift+F3    previous hit',
     'Settings menu        Colors...,  case sensitive search,  regular expression search',
     'F10 or Esc           the menu bar          Alt+<letter>  opens a menu directly',
@@ -990,9 +1046,217 @@ begin
     @RedrawScreen);
 end;
 
+
+{ ---- the verse of the day, reading plans, bookmarks and notes, sync: the same settings and files as the other readers ---- }
+
+{ the chapter, scrolled so that the verse is in view and marked like a search hit }
+procedure GoVerse(B, C, V: Integer);
+var i, h: Integer;
+begin
+  HiBook := B; HiChap := C; HiVerse := V;
+  SearchTerm := '';
+  GotoChapter(B, C);
+  h := Max(1, ScrH - 3);
+  for i := 0 to High(Lines) do
+    if LineFirst[i] and (LineVerse[i] = V) then
+      begin
+      Top := Max(0, Min(i - 1, High(Lines) - h + 1));
+      Break;
+      end;
+end;
+
+function WrapLines(const S: String; W: Integer; Dest: TStrings): Integer;
+var Words: TStringArray; i: Integer; Cur: String;
+begin
+  Words := SplitWords(S);
+  Cur := '';
+  for i := 0 to High(Words) do
+    if (Cur <> '') and (Length(Cur) + 1 + Length(Words[i]) > W) then begin Dest.Add(Cur); Cur := Words[i]; end
+    else if Cur = '' then Cur := Words[i]
+    else Cur := Cur + ' ' + Words[i];
+  if Cur <> '' then Dest.Add(Cur);
+  Result := Dest.Count;
+end;
+
+procedure DoVotd;
+var
+  Heading, Txt: String;
+  B, C, V, i: Integer;
+  L: TStringList;
+  Show: array of String;
+begin
+  if Bib = nil then begin ShowMessage('', ['Open a module first (Alt+O).'], @RedrawScreen); Exit; end;
+  if not VotdText(Bib, Now, Heading, Txt, B, C, V) then
+    begin ShowMessage('', ['This module does not have today''s verse.', 'Try another version.'], @RedrawScreen); Exit; end;
+  L := TStringList.Create;
+  try
+    WrapLines(Txt, Max(20, Min(70, ScrW - 12)), L);
+    SetLength(Show, L.Count + 3);
+    Show[0] := Heading;
+    Show[1] := '';
+    for i := 0 to L.Count - 1 do Show[2 + i] := L[i];
+    Show[L.Count + 2] := '(any key: read it in its chapter)';
+  finally
+    L.Free;
+  end;
+  ShowMessage('Verse of the day', Show, @RedrawScreen);
+  GoVerse(B, C, V);
+end;
+
+function BookOfOsis(const Osis: String): Integer;
+var i: Integer;
+begin
+  Result := 0;
+  for i := 1 to Bib^.GetBookCount do
+    if SameText(Bib^.GetBookOSIS(i), Osis) then begin Result := i; Exit; end;
+end;
+
+procedure DoAids;
+var
+  Items: array of String;
+  Idx: array of Integer;
+  Order: array of Int64;
+  i, j, n, sel, Bk: Integer;
+  S, Mark: String;
+  Tmp: Int64;
+  TmpI: Integer;
+begin
+  if Bib = nil then begin ShowMessage('', ['Open a module first (Alt+O).'], @RedrawScreen); Exit; end;
+  AidsLoad;
+  n := 0;
+  SetLength(Idx, Length(Aids));
+  SetLength(Order, Length(Aids));
+  for i := 0 to High(Aids) do
+  begin
+    Bk := BookOfOsis(Aids[i].Osis);
+    if Bk = 0 then Continue;
+    Idx[n] := i;
+    Order[n] := Int64(Bk) * 1000000 + Aids[i].Chapter * 1000 + Aids[i].Verse;
+    Inc(n);
+  end;
+  if n = 0 then
+    begin ShowMessage('', ['No bookmarks, highlights or notes yet.', 'They are made in the graphical reader or in the Android app', '(and come here when the two use the same sync folder or the same settings).'], @RedrawScreen); Exit; end;
+  for i := 0 to n - 2 do
+    for j := i + 1 to n - 1 do
+      if Order[j] < Order[i] then
+      begin
+        Tmp := Order[i]; Order[i] := Order[j]; Order[j] := Tmp;
+        TmpI := Idx[i]; Idx[i] := Idx[j]; Idx[j] := TmpI;
+      end;
+  SetLength(Items, n);
+  for i := 0 to n - 1 do
+  begin
+    with Aids[Idx[i]] do
+    begin
+      Mark := '';
+      if Bookmark > 0 then Mark := Mark + '*';
+      if Color > 0 then Mark := Mark + '#' + IntToStr(Color);
+      if NoteText <> '' then Mark := Mark + ' ' + StringReplace(Copy(NoteText, 1, 50), #10, ' ', [rfReplaceAll]);
+      if Tags <> '' then Mark := Mark + ' [' + Tags + ']';
+      Items[i] := Bib^.GetBookName(BookOfOsis(Osis)) + ' ' + IntToStr(Chapter) + ':' + IntToStr(Verse) + '  ' + Mark;
+    end;
+  end;
+  sel := PickList('Bookmarks (*), highlights (#colour) and notes', Items, 0, @RedrawScreen);
+  if sel < 0 then Exit;
+  with Aids[Idx[sel]] do
+  begin
+    if NoteText <> '' then
+    begin
+      S := NoteText;
+      ShowMessage(Bib^.GetBookName(BookOfOsis(Osis)) + ' ' + IntToStr(Chapter) + ':' + IntToStr(Verse), [StringReplace(S, #10, ' ', [rfReplaceAll]), '', '(any key: read the verse)'], @RedrawScreen);
+    end;
+    GoVerse(BookOfOsis(Osis), Chapter, Verse);
+  end;
+end;
+
+{ the plan in use: its days, the one to read next, and what to do with a day }
+procedure DoPlans;
+var
+  Items: array of String;
+  Days: TPlanDays;
+  i, sel, act, Next, Total, TodayNo: Integer;
+  Acts: array of String;
+  Segs: TDayChaps;
+  Names: array of String;
+begin
+  if Bib = nil then begin ShowMessage('', ['Open a module first (Alt+O).'], @RedrawScreen); Exit; end;
+  if PlanActive < 0 then
+  begin
+    SetLength(Names, PlanCount);
+    for i := 0 to PlanCount - 1 do Names[i] := PlanName(i) + ' (' + IntToStr(PlanLength(i)) + ' days)';
+    sel := PickList('Reading plans: start one', Names, 0, @RedrawScreen);
+    if sel < 0 then Exit;
+    ShowMessage('', [PlanText(sel), '', 'Starting today.'], @RedrawScreen);
+    PlanStart(sel);
+  end;
+  repeat
+    if PlanActive < 0 then Exit;
+    StatusMsg := 'Preparing the plan...';
+    RedrawScreen;
+    BuildPlan(PlanActive, Bib, Days);
+    Total := Length(Days);
+    SetLength(Items, Total);
+    Next := 0;
+    for i := 0 to Total - 1 do
+    begin
+      if DayRead(i + 1) then Items[i] := '[x] ' else begin Items[i] := '[ ] '; if Next = 0 then Next := i + 1; end;
+      Items[i] := Items[i] + 'Day ' + IntToStr(i + 1) + '  ' + DayLabel(Bib, Days[i]);
+    end;
+    TodayNo := PlanStartDay;
+    TodayNo := TodayNumber - TodayNo + 1;
+    if Next = 0 then Next := 1;
+    sel := PickList(PlanName(PlanActive) + ': ' + IntToStr(DaysRead) + ' of ' + IntToStr(Total) + ' days read, the plan is at day ' +
+      IntToStr(Max(1, Min(Total, TodayNo))), Items, Next - 1, @RedrawScreen);
+    if sel < 0 then Exit;
+    SetLength(Acts, 4);
+    Acts[0] := 'Read it (go to the first chapter)';
+    if DayRead(sel + 1) then Acts[1] := 'Mark the day as not read' else Acts[1] := 'Mark the day as read';
+    Acts[2] := 'Start today from this day';
+    Acts[3] := 'Stop this plan (the progress is forgotten)';
+    act := PickList('Day ' + IntToStr(sel + 1) + ': ' + DayLabel(Bib, Days[sel]), Acts, 0, @RedrawScreen);
+    Segs := Days[sel];
+    case act of
+      0: if Length(Segs) > 0 then
+           begin
+           if Segs[0].V1 > 0 then GoVerse(Segs[0].B, Segs[0].C, Segs[0].V1) else begin HiBook := 0; HiChap := 0; HiVerse := 0; GotoChapter(Segs[0].B, Segs[0].C); end;
+           Exit;
+           end;
+      1: SetDayRead(sel + 1, not DayRead(sel + 1));
+      2: PlanSetStartDay(TodayNumber - sel);
+      3: PlanStop;
+    end;
+  until False;
+end;
+
+procedure DoSyncNow;
+var Msg: String;
+begin
+  if not SyncOn then
+    begin ShowMessage('', ['Syncing is off. Settings, Sync folder... chooses the folder', 'your sync tool (Syncthing, Nextcloud, Dropbox ...) carries to your other devices.'], @RedrawScreen); Exit; end;
+  SyncNow(Msg);
+  ShowMessage('Sync', [Msg], @RedrawScreen);
+end;
+
+procedure DoSyncFolder;
+var Dir: String;
+begin
+  if not PromptLine('Sync folder (empty: syncing off):', SyncFolder, @RedrawScreen, Dir) then Exit;
+  Dir := Trim(Dir);
+  if (Dir <> '') and not DirectoryExists(Dir) then begin ShowMessage('', ['There is no folder ' + Dir], @RedrawScreen); Exit; end;
+  SetSyncFolder(Dir);
+  if Dir <> '' then DoSyncNow else StatusMsg := 'Syncing is off';
+end;
+
 procedure DoCmd(Cmd: Integer);
 begin
   case Cmd of
+    cmBack: HistGo(-1);
+    cmForward: HistGo(1);
+    cmVotd: DoVotd;
+    cmPlans: DoPlans;
+    cmAids: DoAids;
+    cmSyncNow: DoSyncNow;
+    cmSyncFolder: DoSyncFolder;
     cmOpenModule: DoOpenModule;
     cmPaths: DoPaths;
     cmQuit: Quitting := True;
@@ -1061,8 +1325,8 @@ begin
       kcF: if k.n = 10 then begin cmd := RunMenuBar(Menus, 0, False, @RedrawScreen); DoCmd(cmd); end
            else if k.n = 1 then ShowKeys
            else if k.n = 3 then FindNext(mShift in k.mods);
-      kcLeft: PrevChapter;
-      kcRight: NextChapter;
+      kcLeft: if mAlt in k.mods then HistGo(-1) else PrevChapter;
+      kcRight: if mAlt in k.mods then HistGo(1) else NextChapter;
       kcUp: if Top > 0 then Dec(Top);
       kcDown: if Top < High(Lines) - h + 1 then Inc(Top);
       kcPgUp: Top := Max(0, Top - h);
@@ -1075,6 +1339,9 @@ begin
         if mAlt in k.mods then
           begin
           if c = 'B' then GoBookChapter
+          else if c = 'V' then DoVotd
+          else if c = 'P' then DoPlans
+          else if c = 'N' then DoAids
           else if c = 'O' then DoOpenModule
           else if c = 'C' then DoCopyChapter
           else
@@ -1087,6 +1354,8 @@ begin
             end;
           end
         else if (k.mods = []) and (c = 'Q') then Quitting := True
+        else if (k.mods = []) and (k.ch = '[') then HistGo(-1)
+        else if (k.mods = []) and (k.ch = ']') then HistGo(1)
         else if (k.mods = []) and (k.ch = '/') then DoFind
         else if (k.mods = []) and (k.ch = 'n') then FindNext(False)
         else if (k.mods = []) and (k.ch = 'N') then FindNext(True);
@@ -1132,6 +1401,8 @@ begin
     if Bib^.OpenBible <> bibOk then begin FreeBibObj(Bib); Bib := nil; ModSpec := ''; end;
     end;
   ClampPosition;
+  Failure := '';
+  if SyncOn then SyncNow(Failure);          { the folder of the other devices is merged in at the start }
   Failure := '';
   InitVideo;
   KeysInit;

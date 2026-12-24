@@ -172,7 +172,8 @@ begin
     // with a line "~": some of the words).  Scope: 0 Bible, 1 OT, 2 NT, 100 + book, 200 + the scope number of mkbibsearch
     SO := DefaultSearchOpts;
     SO.Max := Max;
-    if Scope >= 200 then SO.Scope := Scope - 200
+    if Scope >= 10000 then begin SO.Scope := 10; SO.Book := (Scope - 10000) div 1000; SO.Chap := (Scope - 10000) mod 1000; end
+    else if Scope >= 200 then SO.Scope := Scope - 200
     else if Scope >= 100 then begin SO.Scope := 3; SO.Book := Scope - 100; end
     else SO.Scope := Scope;
     SO.CaseSens := (Flags and 1) <> 0; SO.Whole := (Flags and 2) <> 0;
@@ -202,7 +203,7 @@ var
   B: AbsBibPtr;
   TV: TTopicVerses;
   Name, Out, T, Dummy: String;
-  Sc, Cur, B1, B2, I: Integer;
+  Sc, Cur, Ch, B1, B2, I: Integer;
   Rf: BibRef;
 begin
   Out := '';
@@ -212,13 +213,15 @@ begin
     if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) or IsNearTerm(T) then Exit(Ret(Env, ''));
     if not TopicMatch(T, False, Name, TV) then
       if (Loose = 0) or not TopicMatch(T, True, Name, TV) then Exit(Ret(Env, ''));
-    Sc := Scope; Cur := 1;
-    if Scope >= 200 then Sc := Scope - 200
+    Sc := Scope; Cur := 1; Ch := 0;
+    if Scope >= 10000 then begin Sc := 10; Cur := (Scope - 10000) div 1000; Ch := (Scope - 10000) mod 1000; end
+    else if Scope >= 200 then Sc := Scope - 200
     else if Scope >= 100 then begin Sc := 3; Cur := Scope - 100; end;
     ScopeBooks(Sc, Cur, B^.GetBookCount, B1, B2);
     for I := 0 to High(TV) do
     begin
       if (TV[I].B < B1) or (TV[I].B > B2) then Continue;
+      if (Sc = 10) and (TV[I].C <> Ch) then Continue;
       if not B^.SetRef(TV[I].B, TV[I].C, TV[I].V) then Continue;
       T := Clean(B^.GetVerseText);
       if Trim(T) = '' then Continue;

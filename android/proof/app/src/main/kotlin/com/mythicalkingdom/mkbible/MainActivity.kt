@@ -168,7 +168,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     val aids = remember { AidsStore(File(context.filesDir, "readingaids.txt")) }
     var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
     var aidsScreen by remember { mutableStateOf(false) }
-    var plansScreen by remember { mutableStateOf(false) }
+    var plansScreen by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("plans", false) == true) }
     var votdOpen by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("votd", false) == true) }
     var tagFor by remember { mutableIntStateOf(0) }                                   // the verse whose tags are being edited, 0 = none
     var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
@@ -786,7 +786,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
-    if (plansScreen) PlansScreen(planState, bible, { plansScreen = false; runSync() }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
+    if (plansScreen) PlansScreen(planState, bible, prefs, curModule, { plansScreen = false; runSync() }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
     if (aidsScreen) AidsScreen(aids, bible, dark, syncOn, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
@@ -817,7 +817,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     // the fallback Bible (the KJV until the user chooses another, if it is installed) as the second place to look when a search finds nothing
     val kjvForSearch = if (searching) mods.firstOrNull { it.name.equals(fallback, true) || it.label.equals(fallback, true) }
         ?.takeIf { it.name != curModule }?.let { bibleFor(it.name) } else null
-    if (searching) SearchScreen(bible, kjvForSearch, book, prefs, searchStart, curModule.uppercase(), { mods.filter { it.name != curModule }.mapNotNull { m -> bibleFor(m.name)?.let { m.name.uppercase() to it } } }, { searching = false; searchStart = "" }) { list, i, term, fl, nt -> searching = false; searchStart = ""; pickHit(list, i, term, fl, nt) }
+    if (searching) SearchScreen(bible, kjvForSearch, book, chap, prefs, searchStart, curModule.uppercase(), { mods.filter { it.name != curModule }.mapNotNull { m -> bibleFor(m.name)?.let { m.name.uppercase() to it } } }, { searching = false; searchStart = "" }) { list, i, term, fl, nt -> searching = false; searchStart = ""; pickHit(list, i, term, fl, nt) }
 }
 
 @Composable
@@ -864,12 +864,12 @@ fun Picker(bible: Bible, onClose: () -> Unit, onPick: (Int, Int, Int) -> Unit) {
 /** the most verses one search collects (they are ranked, and listed, from these) */
 const val SEARCH_MAX = 2000
 
-/** what the native search is given for a scope: 0 Bible, 1 OT, 2 NT, 100 + book, 200 + 4..9 for Law, History, Wisdom, Prophets, Gospels, Letters */
-fun scopeCode(scope: Int, book: Int): Int = when { scope == 3 -> 100 + book; scope >= 4 -> 200 + scope; else -> scope }
+/** what the native search is given for a scope: 0 Bible, 1 OT, 2 NT, 100 + book, 200 + 4..9 for Law, History, Wisdom, Prophets, Gospels, Letters, 10000 + 1000 * book + chapter */
+fun scopeCode(scope: Int, book: Int, chap: Int = 1): Int = when { scope == 3 -> 100 + book; scope == 10 -> 10000 + 1000 * book + chap; scope >= 4 -> 200 + scope; else -> scope }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferences, initial: String, curName: String, otherBibles: () -> List<Pair<String, Bible>>, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
+fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: SharedPreferences, initial: String, curName: String, otherBibles: () -> List<Pair<String, Bible>>, onClose: () -> Unit, onPick: (List<Hit>, Int, String, Int, Boolean) -> Unit) {
     var query by remember { mutableStateOf(initial) }
     var history by remember { mutableStateOf(prefs.getString("searchHistory", "")!!.split('\t').filter { it.isNotBlank() }) }
     fun rememberSearch(q: String) {
@@ -925,7 +925,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val q = if (flags and SEARCH_REGEX != 0) query else query.trim()
                     searched = q
-                    val sc = scopeCode(scope, curBook)
+                    val sc = scopeCode(scope, curBook, curChap)
                     var used = flags and SEARCH_REGEX
                     // all the Bibles: the verses found in any of them, once each, with the Bibles that have the words
                     val wantAll = allOn() && strongsNumber(q) == null
@@ -935,11 +935,11 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                         val txt = HashMap<Triple<Int, Int, Int>, String>()
                         val list = listOf(curName to bible) + otherBibles()
                         allTotal = list.size
-                        val ob = if (scope == 3) bible.books.getOrNull(curBook - 1)?.osis else null
+                        val ob = if (scope == 3 || scope == 10) bible.books.getOrNull(curBook - 1)?.osis else null
                         for ((nm, b) in list) {
                             val kb = if (b === bible) curBook else if (ob != null) b.books.indexOfFirst { it.osis == ob } + 1 else 0
-                            if (scope == 3 && kb == 0) continue
-                            val br = try { b.search(q, scopeCode(scope, kb), flags, SEARCH_MAX) } catch (e: Exception) { emptyList() }
+                            if ((scope == 3 || scope == 10) && kb == 0) continue
+                            val br = try { b.search(q, scopeCode(scope, kb, curChap), flags, SEARCH_MAX) } catch (e: Exception) { emptyList() }
                             if (b.lastSearchPartial) continue
                             for (k in br) {
                                 val bk = if (b === bible) k.book else bible.books.indexOfFirst { it.osis == b.books.getOrNull(k.book - 1)?.osis } + 1
@@ -970,10 +970,10 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                     if (flags and SEARCH_REGEX == 0) bible.topic(q, sc, r.isEmpty() || partial)?.let { topicName = it.first; topicHits = it.second }
                     didYouMean = if (flags and SEARCH_REGEX == 0 && strongsNumber(q) == null && (r.isEmpty() || partial)) bible.suggest(q) else emptyList()
                     if (kjv != null && flags and SEARCH_REGEX == 0 && (r.isEmpty() || partial)) {
-                        val ob = if (scope == 3) bible.books.getOrNull(curBook - 1)?.osis else null
+                        val ob = if (scope == 3 || scope == 10) bible.books.getOrNull(curBook - 1)?.osis else null
                         val kb = if (ob != null) kjv.books.indexOfFirst { it.osis == ob } + 1 else 0
-                        if (scope != 3 || kb > 0) {
-                            val kr = kjv.search(q, scopeCode(scope, kb), used, SEARCH_MAX)
+                        if ((scope != 3 && scope != 10) || kb > 0) {
+                            val kr = kjv.search(q, scopeCode(scope, kb, curChap), used, SEARCH_MAX)
                             if (!kjv.lastSearchPartial) kjvRaw = kr.mapNotNull { k ->
                                 val osis = kjv.books.getOrNull(k.book - 1)?.osis ?: return@mapNotNull null
                                 val bk = bible.books.indexOfFirst { it.osis == osis } + 1
@@ -1022,7 +1022,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, prefs: SharedPreferenc
                         else { fetched = null; run++ }
                     }))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState())) {
-                    listOf("Bible", "OT", "NT", "This book", "Law", "History", "Wisdom", "Prophets", "Gospels", "Letters").forEachIndexed { i, s ->
+                    listOf("Bible", "OT", "NT", "This book", "Law", "History", "Wisdom", "Prophets", "Gospels", "Letters", "This chapter").forEachIndexed { i, s ->
                         if (i == scope) Button({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                         else OutlinedButton({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                     }

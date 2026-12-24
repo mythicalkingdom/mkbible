@@ -1107,7 +1107,7 @@ end;
 function ScopeNumber(const S: String): Integer;
 begin
   Result := ScopeFromWord(LowerCase(S));
-  if Result = 3 then Result := 0;                       { "this book" has no meaning outside a reader }
+  if (Result = 3) or (Result = 10) then Result := 0;    { "this book" and "this chapter" have no meaning outside a reader }
 end;
 
 function RunFind(const Request: String; const Over: THelperOver; Picker: TFindPicker; out Answer: String): Integer;

@@ -42,9 +42,12 @@ Everything is a GET. The same request always gives the same answer, and the answ
 | `?ref=John+3:16-18&v=KJV` | the passage as JSON (`format=json`, the default): plain `text` and styled `runs` for each verse |
 | `...&format=html` | the passage as HTML with `mkb-` classes (below) |
 | `...&format=text` | plain text, a line per verse |
-| `/search?q=love+one+another&v=KJV` | the verses that contain all the words (see Search, below) |
+| `/search?q=love+one+another&v=KJV` | the verses that contain all the words (see Search, below; `book=john&chapter=3` limits it to a chapter) |
 | `/modules` | the modules that may be served, with description, language and copyright |
 | `/strongs?n=G3107,H8064` | the Strong's dictionary entries (JSON, or `&format=html`); needs `strongs_greek` / `strongs_hebrew` in the configuration |
+| `/votd?v=KJV` | the verse of the day (`date=2026-12-24` for another day; `format=json` (default), `html` or `text`): one of the best known verses, a different one each day, the same as in the MKBible apps |
+| `/plans` and `/plan?id=gospels30&day=3&v=KJV` | the reading plans offered, and what to read on a day of one (`label` and `readings`, with book, chapter and verses to pass back as `ref`); the plan with days cut by verses is not offered here |
+| `/compare?ref=John+3:16&v=KJV,ASV` | the same passage in several versions (every served version when `v` is left out, at most 12); `format=json` or `text` |
 | `/books?v=KJV` | the books of a module with chapter and verse counts |
 | `/get_chapter.html?version=ASV&book=lev&chapter=6` | the answer of the old Node `bible-server`, for pages written for it |
 

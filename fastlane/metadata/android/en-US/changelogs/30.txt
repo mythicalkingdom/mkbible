@@ -1,0 +1,1 @@
+New: search this chapter, plan reminders (daily notification), filter highlights by colour, and the text reader and MKBible Web gained the verse of the day, reading plans, history and compare. Tests added for plans, sync and search.

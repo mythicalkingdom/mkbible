@@ -36,6 +36,7 @@ type
 
 const
   AidColors = 5;
+  AidColorLabel: array[1..AidColors] of String = ('Yellow', 'Green', 'Blue', 'Pink', 'Orange');
 
 type
   TAid = record

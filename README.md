@@ -50,7 +50,7 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   another version". The tabs are restored next time.
 * **Go to:** the button next to the arrows (or Ctrl+G) opens every book as a grid with the chapters of the chosen book
   beside it: two clicks to any chapter.
-* **Search** (like Google, a word or phrase in "quotes" is exactly that: whole words, other forms not included, case ignored; without quotes loving finds love and a part of a word is enough) (Ctrl+F; recent searches drop down from the empty box; the best known verses come first, switch it off with Well known first / Search, Well known verses first) can search all the installed Bibles at once (the plain text of each Bible is kept in a cache folder, `~/.cache/mkbible/text` on Linux, made in the background on the first start and again when a module changes, so searches take a fraction of a second; `MKBIBLE_NOCACHE=1` turns it off) (the All Bibles chip or Search menu: each verse lists the Bibles that have the words), also finds other forms of a word (loving finds love, ran finds run, has finds hath; Words on means exactly the word), words close together (`love NEAR neighbour`, `faith NEAR/3 works`, `God NEAR/2 love NEAR/6 world`: any order, NEAR in capitals, 5 words apart unless a number is given), `-word` leaves verses with that word out (`faith -works`; `-"a phrase"` too; the word's other forms are left out as well, quote it to leave out only that word), `*` stands for any letters (`lov*`, `*ing`, `l*ve`) or, between spaces in a phrase, for any one word (`"the * of God"`), the Within results chip makes the next search look only in the verses already found (narrow it step by step), a phrase in quotes that no verse has as typed ("created heavens and earth") by its words close together and in order, a subject (anxiety, "when I am afraid": the verses about it first, from data/topics.txt) and takes a place (`John 3:16` goes there) and a Strong's number (`G26` finds every verse with it, through the fallback Bible when yours has no numbers); the whole Bible, the Old or New Testament, a part of them (Law, History, Wisdom and poetry, Prophets, Gospels, Letters) or the current book, with match case, word starts (own finds own, owns, owner, not down), whole words and
+* **Search** (like Google, a word or phrase in "quotes" is exactly that: whole words, other forms not included, case ignored; without quotes loving finds love and a part of a word is enough) (Ctrl+F; recent searches drop down from the empty box; the best known verses come first, switch it off with Well known first / Search, Well known verses first) can search all the installed Bibles at once (the plain text of each Bible is kept in a cache folder, `~/.cache/mkbible/text` on Linux, made in the background on the first start and again when a module changes, so searches take a fraction of a second; `MKBIBLE_NOCACHE=1` turns it off) (the All Bibles chip or Search menu: each verse lists the Bibles that have the words), also finds other forms of a word (loving finds love, ran finds run, has finds hath; Words on means exactly the word), words close together (`love NEAR neighbour`, `faith NEAR/3 works`, `God NEAR/2 love NEAR/6 world`: any order, NEAR in capitals, 5 words apart unless a number is given), `-word` leaves verses with that word out (`faith -works`; `-"a phrase"` too; the word's other forms are left out as well, quote it to leave out only that word), `*` stands for any letters (`lov*`, `*ing`, `l*ve`) or, between spaces in a phrase, for any one word (`"the * of God"`), the Within results chip makes the next search look only in the verses already found (narrow it step by step), a phrase in quotes that no verse has as typed ("created heavens and earth") by its words close together and in order, a subject (anxiety, "when I am afraid": the verses about it first, from data/topics.txt) and takes a place (`John 3:16` goes there) and a Strong's number (`G26` finds every verse with it, through the fallback Bible when yours has no numbers); the whole Bible, the Old or New Testament, a part of them (Law, History, Wisdom and poetry, Prophets, Gospels, Letters), the current book or the current chapter, with match case, word starts (own finds own, owns, owner, not down), whole words and
   regular expression options; the hits are highlighted and a click goes there.
 * **Strong's numbers:** in a module that carries them (the Sword KJV with Strong's, for example) words with a number
   are underlined under the mouse, and a click opens the Greek or Hebrew dictionary entry.
@@ -66,7 +66,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
 * **Reading options** (Settings; on Android in the text settings, all off by default): each verse on its own line, words that have a
   Strong's number in a soft blue, and the Strong's numbers shown small after their words (G26).
 * **Reading plans:** View, Reading plans... (the same plans as the Android app): pick one, see what to read next, double-click a
-  chapter to read it, tick the days off; it tells you when you are behind and can start again from today.
+  chapter to read it, tick the days off; it tells you when you are behind and can start again from today. On Android the plan can remind
+  you every day at a time you choose (a notification with the day's reading; none when today's reading is done).
 * **Compare verses:** right-click a verse, Compare this verse in all versions... shows it in every installed version, one under the other,
   and copies them all. On Android tap a verse number, Compare in all versions (tap a version's name to open the verse in it).
 * **Back and Forward:** each tab remembers the chapters you read. Desktop: Alt+Left and Alt+Right (also in the View menu); Android: the
@@ -84,7 +85,7 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   Nextcloud, Dropbox, OneDrive, a memory stick) carries to your other devices. MKBible keeps `mkbible-sync.txt` there with your bookmarks,
   highlights, notes, tags and reading plan, and merges it when it starts, when you return to the app and when you change something;
   for each verse the version changed last wins. Removing a verse from the list asks whether to remove it everywhere or only here.
-* **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
+* **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎). The list of bookmarks and notes can be limited to one colour of highlight.
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.
 * **Dictionaries and commentaries:** View, Dictionaries... browses the dictionaries and lexicons in your module folders
@@ -117,13 +118,19 @@ argument, resumes where you left off.
 | Left / Right | previous / next chapter |
 | Up / Down / PgUp / PgDn / Home / End | scroll the chapter |
 | Alt+B | pick a book (all 66), then a chapter |
+| `[` / `]` (Alt+Left / Alt+Right) | back / forward through the chapters read |
+| Alt+V | the verse of the day (the same as in the other readers) |
+| Alt+P | reading plans: start one, see the days, mark them read (the same plan and progress as the graphical reader) |
+| Alt+N | the bookmarks, highlights and notes made in the other readers; Enter goes to the verse |
 | Alt+O | pick a module from the configured module paths |
 | Alt+C | copy the chapter to the system clipboard |
-| `/` | search the whole Bible, a testament or the current book (plain text or regular expression) |
+| `/` | search the whole Bible, a testament, a part of it, the current book or the current chapter (plain text or regular expression) |
 | n / N (F3 / Shift+F3) | next / previous hit |
 | F10 or Esc, Alt+letter | the menu bar (File, Go, Search, Edit, Settings, Help) |
 | F1 | key list |
 | q | quit |
+
+Settings, Sync folder... uses the same sync folder as the other readers (see Sync above): the plan, bookmarks and notes are merged at the start and with Sync now.
 
 File, Module Paths... edits the module folders and Settings, Colors... changes the screen colors. `mkbiblet` is for
 Unix-like systems only.
@@ -195,7 +202,8 @@ no database and no outside service. The web server does the TLS.
   a page about one chapter) and shows the verse in a pop-up. Or mark your own.
 * **A passage service:** one request gives a passage as JSON, HTML or plain text. References are read the way people
   write them: `1 Cor 13`, `Gen 1:1-2:3`, `First John 4:8`.
-* **Search:** all the words, any of them, `"whole phrases"` or `lov*`; the whole Bible, a testament or one book; paged, with the hits marked.
+* **Search:** all the words, any of them, `"whole phrases"` or `lov*`; the whole Bible, a testament, one book or one chapter; paged, with the hits marked.
+* **Verse of the day, reading plans, compare:** `/votd` gives a well known verse, a different one each day (the same as in the apps); `/plan?id=gospels30&day=3` what to read on a day of a plan; `/compare?ref=John+3:16` the verse in several versions.
 * **Strong's numbers and cross references:** a word with a number shows its dictionary entry, and a cross reference mark lists its verses.
 * **You choose what is served:** only the modules named in the configuration can be reached from the web. Check the
   licence of anything you publish (`mkbible-modules info NAME`).

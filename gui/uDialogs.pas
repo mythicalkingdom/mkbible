@@ -1581,7 +1581,8 @@ begin
       1: Result := A.Bookmark > 0;
       2: Result := A.Color > 0;
       3: Result := A.NoteText <> '';
-      4..9999: if K - 4 <= High(AiTagNames) then Result := AidHasTag(A, AiTagNames[K - 4]);
+      4..8: Result := A.Color = K - 3;                  { one colour of highlight }
+      9..9999: if K - 9 <= High(AiTagNames) then Result := AidHasTag(A, AiTagNames[K - 9]);
     end;
     end;
   if not Result then Exit;
@@ -1614,6 +1615,7 @@ begin
     AiFilterBox.Items.Add('Bookmarks');
     AiFilterBox.Items.Add('Highlights');
     AiFilterBox.Items.Add('Notes');
+    for i := 1 to AidColors do AiFilterBox.Items.Add(AidColorLabel[i] + ' highlights');
     for i := 0 to High(AiTagNames) do AiFilterBox.Items.Add('#' + AiTagNames[i] + ' (' + IntToStr(C[i]) + ')');
   finally
     AiFilterBox.Items.EndUpdate;

@@ -60,6 +60,8 @@ uninstall:
 
 check: build/mkbiblet
 	tools/regress.sh
+	tools/test-find.sh
+	tools/test-core.sh
 
 # Windows, cross-compiled on Linux (see tools/cross-win64.sh): the programs (win) and the installer built under wine (installer)
 win:

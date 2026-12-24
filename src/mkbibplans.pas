@@ -16,6 +16,8 @@ function PlanCount: Integer;
 function PlanName(I: Integer): String;
 function PlanText(I: Integer): String;
 function PlanLength(I: Integer): Integer;
+function PlanId(I: Integer): String;
+function PlanIsEven(I: Integer): Boolean;      { cut by verses: reads every verse of the Bible to find the places to stop, which takes a moment }
 { the days of plan I made from the books of Bib (the even plan reads every verse of it, which takes a moment) }
 procedure BuildPlan(I: Integer; Bib: AbsBibPtr; out Days: TPlanDays);
 { 'Genesis 1-3, Matthew 1' }
@@ -69,6 +71,8 @@ function PlanCount: Integer; begin Result := Length(Plans); end;
 function PlanName(I: Integer): String; begin Result := Plans[I].Name; end;
 function PlanText(I: Integer): String; begin Result := Plans[I].Text + ' (' + IntToStr(Plans[I].Days) + ' days)'; end;
 function PlanLength(I: Integer): Integer; begin Result := Plans[I].Days; end;
+function PlanId(I: Integer): String; begin Result := Plans[I].Id; end;
+function PlanIsEven(I: Integer): Boolean; begin Result := Plans[I].Even; end;
 
 { how natural a place to stop it is before verse V of a chapter: 2 a section with a heading starts there, 1 a paragraph, 0 neither }
 function BreakStrength(Bib: AbsBibPtr; B, C, V: Integer): Integer;
