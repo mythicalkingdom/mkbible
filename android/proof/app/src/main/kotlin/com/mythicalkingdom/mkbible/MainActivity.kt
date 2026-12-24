@@ -170,6 +170,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var aidsScreen by remember { mutableStateOf(false) }
     var plansScreen by remember { mutableStateOf(false) }
     var votdOpen by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("votd", false) == true) }
+    var tagFor by remember { mutableIntStateOf(0) }                                   // the verse whose tags are being edited, 0 = none
     var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
     var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
@@ -594,6 +595,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         TextButton({ aids.toggleBookmark(b.osis, chap, v) }) { Text(if ((aid?.bookmark ?: 0L) > 0) "\u2605 Remove bookmark" else "\u2606 Bookmark") }
                         TextButton({ noteFor = v; verseMenu = 0 }) { Text(if (aid != null && aid.noteText.isNotEmpty()) "Edit note\u2026" else "Add note\u2026") }
                     }
+                    TextButton({ tagFor = v; verseMenu = 0 }) { Text(if (aid != null && aid.tags.isNotEmpty()) "Tags: ${aid.tags}\u2026" else "Add tags\u2026") }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Highlight", fontSize = 14.sp)
                         for (c in 1..AIDS_COLORS) {
@@ -624,6 +626,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                 }
             })
     }
+    if (tagFor > 0) TagsDialog(aids, "${b.name} $chap:$tagFor", b.osis, chap, tagFor) { tagFor = 0 }
     if (votdOpen) {
         val vd = remember(bible, book) { votdFor(bible) }
         var notify by remember { mutableStateOf(prefs.getBoolean("votdNotify", false)) }

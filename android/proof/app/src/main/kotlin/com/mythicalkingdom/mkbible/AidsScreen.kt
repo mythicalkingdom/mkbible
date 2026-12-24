@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,9 @@ import androidx.compose.ui.unit.sp
 fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
     val context = LocalContext.current
     var filter by remember { mutableIntStateOf(0) }            // 0 all, 1 bookmarks, 2 highlights, 3 notes
+    var tagFilter by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var tagging by remember { mutableStateOf<Aid?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Aid?>(null) }
     val tick = aids.version
@@ -43,9 +47,13 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
         } catch (e: Exception) { "Import failed: ${e.message}" }
     }
 
-    val list = remember(tick, filter, order) {
+    val tagCounts = remember(tick) { aids.tagCounts() }
+    if (tagFilter != null && tagCounts.none { it.first.equals(tagFilter, true) }) tagFilter = null
+    val list = remember(tick, filter, tagFilter, query, order) {
         aids.all().filter {
             when (filter) { 1 -> it.bookmark > 0; 2 -> it.color > 0; 3 -> it.noteText.isNotEmpty(); else -> true }
+        }.filter { tagFilter == null || it.hasTag(tagFilter!!) }.filter {
+            query.isBlank() || (it.noteText + " " + it.tags + " " + (bible.books.firstOrNull { b -> b.osis == it.osis }?.name ?: it.osis) + " " + it.chapter + ":" + it.verse).contains(query.trim(), true)
         }.sortedWith(compareBy({ order[it.osis] ?: 999 }, { it.chapter }, { it.verse }))
     }
 
@@ -58,6 +66,12 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
                         FilterChip(filter == i, { filter = i }, { Text(n, maxLines = 1, fontSize = 13.sp) })
                     }
                 }
+                if (tagCounts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((t, n) in tagCounts)
+                        FilterChip(tagFilter?.equals(t, true) == true, { tagFilter = if (tagFilter?.equals(t, true) == true) null else t }, { Text("#$t ($n)", maxLines = 1, fontSize = 13.sp) })
+                }
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true,
+                    placeholder = { Text("Search the references, notes and tags", fontSize = 14.sp) })
                 LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
                     items(list) { a ->
                         val bk = bible.books.firstOrNull { it.osis == a.osis }
@@ -73,7 +87,9 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
                                     Text(bible.verseText(bk.number, a.chapter, a.verse), fontSize = 14.sp, maxLines = 2,
                                         modifier = if (a.color > 0) Modifier.background(highlightColor(a.color, dark)) else Modifier)
                                 if (a.noteText.isNotEmpty()) Text("✎ " + a.noteText, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+                                if (a.tags.isNotEmpty()) Text(a.tagList.joinToString(" ") { "#$it" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp))
                             }
+                            TextButton({ tagging = a }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("#") }
                             TextButton({ confirm = a }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕") }
                         }
                         HorizontalDivider()
@@ -91,6 +107,9 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
             }
         }
     }
+    tagging?.let { a ->
+        TagsDialog(aids, "${bible.books.firstOrNull { it.osis == a.osis }?.name ?: a.osis} ${a.chapter}:${a.verse}", a.osis, a.chapter, a.verse) { tagging = null }
+    }
     confirm?.let { a ->
         AlertDialog(onDismissRequest = { confirm = null },
             confirmButton = { TextButton({ aids.remove(a); confirm = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
@@ -100,4 +119,27 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, onClose: () -> Unit
     message?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })
     }
+}
+
+/** Edit the tags of a verse: words separated by commas, with the tags already in use to tap. */
+@Composable
+fun TagsDialog(aids: AidsStore, title: String, osis: String, chapter: Int, verse: Int, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(aids.get(osis, chapter, verse)?.tags ?: "") }
+    val known = remember { aids.tagCounts() }
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text("Tags, $title", fontSize = 18.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Tags, separated by commas") }, singleLine = true)
+                if (known.isNotEmpty()) {
+                    Text("In use (tap to add)", Modifier.padding(top = 8.dp), fontSize = 13.sp)
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for ((t, n) in known) AssistChip({ text = cleanTags("$text, $t") }, { Text("#$t ($n)", fontSize = 13.sp) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ aids.setTags(osis, chapter, verse, text); onClose() }) { Text("Save") } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } })
 }

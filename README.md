@@ -78,6 +78,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
 * **Verse of the day:** one of the best known verses (the list that ranks search results), a different one each day and the same on the
   desktop and on Android, in the version you have open. Desktop: View, Verse of the day (it can also open at start). Android: the menu
   shows it, and can send a notification every day at a time you choose (off until you turn it on).
+* **Tags:** give a verse tags of your own (prayer, anxiety, memorize): right-click it on the desktop, or tap its number on Android.
+  The bookmarks and notes list can be filtered by tag and searched; tags travel in the export file with the notes.
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.

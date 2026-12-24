@@ -15,9 +15,20 @@ class Aid(
     var bookmark: Long = 0,          // when it was bookmarked (milliseconds), 0 = not bookmarked
     var color: Int = 0,              // 0 none, 1..AIDS_COLORS
     var noteText: String = "", var noteCreated: Long = 0, var noteModified: Long = 0,
+    var tags: String = "",          // "prayer, hope": the reader's own words to sort verses by
 ) {
     val key get() = "$osis|$chapter|$verse"
-    val empty get() = bookmark == 0L && color == 0 && noteText.isEmpty()
+    val empty get() = bookmark == 0L && color == 0 && noteText.isEmpty() && tags.isEmpty()
+    val tagList get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun hasTag(t: String) = tagList.any { it.equals(t, true) }
+}
+
+/** "Prayer;  hope,prayer" -> "Prayer, hope": any separators, no two tags alike (capitals do not count). */
+fun cleanTags(s: String): String {
+    val out = ArrayList<String>()
+    for (t in s.replace(';', ',').replace('\t', ' ').replace("#", "").replace("\"", "").split(',').map { it.trim() })
+        if (t.isNotEmpty() && out.none { it.equals(t, true) }) out.add(t)
+    return out.joinToString(", ")
 }
 
 const val AIDS_COLORS = 5
@@ -36,6 +47,8 @@ fun highlightColor(i: Int, dark: Boolean): Color = if (dark) when (i) {
  *
  *     mkbible-aids 1
  *     A TAB osis TAB chapter TAB verse TAB bookmark TAB colour TAB noteCreated TAB noteModified TAB note text
+ *
+ *     T TAB osis TAB chapter TAB verse TAB tag, tag    (the tags of a verse; older versions skip these lines)
  *
  * one A line per verse; times are milliseconds since 1970; in the note text \\ is a backslash, \t a tab and \n a line break.
  */
@@ -72,6 +85,17 @@ class AidsStore(private val file: File) {
         else { if (it.noteText.isEmpty()) it.noteCreated = now; it.noteText = t; it.noteModified = now }
     }
 
+    /** Any separators; an empty text takes the tags away. */
+    fun setTags(osis: String, chapter: Int, verse: Int, text: String) = edit(osis, chapter, verse) { it.tags = cleanTags(text) }
+
+    /** Every tag in use with the number of verses that have it, the most used first. */
+    fun tagCounts(): List<Pair<String, Int>> {
+        val m = LinkedHashMap<String, Int>()
+        val names = HashMap<String, String>()
+        for (a in map.values) for (t in a.tagList) { val k = t.lowercase(); names.putIfAbsent(k, t); m[k] = (m[k] ?: 0) + 1 }
+        return m.entries.sortedByDescending { it.value }.map { names[it.key]!! to it.value }
+    }
+
     fun remove(a: Aid) { map.remove(a.key); save(); version++ }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "").replace("\n", "\\n")
@@ -92,12 +116,21 @@ class AidsStore(private val file: File) {
         val sb = StringBuilder("mkbible-aids 1\n")
         for (a in map.values)
             sb.append("A\t${a.osis}\t${a.chapter}\t${a.verse}\t${a.bookmark}\t${a.color}\t${a.noteCreated}\t${a.noteModified}\t${esc(a.noteText)}\n")
+        for (a in map.values) if (a.tags.isNotEmpty()) sb.append("T\t${a.osis}\t${a.chapter}\t${a.verse}\t${esc(a.tags)}\n")
         return sb.toString()
     }
 
     private fun parse(text: String): List<Aid> {
         val out = ArrayList<Aid>()
         for (line in text.lineSequence()) {
+            if (line.startsWith("T\t")) {
+                val f = line.split('\t')
+                if (f.size >= 5 && f[1].isNotBlank()) {
+                    val ch = f[2].toIntOrNull(); val v = f[3].toIntOrNull()
+                    if (ch != null && v != null) out.add(Aid(f[1], ch, v, tags = unesc(f.subList(4, f.size).joinToString("\t"))))
+                }
+                continue
+            }
             if (!line.startsWith("A\t")) continue
             val f = line.split('\t')
             if (f.size < 9) continue
@@ -120,6 +153,7 @@ class AidsStore(private val file: File) {
             if (i.noteText.isNotEmpty() && i.noteModified >= a.noteModified) {
                 a.noteText = i.noteText; a.noteCreated = if (a.noteCreated > 0) minOf(a.noteCreated, i.noteCreated) else i.noteCreated; a.noteModified = i.noteModified
             }
+            if (i.tags.isNotEmpty()) a.tags = cleanTags(a.tags + "," + i.tags)      // the tags of both sides are kept
             if (a.empty) map.remove(i.key)
             n++
         }
@@ -128,7 +162,14 @@ class AidsStore(private val file: File) {
     }
 
     private fun load() {
-        try { if (file.exists()) for (a in parse(file.readText())) map[a.key] = a } catch (e: Exception) { }
+        try {
+            if (file.exists()) for (a in parse(file.readText())) {
+                val old = map[a.key]
+                if (old == null) map[a.key] = a
+                else if (a.tags.isNotEmpty() && a.bookmark == 0L && a.color == 0 && a.noteText.isEmpty()) old.tags = a.tags      // a tags line
+                else { a.tags = old.tags; map[a.key] = a }
+            }
+        } catch (e: Exception) { }
     }
 
     private fun save() {

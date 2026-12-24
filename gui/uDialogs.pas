@@ -30,6 +30,8 @@ function FirstRunDialog(Owner: TForm; const Th: TTheme; out FirstBible: String):
   { the welcome of a first run: a few suggested modules to tick and download; True if something was installed,
     FirstBible the module name of the first Bible that was (''= none, or the user used the full list) }
 function NoteDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
+function TagsDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
+  { the tags of a verse: words separated by commas; the tags already in use are shown to pick from }
   { edit a note; True = Save (an empty text deletes the note) }
 procedure DictionaryDialog(Owner: TForm; const Th: TTheme; const Paths: TStringArray);
 procedure ModulesDialog(Owner: TForm; const Th: TTheme; const Paths, OpenSpecs: TStringArray; const CurrentSpec: String);
@@ -86,6 +88,9 @@ type
     LogoBmp: TBGRABitmap;
     NoteMemo: TMemo;
     AidIdx: array of Integer;          { Aids index behind each list item }
+    AiFilterBox: TComboBox;
+    AiSearch: TEdit;
+    AiTagNames: TTagNames;
     AidBib: AbsBibPtr;
     AidGo: TRefOpenEvent;
     ModMemo: TMemo;
@@ -126,6 +131,10 @@ type
     PlHead, PlNext, PlDesc: TLabel;
     PlList, PlChaps: TListBox;
     PlBtns: array of TBCButton;
+    procedure AiTagFill;
+    procedure AiTagsEdit(Sender: TObject);
+    procedure AiChanged(Sender: TObject);
+    function AiPass(const A: TAid): Boolean;
     procedure CmpCopy(Sender: TObject);
     procedure VtRead(Sender: TObject);
     procedure PlShow;
@@ -1336,6 +1345,48 @@ begin
   end;
 end;
 
+function TagsDialog(Owner: TForm; const Th: TTheme; const Title: String; var Text: String): Boolean;
+var
+  D: TDlg;
+  E: TEdit;
+  N: TTagNames;
+  C: TTagCounts;
+  L: TLabel;
+  i: Integer;
+  Known: String;
+begin
+  D := NewDlg(Owner, Th, Title, 560, 250);
+  try
+    MakeLabel(D, 'Tags: a few words of your own, separated by commas (prayer, hope, to memorize).', 20, 18, 10, False, Th.Muted);
+    E := TEdit.Create(D);
+    E.Parent := D;
+    E.SetBounds(S_(20), S_(46), S_(520), S_(32));
+    E.Color := Th.Panel;
+    E.Font.Color := Th.Text;
+    E.Text := Text;
+    AidTagList(N, C);
+    Known := '';
+    for i := 0 to High(N) do
+      begin
+      if i >= 30 then Break;
+      if Known <> '' then Known := Known + ', ';
+      Known := Known + N[i] + ' (' + IntToStr(C[i]) + ')';
+      end;
+    if Known = '' then Known := 'none yet';
+    L := MakeLabel(D, 'In use: ' + Known, 20, 92, 10, False, Th.Muted);
+    L.AutoSize := False;
+    L.WordWrap := True;
+    L.SetBounds(S_(20), S_(92), S_(520), S_(80));
+    MakeBtn(D, 'Save', 316, 190, 110, True, nil, mrOK);
+    MakeBtn(D, 'Cancel', 436, 190, 104, False, nil, mrCancel);
+    D.ActiveControl := E;
+    Result := D.ShowModal = mrOK;
+    if Result then Text := Trim(E.Text);
+  finally
+    D.Free;
+  end;
+end;
+
 { the order of the Bible: the book's place in Bib, 9999 when the module does not have it }
 function BookIndexOf(Bib: AbsBibPtr; const Osis: String): Integer;
 var
@@ -1354,12 +1405,12 @@ var
   Cap, Nm: String;
   A: TAid;
 begin
-  SetLength(AidIdx, Length(Aids));
+  SetLength(AidIdx, 0);
   SetLength(Keys, Length(Aids));
   for i := 0 to High(Aids) do
     begin
-    AidIdx[i] := i;
     Keys[i] := Int64(BookIndexOf(AidBib, Aids[i].Osis)) * 100000000 + Int64(Aids[i].Chapter) * 10000 + Aids[i].Verse;
+    if AiPass(Aids[i]) then begin SetLength(AidIdx, Length(AidIdx) + 1); AidIdx[High(AidIdx)] := i; end;
     end;
   { insertion sort by the order of the Bible }
   for i := 1 to High(AidIdx) do
@@ -1380,6 +1431,7 @@ begin
       if A.Bookmark > 0 then Cap := Cap + '  ★';
       if A.Color > 0 then Cap := Cap + '  ●';
       if A.NoteText <> '' then Cap := Cap + '  ✎';
+      if A.Tags <> '' then Cap := Cap + '   #' + StringReplace(A.Tags, ', ', ' #', [rfReplaceAll]);
       ModList.Items.Add(Cap);
       end;
   finally
@@ -1387,6 +1439,78 @@ begin
   end;
   if ModList.Items.Count > 0 then ModList.ItemIndex := 0;
   AiPick(nil);
+end;
+
+{ the list is filtered by the chosen kind or tag and by the words typed (in the reference, the note and the tags) }
+function TDlg.AiPass(const A: TAid): Boolean;
+var K: Integer; Q, Nm: String;
+begin
+  Result := True;
+  if AiFilterBox <> nil then
+    begin
+    K := AiFilterBox.ItemIndex;
+    case K of
+      1: Result := A.Bookmark > 0;
+      2: Result := A.Color > 0;
+      3: Result := A.NoteText <> '';
+      4..9999: if K - 4 <= High(AiTagNames) then Result := AidHasTag(A, AiTagNames[K - 4]);
+    end;
+    end;
+  if not Result then Exit;
+  if (AiSearch <> nil) and (Trim(AiSearch.Text) <> '') then
+    begin
+    Q := LowerCase(Trim(AiSearch.Text));
+    K := BookIndexOf(AidBib, A.Osis);
+    if K < 9999 then Nm := AidBib^.GetBookName(K) else Nm := A.Osis;
+    Result := Pos(Q, LowerCase(Nm + ' ' + IntToStr(A.Chapter) + ':' + IntToStr(A.Verse) + ' ' + A.NoteText + ' ' + A.Tags)) > 0;
+    end;
+end;
+
+procedure TDlg.AiChanged(Sender: TObject);
+begin
+  AiFill;
+end;
+
+{ the drop-down: what to show, then the tags with their counts }
+procedure TDlg.AiTagFill;
+var
+  C: TTagCounts;
+  i, Keep: Integer;
+begin
+  Keep := AiFilterBox.ItemIndex;
+  AidTagList(AiTagNames, C);
+  AiFilterBox.Items.BeginUpdate;
+  try
+    AiFilterBox.Items.Clear;
+    AiFilterBox.Items.Add('Everything');
+    AiFilterBox.Items.Add('Bookmarks');
+    AiFilterBox.Items.Add('Highlights');
+    AiFilterBox.Items.Add('Notes');
+    for i := 0 to High(AiTagNames) do AiFilterBox.Items.Add('#' + AiTagNames[i] + ' (' + IntToStr(C[i]) + ')');
+  finally
+    AiFilterBox.Items.EndUpdate;
+  end;
+  if (Keep < 0) or (Keep >= AiFilterBox.Items.Count) then Keep := 0;
+  AiFilterBox.ItemIndex := Keep;
+end;
+
+procedure TDlg.AiTagsEdit(Sender: TObject);
+var
+  A: TAid;
+  T: String;
+  B: Integer;
+begin
+  if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then Exit;
+  A := Aids[AidIdx[ModList.ItemIndex]];
+  T := A.Tags;
+  B := BookIndexOf(AidBib, A.Osis);
+  if TagsDialog(Self, Th, 'Tags on ' + ModList.Items[ModList.ItemIndex], T) then
+    begin
+    AidSetTags(A.Osis, A.Chapter, A.Verse, T);
+    AiTagFill;
+    AiFill;
+    end;
+  if B = 0 then;
 end;
 
 procedure TDlg.AiPick(Sender: TObject);
@@ -1397,7 +1521,7 @@ var
 begin
   if (ModList.ItemIndex < 0) or (ModList.ItemIndex > High(AidIdx)) then
     begin
-    if Length(Aids) = 0 then NoteMemo.Text := 'Nothing yet. Right-click a verse to bookmark it, highlight it or add a note.' else NoteMemo.Clear;
+    if Length(Aids) = 0 then NoteMemo.Text := 'Nothing yet. Right-click a verse to bookmark it, highlight it, add a note or tags.' else NoteMemo.Clear;
     Exit;
     end;
   A := Aids[AidIdx[ModList.ItemIndex]];
@@ -1407,6 +1531,7 @@ begin
     if AidBib^.SetRef(B, A.Chapter, A.Verse) then S := AidBib^.GetVerseText;
   if S = '' then S := '(this module does not have that verse)';
   if A.NoteText <> '' then S := S + LineEnding + LineEnding + '✎ ' + A.NoteText;
+  if A.Tags <> '' then S := S + LineEnding + LineEnding + 'Tags: ' + A.Tags;
   NoteMemo.Text := S;
   I := 0;
   if I = 0 then;
@@ -1495,10 +1620,23 @@ begin
     D.AidBib := Bib;
     D.AidGo := OnGo;
     MakeLabel(D, 'Bookmarks, highlights and notes', 20, 16, 13, True, Th.Text);
-    MakeLabel(D, '★ bookmark   ● highlight   ✎ note.  They belong to the verse, so they show in every module.', 20, 40, 10, False, Th.Muted);
+    MakeLabel(D, '★ bookmark   ● highlight   ✎ note   #tag.  They belong to the verse, so they show in every module.', 20, 40, 10, False, Th.Muted);
+    D.AiFilterBox := TComboBox.Create(D);
+    D.AiFilterBox.Parent := D;
+    D.AiFilterBox.SetBounds(S_(20), S_(64), S_(280), S_(30));
+    D.AiFilterBox.Style := csDropDownList;
+    D.AiTagFill;
+    D.AiFilterBox.OnChange := @D.AiChanged;
+    D.AiSearch := TEdit.Create(D);
+    D.AiSearch.Parent := D;
+    D.AiSearch.SetBounds(S_(312), S_(64), S_(448), S_(30));
+    D.AiSearch.Color := Th.Panel;
+    D.AiSearch.Font.Color := Th.Text;
+    D.AiSearch.TextHint := 'Search the references, notes and tags';
+    D.AiSearch.OnChange := @D.AiChanged;
     D.ModList := TListBox.Create(D);
     D.ModList.Parent := D;
-    D.ModList.SetBounds(S_(20), S_(68), S_(280), S_(380));
+    D.ModList.SetBounds(S_(20), S_(102), S_(280), S_(346));
     D.ModList.Color := Th.Panel;
     D.ModList.Font.Color := Th.Text;
     D.ModList.BorderStyle := bsNone;
@@ -1506,7 +1644,7 @@ begin
     D.ModList.OnDblClick := @D.AiGo;
     D.NoteMemo := TMemo.Create(D);
     D.NoteMemo.Parent := D;
-    D.NoteMemo.SetBounds(S_(312), S_(68), S_(448), S_(380));
+    D.NoteMemo.SetBounds(S_(312), S_(102), S_(448), S_(346));
     D.NoteMemo.ReadOnly := True;
     D.NoteMemo.WordWrap := True;
     D.NoteMemo.ScrollBars := ssVertical;
@@ -1515,9 +1653,10 @@ begin
     D.NoteMemo.Font.Color := Th.Text;
     D.NoteMemo.Font.Size := 11;
     MakeBtn(D, 'Go to', 20, 504, 100, True, @D.AiGo, 0);
-    MakeBtn(D, 'Remove…', 130, 504, 110, False, @D.AiRemove, 0);
-    MakeBtn(D, 'Export…', 250, 504, 110, False, @D.AiExport, 0);
-    MakeBtn(D, 'Import…', 370, 504, 110, False, @D.AiImport, 0);
+    MakeBtn(D, 'Tags…', 130, 504, 90, False, @D.AiTagsEdit, 0);
+    MakeBtn(D, 'Remove…', 230, 504, 110, False, @D.AiRemove, 0);
+    MakeBtn(D, 'Export…', 350, 504, 110, False, @D.AiExport, 0);
+    MakeBtn(D, 'Import…', 470, 504, 110, False, @D.AiImport, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.AiFill;
     D.ShowModal;

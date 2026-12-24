@@ -285,6 +285,7 @@ type
     procedure MenuBookmark(Sender: TObject);
     procedure MenuHighlight(Sender: TObject);
     procedure MenuNote(Sender: TObject);
+    procedure MenuTags(Sender: TObject);
     procedure LoadVerseAids;
     procedure AidsChanged;
     procedure DoAids;
@@ -2204,6 +2205,10 @@ begin
   Mi.OnClick := @MenuNote;
   PaneMenu.Items.Add(Mi);
   Mi := TMenuItem.Create(PaneMenu);
+  if AidTags(Osis, PendC, PendV) <> '' then Mi.Caption := '# Tags: ' + AidTags(Osis, PendC, PendV) + '…' else Mi.Caption := '# Add tags…';
+  Mi.OnClick := @MenuTags;
+  PaneMenu.Items.Add(Mi);
+  Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := '-';
   PaneMenu.Items.Add(Mi);
   Mi := TMenuItem.Create(PaneMenu);
@@ -2321,6 +2326,19 @@ begin
   if NoteDialog(Self, Theme, 'Note on ' + Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV), T) then
     begin
     AidSetNote(Osis, PendC, PendV, T);
+    AidsChanged;
+    end;
+end;
+
+procedure TMainForm.MenuTags(Sender: TObject);
+var
+  Osis, T: String;
+begin
+  Osis := Bib^.GetBookOSIS(PendB);
+  T := AidTags(Osis, PendC, PendV);
+  if TagsDialog(Self, Theme, 'Tags on ' + Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV), T) then
+    begin
+    AidSetTags(Osis, PendC, PendV, T);
     AidsChanged;
     end;
 end;

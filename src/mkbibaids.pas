@@ -9,9 +9,20 @@ unit mkbibaids;
       A <TAB> osis <TAB> chapter <TAB> verse <TAB> bookmark <TAB> colour <TAB> noteCreated <TAB> noteModified <TAB> note text
 
   one A line per verse; times are milliseconds since 1970 (0 = none); colour 0 is none, 1..5 yellow, green, blue, pink, orange;
-  in the note text \\ is a backslash, \t a tab and \n a line break. }
+  in the note text \\ is a backslash, \t a tab and \n a line break.
+
+  The tags of a verse (a few words of the reader's own, like prayer or anxiety, to sort the verses by) are kept on lines of their own,
+  which older versions skip:
+
+      T <TAB> osis <TAB> chapter <TAB> verse <TAB> tag, tag, tag }
 
 interface
+
+uses SysUtils, Classes;
+
+type
+  TTagNames = array of String;
+  TTagCounts = array of Integer;
 
 const
   AidColors = 5;
@@ -24,6 +35,7 @@ type
     Color: Integer;
     NoteText: String;
     NoteCreated, NoteModified: Int64;
+    Tags: String;               { 'prayer, hope': separated by commas, no two alike (capitals do not count) }
   end;
 
 var
@@ -38,6 +50,11 @@ function AidNote(const Osis: String; Chapter, Verse: Integer): String;
 procedure AidToggleBookmark(const Osis: String; Chapter, Verse: Integer);
 procedure AidSetColor(const Osis: String; Chapter, Verse, Color: Integer);
 procedure AidSetNote(const Osis: String; Chapter, Verse: Integer; const Text: String);    { '' deletes the note }
+procedure AidSetTags(const Osis: String; Chapter, Verse: Integer; const Text: String);    { any separators; '' takes the tags away }
+function AidTags(const Osis: String; Chapter, Verse: Integer): String;
+function AidHasTag(const A: TAid; const Tag: String): Boolean;
+{ every tag in use, with the number of verses that have it, most used first }
+procedure AidTagList(out Names: TTagNames; out Counts: TTagCounts);
 procedure AidRemoveAt(Index: Integer);
 function AidsExportText: String;
 function AidsImportText(const Text: String): Integer;      { merges, returns the number of verses read; -1 when it is not an aids file }
@@ -45,7 +62,7 @@ function AidsImportText(const Text: String): Integer;      { merges, returns the
 implementation
 
 uses
-  SysUtils, Classes, DateUtils, mkbiblecfg;
+  DateUtils, mkbiblecfg;
 
 function AidsFileName: String;
 begin
@@ -104,7 +121,7 @@ end;
 
 function IsEmpty(const A: TAid): Boolean;
 begin
-  Result := (A.Bookmark = 0) and (A.Color = 0) and (A.NoteText = '');
+  Result := (A.Bookmark = 0) and (A.Color = 0) and (A.NoteText = '') and (A.Tags = '');
 end;
 
 procedure SaveAids; forward;
@@ -118,7 +135,7 @@ begin
     Result := High(Aids);
     Aids[Result].Osis := Osis; Aids[Result].Chapter := Chapter; Aids[Result].Verse := Verse;
     Aids[Result].Bookmark := 0; Aids[Result].Color := 0; Aids[Result].NoteText := '';
-    Aids[Result].NoteCreated := 0; Aids[Result].NoteModified := 0;
+    Aids[Result].NoteCreated := 0; Aids[Result].NoteModified := 0; Aids[Result].Tags := '';
     end;
 end;
 
@@ -192,6 +209,97 @@ begin
   Settle(I);
 end;
 
+{ 'Prayer;  hope,prayer' -> 'Prayer, hope' }
+function CleanTags(const S: String): String;
+var
+  L: TStringList;
+  i, j: Integer;
+  T: String;
+  Dup: Boolean;
+begin
+  Result := '';
+  L := TStringList.Create;
+  try
+    T := StringReplace(StringReplace(StringReplace(S, ';', ',', [rfReplaceAll]), #9, ' ', [rfReplaceAll]), '#', '', [rfReplaceAll]);
+    T := StringReplace(T, '"', '', [rfReplaceAll]);
+    L.Delimiter := ',';
+    L.StrictDelimiter := True;
+    L.DelimitedText := '"' + StringReplace(T, ',', '","', [rfReplaceAll]) + '"';
+    for i := 0 to L.Count - 1 do
+      begin
+      T := Trim(L[i]);
+      if T = '' then Continue;
+      Dup := False;
+      for j := 0 to i - 1 do if SameText(Trim(L[j]), T) then Dup := True;
+      if Dup then Continue;
+      if Result <> '' then Result := Result + ', ';
+      Result := Result + T;
+      end;
+  finally
+    L.Free;
+  end;
+end;
+
+procedure AidSetTags(const Osis: String; Chapter, Verse: Integer; const Text: String);
+var I: Integer;
+begin
+  I := Touch(Osis, Chapter, Verse);
+  Aids[I].Tags := CleanTags(Text);
+  Settle(I);
+end;
+
+function AidTags(const Osis: String; Chapter, Verse: Integer): String;
+var I: Integer;
+begin
+  I := AidsFind(Osis, Chapter, Verse);
+  if I >= 0 then Result := Aids[I].Tags else Result := '';
+end;
+
+function AidHasTag(const A: TAid; const Tag: String): Boolean;
+begin
+  Result := Pos(', ' + LowerCase(Tag) + ',', ', ' + LowerCase(A.Tags) + ',') > 0;
+end;
+
+procedure AidTagList(out Names: TTagNames; out Counts: TTagCounts);
+var
+  i, j, K: Integer;
+  L: TStringList;
+  T: String;
+  Tmp: Integer;
+  TmpS: String;
+begin
+  SetLength(Names, 0); SetLength(Counts, 0);
+  L := TStringList.Create;
+  try
+    for i := 0 to High(Aids) do
+      begin
+      L.Delimiter := ',';
+      L.StrictDelimiter := True;
+      L.DelimitedText := '"' + StringReplace(Aids[i].Tags, ',', '","', [rfReplaceAll]) + '"';
+      for j := 0 to L.Count - 1 do
+        begin
+        T := Trim(L[j]);
+        if T = '' then Continue;
+        for K := 0 to High(Names) do if SameText(Names[K], T) then Break;
+        if (K <= High(Names)) and SameText(Names[K], T) then Inc(Counts[K])
+        else begin SetLength(Names, Length(Names) + 1); SetLength(Counts, Length(Counts) + 1); Names[High(Names)] := T; Counts[High(Counts)] := 1; end;
+        end;
+      end;
+  finally
+    L.Free;
+  end;
+  for i := 1 to High(Names) do
+    begin
+    j := i;
+    while (j > 0) and (Counts[j] > Counts[j - 1]) do
+      begin
+      Tmp := Counts[j]; Counts[j] := Counts[j - 1]; Counts[j - 1] := Tmp;
+      TmpS := Names[j]; Names[j] := Names[j - 1]; Names[j - 1] := TmpS;
+      Dec(j);
+      end;
+    end;
+end;
+
 function AidsExportText: String;
 var
   i: Integer;
@@ -201,6 +309,9 @@ begin
     Result := Result + 'A' + #9 + Aids[i].Osis + #9 + IntToStr(Aids[i].Chapter) + #9 + IntToStr(Aids[i].Verse) + #9 +
       IntToStr(Aids[i].Bookmark) + #9 + IntToStr(Aids[i].Color) + #9 + IntToStr(Aids[i].NoteCreated) + #9 +
       IntToStr(Aids[i].NoteModified) + #9 + Esc(Aids[i].NoteText) + #10;
+  for i := 0 to High(Aids) do
+    if Aids[i].Tags <> '' then
+      Result := Result + 'T' + #9 + Aids[i].Osis + #9 + IntToStr(Aids[i].Chapter) + #9 + IntToStr(Aids[i].Verse) + #9 + Esc(Aids[i].Tags) + #10;
 end;
 
 { merge the A lines of Text into Aids (without saving); returns how many lines were read }
@@ -220,6 +331,19 @@ begin
     for i := 0 to L.Count - 1 do
       begin
       Line := L[i];
+      if Copy(Line, 1, 2) = 'T' + #9 then
+        begin
+        F.Clear;
+        F.Delimiter := #9;
+        F.StrictDelimiter := True;
+        F.DelimitedText := Line;
+        if F.Count < 5 then Continue;
+        Ch := StrToIntDef(F[2], -1); V := StrToIntDef(F[3], -1);
+        if (Ch < 0) or (V < 0) or (Trim(F[1]) = '') then Continue;
+        K := Touch(F[1], Ch, V);
+        Aids[K].Tags := CleanTags(Aids[K].Tags + ',' + Unesc(F[4]));      { tags of both sides are kept }
+        Continue;
+        end;
       if Copy(Line, 1, 2) <> 'A' + #9 then Continue;
       F.Clear;
       F.Delimiter := #9;
