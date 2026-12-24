@@ -10,7 +10,7 @@ uses
   MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache;
 
 type
-  TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote);
+  TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
   TTok = record
     Txt: String;
     Kind: TTokKind;
@@ -88,6 +88,9 @@ type
     HoverRun: Integer;
     CopyNums: Boolean;        { include verse numbers when copying }
     ShowXrefs: Boolean;       { show the cross reference marks in the text }
+    VerseLines: Boolean;      { every verse starts on a new line }
+    StrongColor: Boolean;     { the words that carry a Strong's number are in blue }
+    StrongNums: Boolean;      { the Strong's numbers are shown after their words }
     MenuTitles: array of String;
     MenuRects: array of TRect;
     MenuOpen, MenuHover, DropHover: Integer;
@@ -226,6 +229,7 @@ type
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
     procedure RefineHits(const Term: String);
+    function StrongPixel: TColor;
     procedure MakeSuggestions(const Term: String);
     function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String; const Strong: String = ''): Boolean;
     procedure ClampScroll;
@@ -323,6 +327,9 @@ begin
   AidsLoad;
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
   ShowXrefs := GetSetting('gui.xrefs', '1') = '1';
+  VerseLines := GetSetting('gui.verselines', '0') = '1';
+  StrongColor := GetSetting('gui.strong.color', '0') = '1';
+  StrongNums := GetSetting('gui.strong.nums', '0') = '1';
   SrchScope := Max(0, Min(ScopeLast, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
   SrchPopular := GetSetting('gui.search.popular', '1') <> '0';
   SrchAll := GetSetting('gui.search.all', '0') = '1';
@@ -1151,6 +1158,7 @@ var
     NumDone := True;
     if V = 0 then Exit;                    { text that comes before verse 1 has no number }
     SaveCur := Cur; Cur := '';
+    if VerseLines and (Length(Toks) > 0) and not (Toks[High(Toks)].Kind in [tkBreak, tkHead, tkGap]) then Push(tkBreak, '');
     Push(tkNum, IntToStr(V));
     Cur := SaveCur;
   end;
@@ -1223,6 +1231,11 @@ var
       EnsureNum;
       Push(tkWord, Decode(W));
       Toks[High(Toks)].Glue := WGlue and LastWord;
+      if StrongNums and (Cur <> '') then
+        begin
+        Push(tkSNum, StringReplace(Cur, ' ', ',', [rfReplaceAll]));
+        Toks[High(Toks)].Glue := True;
+        end;
       LastWord := True;
       Gap := False;
       end;
@@ -1568,6 +1581,15 @@ begin
         X := X + W + S_(3);
         NeedSp := True;
         end;
+      tkSNum:
+        begin
+        W := MeasureText(T.Txt, Max(S_(9), Round(FontSize * 0.6)), False, False, False);
+        if (X > 0) and (X + W > ColW) then NewLine(0);
+        R.X := Left0 + X + S_(2); R.Y := Y; R.W := W;
+        AddRun(R);
+        X := X + W + S_(2);
+        NeedSp := True;
+        end;
       tkWord:
         begin
         W := MeasureText(T.Txt, FontSize, T.Bold, T.Ital, not SearchMode);
@@ -1792,6 +1814,13 @@ begin
           Bitmap.FillRoundRectAntialias(R.X - S_(4), Y + S_(3), R.X + R.W + S_(4), Y + H - S_(5), S_(5), S_(5), Pix(Theme.AccentSoft));
         Bitmap.TextOut(R.X, Y + S_(1), R.T.Txt, Pix(Theme.Accent));
         end;
+      tkSNum:
+        begin
+        Bitmap.FontName := SansName;
+        Bitmap.FontHeight := Max(S_(9), Round(FontSize * 0.6));
+        Bitmap.FontStyle := [];
+        Bitmap.TextOut(R.X, Y + S_(4), R.T.Txt, Pix(StrongPixel));
+        end;
       tkHead:
         begin
         Bitmap.FontName := SansName;
@@ -1809,7 +1838,9 @@ begin
         if R.T.Ital then Bitmap.FontStyle := Bitmap.FontStyle + [fsItalic];
         if R.T.Mark then
           Bitmap.FillRoundRectAntialias(R.X - S_(2), Y + S_(3), R.X + R.W + S_(2), Y + H - S_(3), S_(4), S_(4), Pix(Theme.Mark));
-        if R.T.Red then C := Pix(Theme.Red) else C := Pix(Theme.Text);
+        if R.T.Red then C := Pix(Theme.Red)
+        else if StrongColor and (R.T.Strong <> '') and not SearchMode then C := Pix(StrongPixel)
+        else C := Pix(Theme.Text);
         Bitmap.TextOut(R.X, Y, R.T.Txt, C);
         if i = HoverRun then
           Bitmap.FillRect(R.X, Y + H - S_(8), R.X + R.W, Y + H - S_(8) + Max(1, S_(2)), Pix(Theme.Accent), dmSet);
@@ -2319,6 +2350,12 @@ begin
   finally
     ReleaseBib(K);
   end;
+end;
+
+{ the blue of the words with a Strong's number and of their numbers: soft, so that it does not shout }
+function TMainForm.StrongPixel: TColor;
+begin
+  if Dark then Result := RGBToColor(135, 172, 225) else Result := RGBToColor(68, 108, 170);
 end;
 
 { the verses of the last search that also have the words of a new one (an exclusion, a phrase, NEAR... all work) }
@@ -3067,7 +3104,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3215,6 +3252,9 @@ begin
        else Add('Search fallback Bible: ' + UpperCase(SearchFallbackName) + '…', '', cmFallback);
        Add('', '', 0);
        if CopyNums then Add('Copy with verse numbers: on', '', cmCopyNums) else Add('Copy with verse numbers: off', '', cmCopyNums);
+       Add(CheckMark(VerseLines) + 'Each verse on its own line', '', cmVerseLines);
+       Add(CheckMark(StrongColor) + 'Color words that have a Strong''s number', '', cmStrongColor);
+       Add(CheckMark(StrongNums) + 'Show Strong''s numbers in the text', '', cmStrongNums);
        end;
     4: begin
        Add('Keyboard shortcuts', '', cmKeys);
@@ -3341,6 +3381,14 @@ begin
       CopyNums := not CopyNums;
       PutSetting('gui.copy.numbers', IntToStr(Ord(CopyNums)));
       end;
+    cmVerseLines, cmStrongColor, cmStrongNums:
+      begin
+      if Cmd = cmVerseLines then begin VerseLines := not VerseLines; PutSetting('gui.verselines', IntToStr(Ord(VerseLines))); end
+      else if Cmd = cmStrongColor then begin StrongColor := not StrongColor; PutSetting('gui.strong.color', IntToStr(Ord(StrongColor))); end
+      else begin StrongNums := not StrongNums; PutSetting('gui.strong.nums', IntToStr(Ord(StrongNums))); end;
+      if not SearchMode then begin ClearSel; HoverRun := -1; LoadChapterToks; LayoutRuns; ClampScroll; end;
+      Redraw;
+      end;
     cmXrefs:
       begin
       ShowXrefs := not ShowXrefs;
@@ -3465,6 +3513,7 @@ begin
   case R.T.Kind of
     tkNum: Result := MeasureText(Txt, Max(S_(10), Round(FontSize * 0.62)), True, False, False);
     tkNote: Result := MeasureText(Txt, Max(S_(14), Round(FontSize * 1.0)), True, False, False);
+    tkSNum: Result := MeasureText(Txt, Max(S_(9), Round(FontSize * 0.6)), False, False, False);
     tkHead: Result := MeasureText(Txt, Max(S_(12), Round(FontSize * 0.85)), True, False, False);
   else
     Result := MeasureText(Txt, FontSize, R.T.Bold, R.T.Ital, not SearchMode);
@@ -3584,7 +3633,7 @@ begin
   for i := SelA.Run to Min(SelB.Run, High(Runs)) do
     begin
     if (Runs[i].T.Kind = tkNum) and ((not CopyNums) or ((i = SelA.Run) and (SelA.Ch > 0)) or ((i = SelB.Run) and (SelB.Ch = 0))) then Continue;
-    if Runs[i].T.Kind = tkNote then Continue;
+    if Runs[i].T.Kind in [tkNote, tkSNum] then Continue;
     T := Runs[i].T.Txt;
     C0 := 0;
     C1 := UTF8Length(T);

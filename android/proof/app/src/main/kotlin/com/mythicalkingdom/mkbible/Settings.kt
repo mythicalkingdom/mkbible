@@ -11,6 +11,9 @@ data class Look(
     val redLetters: Boolean = true,
     val copyNums: Boolean = true,     // verse numbers in copied text
     val navAtEnd: Boolean = false,    // Previous / Next only at the end of the chapter, not as a permanent bottom bar
+    val verseLines: Boolean = false,  // every verse starts on a new line
+    val strongColor: Boolean = false, // the words that carry a Strong's number are blue
+    val strongNums: Boolean = false,  // the Strong's numbers are shown after their words
 )
 
 fun loadLook(p: SharedPreferences) = Look(
@@ -21,11 +24,15 @@ fun loadLook(p: SharedPreferences) = Look(
     redLetters = p.getBoolean("redLetters", true),
     copyNums = p.getBoolean("copyNums", true),
     navAtEnd = p.getBoolean("navAtEnd", false),
+    verseLines = p.getBoolean("verseLines", false),
+    strongColor = p.getBoolean("strongColor", false),
+    strongNums = p.getBoolean("strongNums", false),
 )
 
 fun saveLook(p: SharedPreferences, l: Look) {
     p.edit().putFloat("fontSize", l.fontSize).putFloat("lineFactor", l.lineFactor).putInt("font", l.font)
-        .putInt("theme", l.theme).putBoolean("redLetters", l.redLetters).putBoolean("navAtEnd", l.navAtEnd).putBoolean("copyNums", l.copyNums).apply()
+        .putInt("theme", l.theme).putBoolean("redLetters", l.redLetters).putBoolean("navAtEnd", l.navAtEnd).putBoolean("copyNums", l.copyNums)
+        .putBoolean("verseLines", l.verseLines).putBoolean("strongColor", l.strongColor).putBoolean("strongNums", l.strongNums).apply()
 }
 
 val FONT_NAMES = listOf("Serif (system)", "Sans (system)", "Charis SIL", "Atkinson Hyperlegible")

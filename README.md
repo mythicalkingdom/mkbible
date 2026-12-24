@@ -56,6 +56,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   are underlined under the mouse, and a click opens the Greek or Hebrew dictionary entry.
 * **Notes:** footnotes (\*) and cross references (†) are marked in the text; a click opens a pop-up with the note or the
   referenced verses. View, Hide cross references (Ctrl+R) removes the † marks.
+* **Reading options** (Settings; on Android in the text settings, all off by default): each verse on its own line, words that have a
+  Strong's number in a soft blue, and the Strong's numbers shown small after their words (G26).
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.

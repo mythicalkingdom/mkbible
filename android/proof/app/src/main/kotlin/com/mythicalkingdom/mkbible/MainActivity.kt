@@ -1206,6 +1206,18 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>
                     androidx.compose.material3.Switch(look.copyNums, { onLook(look.copy(copyNums = it)) })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Each verse on its own line", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.verseLines, { onLook(look.copy(verseLines = it)) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Color words that have a Strong's number", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.strongColor, { onLook(look.copy(strongColor = it)) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show Strong's numbers in the text", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.strongNums, { onLook(look.copy(strongNums = it)) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Previous / Next only at the end of the chapter", Modifier.weight(1f))
                     androidx.compose.material3.Switch(look.navAtEnd, { onLook(look.copy(navAtEnd = it)) })
                 }

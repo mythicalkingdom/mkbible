@@ -109,11 +109,13 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
     val offsets = HashMap<Int, Int>()
     val ends = HashMap<Int, Int>()          // where the text of each verse stops (for the highlights)
     val markColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
+    val strongBlue = if (dark) Color(0xFF87ACE1) else Color(0xFF446CAA)
     val text = buildAnnotatedString {
         var italic = 0; var bold = 0; var jesus = 0; var head = 0
         var inNote = false; var noteX = false; var nb = StringBuilder(); var nrefs = ArrayList<RefLink>()
         var refOsis: String? = null; var refLabel = StringBuilder()
         var strong = 0   // number of annotations pushed for the current word (0 or 1)
+        var strongArg = ""
         var verse = 0
         var atStart = true
         var needGap = false
@@ -121,7 +123,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
         fun style() = SpanStyle(
             fontStyle = if (italic > 0) FontStyle.Italic else null,
             fontWeight = if (bold > 0 || head > 0) FontWeight.Bold else null,
-            color = if (jesus > 0 && look.redLetters) jesusRed else Color.Unspecified,
+            color = if (jesus > 0 && look.redLetters) jesusRed else if (strong > 0 && look.strongColor) strongBlue else Color.Unspecified,
             fontSize = (if (head > 0) base - 1f else base).sp,
         )
         fun gap() { if (needGap) { if (!atStart) append("\n\n"); needGap = false } }
@@ -162,7 +164,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 "S" -> { if (!atStart) append("\n\n"); atStart = true }
                 "V" -> {
                     gap()
-                    if (!atStart) append(" ")
+                    if (!atStart) append(if (look.verseLines && head == 0) "\n" else " ")
                     pendingNum = arg
                     verse = arg.toIntOrNull() ?: verse
                     offsets[verse] = length
@@ -187,8 +189,13 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 }
                 "P" -> if (!atStart) needGap = true
                 "L" -> if (!atStart) append("\n")
-                "W+" -> if (arg.isNotBlank() && strongOn) { pushStringAnnotation("strong", arg); strong = 1 }
-                "W-" -> if (strong > 0) { pop(); strong = 0 }
+                "W+" -> if (arg.isNotBlank() && strongOn) { pushStringAnnotation("strong", arg); strong = 1; strongArg = arg }
+                "W-" -> if (strong > 0) {
+                    pop(); strong = 0
+                    if (look.strongNums) withStyle(SpanStyle(fontSize = (base * 0.6f).sp, baselineShift = BaselineShift.Superscript, color = strongBlue)) {
+                        append("\u2009" + strongArg.split(' ', ',').filter { it.isNotBlank() }.joinToString(",") + "\u2009")
+                    }
+                }
                 "I+" -> italic++
                 "I-" -> if (italic > 0) italic--
                 "B+" -> bold++
