@@ -73,6 +73,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   phone's back button steps back through them, and the menu shows Back and Forward.
 * **Word study:** tap a word with a Strong's number, then Word study: how many verses use the original word (Old and New Testament),
   what it is translated with in this version and how often, and its dictionary entry (versions without Strong's numbers have none).
+* **Commentary on a verse (Android):** tap a verse number, then the name of an installed commentary to read what it says about that verse
+  (a commentary entry often covers several verses; Open in a tab shows the whole book).
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.

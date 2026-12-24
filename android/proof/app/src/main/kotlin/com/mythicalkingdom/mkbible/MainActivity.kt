@@ -169,6 +169,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
     var aidsScreen by remember { mutableStateOf(false) }
     var plansScreen by remember { mutableStateOf(false) }
+    var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
     var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
@@ -605,11 +606,47 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show(); verseMenu = 0
                     }) { Text("Copy verse") }
                     TextButton({ compareVerse = v; verseMenu = 0 }) { Text("Compare in all versions\u2026") }
+                    if (comms.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Commentary on this verse:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
+                        for (m in comms) Text(m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; commentFor = m to v }.padding(vertical = 10.dp),
+                            fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    }
                     if (others.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Open in a new tab in:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
                         for (m in others) Text(if (m.kind == KIND_COMMENTARY) m.label + "  (commentary)" else m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
                             fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            })
+    }
+    commentFor?.let { (cm, v) ->
+        // the commentary's entry for the verse; a commentary has no entry for every verse, so the nearest one before it is shown
+        val found = remember(cm, v, book, chap) {
+            val ob = bibleFor(cm.name)
+            val k = (ob?.books?.indexOfFirst { it.osis == b.osis } ?: -1) + 1
+            var text = ""
+            var at = v
+            if (ob != null && k > 0 && chap <= ob.books[k - 1].chapters) {
+                while (at >= 1) {
+                    text = cleanForCopy(ob.verseText(k, chap, at), false).trim()
+                    if (text.isNotEmpty()) break
+                    at--
+                }
+            }
+            text to at
+        }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { commentFor = null },
+            confirmButton = { TextButton({ commentFor = null }) { Text("Close") } },
+            dismissButton = { TextButton({ commentFor = null; openVerseIn(cm, b, chap, v) }) { Text("Open in a tab") } },
+            title = { Text("${cm.label}\n${b.name} $chap:$v", fontSize = 17.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (found.first.isEmpty()) Text("This commentary has nothing on this verse.", fontSize = 15.sp)
+                    else {
+                        if (found.second != v) Text("(the entry that begins at verse ${found.second})", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(found.first, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             })
