@@ -14,7 +14,7 @@ Implementation
 Uses SysUtils, Classes, Zipper;
 
 Function UnzipTo(Const ZipFile, Dir: AnsiString): Boolean;
-  Var U: TUnZipper;
+  Var U: TUnZipper; L: TStringList; I: Integer; N: String;
   Begin
   Result := False;
   If Not ForceDirectories(Dir) Then Exit;
@@ -23,7 +23,19 @@ Function UnzipTo(Const ZipFile, Dir: AnsiString): Boolean;
     Try
       U.FileName := ZipFile;
       U.OutputPath := Dir;
-      U.UnZipAllFiles;
+      { only the files: a folder entry in the zip (epubs have them) cannot be made as a file }
+      U.Examine;
+      L := TStringList.Create;
+      Try
+        For I := 0 To U.Entries.Count - 1 Do
+          Begin
+          N := U.Entries[I].ArchiveFileName;
+          If (N <> '') And (N[Length(N)] <> '/') Then L.Add(N);
+          End;
+        U.UnZipFiles(L);
+      Finally
+        L.Free;
+      End;
       Result := True;
     Except
       Result := False;
