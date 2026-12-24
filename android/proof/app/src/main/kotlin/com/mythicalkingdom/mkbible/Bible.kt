@@ -99,7 +99,7 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
 
 /** Turns the events of one chapter (see MkpToEvents) into styled text, with a tappable marker for each note. */
 fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolean, look: Look, dark: Boolean, strongOn: Boolean = true,
-                  marks: Map<Int, Aid> = emptyMap()): ChapterView {
+                  marks: Map<Int, Aid> = emptyMap(), original: (String) -> String = { "" }): ChapterView {
     val base = look.fontSize
     val jesusRed = if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E)
     val numColor = if (dark) Color(0xFFC8B88A) else Color(0xFF6B5B3E)
@@ -117,6 +117,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
         var refOsis: String? = null; var refLabel = StringBuilder()
         var strong = 0   // number of annotations pushed for the current word (0 or 1)
         var strongArg = ""
+        var lastOrig = ""      // the numbers of the last word that got its original word shown (a phrase of several words shows it once)
         var verse = 0
         var atStart = true
         var needGap = false
@@ -188,6 +189,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                         pendingNum = null
                     }
                     withStyle(style()) { append(arg) }
+                    if (strong == 0 && arg.isNotBlank() && arg.any { it.isLetterOrDigit() }) lastOrig = ""
                     if (head == 0 && !sec) ends[verse] = length
                     atStart = false
                 }
@@ -202,6 +204,10 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
                 "W+" -> if (arg.isNotBlank() && strongOn) { pushStringAnnotation("strong", arg); strong = 1; strongArg = arg }
                 "W-" -> if (strong > 0) {
                     pop(); strong = 0
+                    if (look.original && strongArg != lastOrig) original(strongArg).takeIf { it.isNotEmpty() }?.let { o ->
+                        withStyle(SpanStyle(fontSize = (base * 0.78f).sp, color = strongBlue)) { append("\u2009" + o + "\u2009") }
+                        lastOrig = strongArg
+                    }
                     if (look.strongNums) withStyle(SpanStyle(fontSize = (base * 0.6f).sp, baselineShift = BaselineShift.Superscript, color = strongBlue)) {
                         append("\u2009" + strongArg.split(' ', ',').filter { it.isNotBlank() }.joinToString(",") + "\u2009")
                     }

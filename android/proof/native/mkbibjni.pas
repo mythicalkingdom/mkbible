@@ -21,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache;
+  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache, mkbibinter;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -341,6 +341,23 @@ begin
   end;
 end;
 
+{ the original word of an entry (Greek or Hebrew letters), a tab, its transliteration: for the interlinear display }
+function DictOrth(Env: PJNIEnv; Cls: jclass; H: jlong; Key: jstring): jstring; cdecl;
+var D: AbsDictPtr; Idx: LongInt; L, T: String;
+begin
+  Result := Ret(Env, '');
+  try
+    D := AbsDictPtr(PtrUInt(H));
+    Idx := D^.FindKey(JStr(Env, Key));
+    if Idx > 0 then
+    begin
+      StrongsOrth(D^.GetEntryAt(Idx), L, T);
+      Result := Ret(Env, L + #9 + T);
+    end;
+  except
+  end;
+end;
+
 function DictCount(Env: PJNIEnv; Cls: jclass; H: jlong): jint; cdecl;
 begin
   Result := 0;
@@ -404,6 +421,7 @@ exports
   DictOpen name 'Java_com_mythicalkingdom_mkbible_Native_dictOpen',
   DictClose name 'Java_com_mythicalkingdom_mkbible_Native_dictClose',
   DictEntry name 'Java_com_mythicalkingdom_mkbible_Native_dictEntry',
+  DictOrth name 'Java_com_mythicalkingdom_mkbible_Native_dictOrth',
   Open name 'Java_com_mythicalkingdom_mkbible_Native_open',
   Close name 'Java_com_mythicalkingdom_mkbible_Native_close',
   Info name 'Java_com_mythicalkingdom_mkbible_Native_info',

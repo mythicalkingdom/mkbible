@@ -288,12 +288,28 @@ class ModuleStore(private val root: File) {
 class Lexicons(private val store: ModuleStore, private val prefs: android.content.SharedPreferences) {
     private val handles = HashMap<String, Long>()
 
-    @Synchronized fun reset() { handles.values.forEach { if (it != 0L) Native.dictClose(it) }; handles.clear() }
+    @Synchronized fun reset() { handles.values.forEach { if (it != 0L) Native.dictClose(it) }; handles.clear(); orthCache.clear() }
 
     fun choices(feature: String) = store.lexiconChoices(feature)
     /** The conf file name in use for a kind, as shown in the settings. */
     fun current(feature: String): String? = store.lexiconConf(feature, prefs.getString("lex$feature", null))?.let { java.io.File(it).name }
     fun choose(feature: String, confName: String) { prefs.edit().putString("lex$feature", confName).apply(); reset() }
+
+    private val orthCache = HashMap<String, String>()
+    /** The original word of a Strong's number (the first one or two of "G3588 G2424"), "" when there is none or no dictionary. */
+    @Synchronized fun original(numbers: String): String {
+        val out = ArrayList<String>()
+        for (key in numbers.split(' ', ',').filter { it.isNotBlank() }) {
+            val l = orthCache.getOrPut(key) {
+                val feature = if (key.first().uppercaseChar() == 'G') "GreekDef" else "HebrewDef"
+                val h = handles.getOrPut(feature) { store.lexiconConf(feature, prefs.getString("lex$feature", null))?.let { Native.dictOpen(it) } ?: 0L }
+                if (h == 0L) "" else Native.dictOrth(h, key).substringBefore('\t')
+            }
+            if (l.isNotEmpty()) out.add(l)
+            if (out.size >= 2) break
+        }
+        return out.joinToString(" ")
+    }
 
     /** Entry text, or null when no dictionary is installed for that language. Empty string: not in the dictionary. */
     @Synchronized fun entry(key: String): String? {

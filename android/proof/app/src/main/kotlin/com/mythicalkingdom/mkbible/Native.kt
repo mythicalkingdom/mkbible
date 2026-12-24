@@ -17,6 +17,7 @@ object Native {
     external fun dictOpen(conf: String): Long
     external fun dictClose(h: Long)
     external fun dictEntry(h: Long, key: String): String
+    external fun dictOrth(h: Long, key: String): String
     external fun dictCount(h: Long): Int
     external fun dictKeyAt(h: Long, i: Int): String
     external fun dictTextAt(h: Long, i: Int): String

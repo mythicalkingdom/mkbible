@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
@@ -20,6 +20,7 @@ type
     NoteX: Boolean;          { tkNote: a cross reference note }
     Ref: Integer;            { verse number, or the index of a search hit }
     Col: Integer;            { the column of a parallel view (0 the version of the tab) }
+    Sub: Boolean;            { interlinear: the original word is shown under this word (the first word of a phrase with one number) }
   end;
   TRun = record
     X, Y, W: Integer;
@@ -92,6 +93,9 @@ type
     VerseLines: Boolean;      { every verse starts on a new line }
     StrongColor: Boolean;     { the words that carry a Strong's number are in blue }
     StrongNums: Boolean;      { the Strong's numbers are shown after their words }
+    Interlinear: Boolean;     { the original word (Greek, Hebrew) under each word that has a Strong's number }
+    InterTrans: Boolean;      { with its transliteration }
+    InterCache: TStringList;  { 'G26' -> 'ἀγάπη' + tab + 'agapē' }
     MenuTitles: array of String;
     MenuRects: array of TRect;
     MenuOpen, MenuHover, DropHover: Integer;
@@ -239,6 +243,7 @@ type
     function ParallelOn: Boolean;
     procedure LoadParallelToks;
     function StrongPixel: TColor;
+    function InterOf(const Strong: String; out Lemma, Trans: String): Boolean;
     procedure MakeSuggestions(const Term: String);
     function KjvFallback(const Term: String; Multi: Boolean; const Items: TFindItems; B1, B2: Integer; out KName: String; const Strong: String = ''): Boolean;
     procedure ClampScroll;
@@ -341,6 +346,9 @@ begin
   TokBib := nil; TokCol := 0;
   StrongColor := GetSetting('gui.strong.color', '0') = '1';
   StrongNums := GetSetting('gui.strong.nums', '0') = '1';
+  Interlinear := GetSetting('gui.inter', '0') = '1';
+  InterTrans := GetSetting('gui.inter.trans', '0') = '1';
+  InterCache := TStringList.Create; InterCache.Sorted := True; InterCache.Duplicates := dupIgnore;
   SrchScope := Max(0, Min(ScopeLast, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
   SrchPopular := GetSetting('gui.search.popular', '1') <> '0';
   SrchAll := GetSetting('gui.search.all', '0') = '1';
@@ -1632,7 +1640,9 @@ var
   T: TTok;
   Lines: Integer;
   NeedSp, PendHard: Boolean;
-  Par: Boolean;
+  Par, InterOn: Boolean;
+  SubSz, SubH, CW: Integer;
+  Lem, Trn, PrevStrong: String;
   NCol, ColGap, BaseLeft, CurCol, RowVerse, RowY, RowBottom: Integer;
 
   procedure NewLine(Extra: Integer);
@@ -1671,8 +1681,17 @@ begin
     if ColW < S_(200) then ColW := S_(200);
     Left0 := (Pane.Width - ColW) div 2;
     end;
+  PrevStrong := '';
   CurCol := 0; RowVerse := -2; RowY := S_(34); RowBottom := 0;
   LineH := Round(FontSize * 1.7);
+  InterOn := Interlinear and not SearchMode;
+  SubSz := Max(S_(9), Round(FontSize * 0.62));
+  SubH := 0;
+  if InterOn then
+    begin
+    SubH := Round(SubSz * 1.4) * (1 + Ord(InterTrans));
+    LineH := LineH + SubH;
+    end;
   NumSz := Max(S_(10), Round(FontSize * 0.62));
   HeadSz := Max(S_(12), Round(FontSize * 0.85));
   Sp := MeasureText(' ', FontSize, False, False, not SearchMode);
@@ -1727,13 +1746,22 @@ begin
       tkWord:
         begin
         W := MeasureText(T.Txt, FontSize, T.Bold, T.Ital, not SearchMode);
+        CW := W;
+        R.T.Sub := False;
+        if InterOn and (T.Strong <> '') and (T.Strong <> PrevStrong) and InterOf(T.Strong, Lem, Trn) then
+          begin
+          R.T.Sub := True;
+          CW := Max(W, MeasureText(Lem, SubSz, False, False, False));
+          if InterTrans then CW := Max(CW, MeasureText(Trn, SubSz, False, True, False));
+          end;
         if T.Glue and (X > 0) then
           { punctuation stays with the word before it }
-        else if (X > 0) and NeedSp and (X + Sp + W > ColW) then NewLine(0)
+        else if (X > 0) and NeedSp and (X + Sp + CW > ColW) then NewLine(0)
         else if NeedSp then X := X + Sp;
         R.X := Left0 + X; R.Y := Y; R.W := W;
         AddRun(R);
-        X := X + W;
+        PrevStrong := T.Strong;
+        X := X + CW;
         NeedSp := True;
         end;
       tkHead:
@@ -1861,6 +1889,7 @@ var
   C: TBGRAPixel;
   Th: Integer;
   Tips: array of String;
+  InterL, InterT: String;
 begin
   Bitmap.Fill(Pix(Theme.Bg));
   Bitmap.FontQuality := fqFineAntialiasing;
@@ -1974,6 +2003,23 @@ begin
         if R.T.Ital then Bitmap.FontStyle := Bitmap.FontStyle + [fsItalic];
         if R.T.Mark then
           Bitmap.FillRoundRectAntialias(R.X - S_(2), Y + S_(3), R.X + R.W + S_(2), Y + H - S_(3), S_(4), S_(4), Pix(Theme.Mark));
+        if Interlinear and (not SearchMode) and R.T.Sub and InterOf(R.T.Strong, InterL, InterT) then
+          begin
+          Bitmap.FontName := SansName;
+          Bitmap.FontHeight := Max(S_(9), Round(FontSize * 0.62));
+          Bitmap.FontStyle := [];
+          Bitmap.TextOut(R.X, Y + Round(FontSize * 1.3), InterL, Pix(StrongPixel));
+          if InterTrans then
+            begin
+            Bitmap.FontStyle := [fsItalic];
+            Bitmap.TextOut(R.X, Y + Round(FontSize * 1.3) + Round(Max(S_(9), Round(FontSize * 0.62)) * 1.4), InterT, Pix(Theme.Muted));
+            end;
+          if SearchMode then Bitmap.FontName := SansName else Bitmap.FontName := SerifName;
+          Bitmap.FontHeight := FontSize;
+          Bitmap.FontStyle := [];
+          if R.T.Bold then Bitmap.FontStyle := Bitmap.FontStyle + [fsBold];
+          if R.T.Ital then Bitmap.FontStyle := Bitmap.FontStyle + [fsItalic];
+          end;
         if R.T.Red then C := Pix(Theme.Red)
         else if StrongColor and (R.T.Strong <> '') and not SearchMode then C := Pix(StrongPixel)
         else C := Pix(Theme.Text);
@@ -2486,6 +2532,50 @@ begin
   finally
     ReleaseBib(K);
   end;
+end;
+
+{ the original word of the first Strong's number of a word (cached): Lemma and Trans can be empty }
+function TMainForm.InterOf(const Strong: String; out Lemma, Trans: String): Boolean;
+var
+  Key, Nums, One, Raw, L, T: String;
+  Idx, P: Integer;
+  D: AbsDictPtr;
+  Got: Boolean;
+begin
+  Lemma := ''; Trans := '';
+  Result := False;
+  Nums := Strong;
+  while Nums <> '' do
+    begin
+    P := Pos(' ', Nums);
+    if P = 0 then begin One := Nums; Nums := ''; end else begin One := Copy(Nums, 1, P - 1); Delete(Nums, 1, P); end;
+    if One = '' then Continue;
+    Key := One;
+    Idx := InterCache.IndexOfName(Key);
+    if Idx < 0 then
+      begin
+      L := ''; T := '';
+      if UpCase(Key[1]) = 'G' then begin Got := OpenDict(DictG, DictGSpec, 'gui.strongs.greek', 'GreekDef'); D := DictG; end
+      else begin Got := OpenDict(DictH, DictHSpec, 'gui.strongs.hebrew', 'HebrewDef'); D := DictH; end;
+      if Got then
+        begin
+        P := D^.FindKey(Key);
+        if P > 0 then begin Raw := D^.GetEntryAt(P); StrongsOrth(Raw, L, T); end;
+        end;
+      InterCache.Add(Key + '=' + L + #9 + T);
+      Idx := InterCache.IndexOfName(Key);
+      end;
+    Raw := InterCache.ValueFromIndex[Idx];
+    P := Pos(#9, Raw);
+    L := Copy(Raw, 1, P - 1); T := Copy(Raw, P + 1, MaxInt);
+    if L <> '' then
+      begin
+      if Lemma <> '' then begin Lemma := Lemma + ' '; Trans := Trans + ' '; end;
+      Lemma := Lemma + L; Trans := Trans + T;
+      Result := True;
+      end;
+    if Pos(' ', Lemma) > 0 then Break;      { two original words are enough }
+    end;
 end;
 
 { the blue of the words with a Strong's number and of their numbers: soft, so that it does not shout }
@@ -3248,7 +3338,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3402,6 +3492,8 @@ begin
        Add(CheckMark(VerseLines) + 'Each verse on its own line', '', cmVerseLines);
        Add(CheckMark(StrongColor) + 'Color words that have a Strong''s number', '', cmStrongColor);
        Add(CheckMark(StrongNums) + 'Show Strong''s numbers in the text', '', cmStrongNums);
+       Add(CheckMark(Interlinear) + 'Interlinear: the original words under the text', '', cmInter);
+       if Interlinear then Add(CheckMark(InterTrans) + 'Interlinear with transliteration', '', cmInterTr);
        end;
     4: begin
        Add('Keyboard shortcuts', '', cmKeys);
@@ -3527,6 +3619,13 @@ begin
       begin
       CopyNums := not CopyNums;
       PutSetting('gui.copy.numbers', IntToStr(Ord(CopyNums)));
+      end;
+    cmInter, cmInterTr:
+      begin
+      if Cmd = cmInter then begin Interlinear := not Interlinear; PutSetting('gui.inter', IntToStr(Ord(Interlinear))); end
+      else begin InterTrans := not InterTrans; PutSetting('gui.inter.trans', IntToStr(Ord(InterTrans))); end;
+      if not SearchMode then begin ClearSel; HoverRun := -1; LoadChapterToks; LayoutRuns; ClampScroll; end;
+      Redraw;
       end;
     cmParAdd: begin ModMode := 3; ShowModList; end;
     cmParClear:

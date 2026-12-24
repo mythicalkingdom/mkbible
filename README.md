@@ -59,6 +59,10 @@ numbers, and light and dark themes. It opens the module formats directly, so the
 * **Parallel versions:** View, Add a parallel version... shows a second (and a third) version beside the one of the tab, verse
   by verse in rows so that the same verse is always at the same height. View, Remove the parallel versions ends it;
   it is remembered. Headings come from the first version only.
+* **Interlinear:** Settings, Interlinear puts the original word (Greek or Hebrew, with its transliteration if you like) under each
+  English word that has a Strong's number, in a module that carries them (the Sword KJV): a phrase with one number gets it once.
+  It is the Strong's dictionary's word for the number, not a separate Greek or Hebrew text. On Android the original word follows the
+  English word in small type (a setting in the text settings). Both need the Strong's dictionaries.
 * **Reading options** (Settings; on Android in the text settings, all off by default): each verse on its own line, words that have a
   Strong's number in a soft blue, and the Strong's numbers shown small after their words (G26).
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).

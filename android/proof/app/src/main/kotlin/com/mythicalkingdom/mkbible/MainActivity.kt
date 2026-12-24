@@ -319,7 +319,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             if (extras.isNotEmpty()) src = mergeParallel(src, extras)
         }
         val v = renderChapter(src, bible, showFoot, showXref, look, dark, strongOn,
-            if (bible.commentary) emptyMap() else aids.chapter(b.osis, chap))
+            if (bible.commentary) emptyMap() else aids.chapter(b.osis, chap), if (look.original) { n -> lexicons.original(n) } else { _ -> "" })
         if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
     }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
@@ -1248,6 +1248,10 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Color words that have a Strong's number", Modifier.weight(1f))
                     androidx.compose.material3.Switch(look.strongColor, { onLook(look.copy(strongColor = it)) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show the original Greek or Hebrew word after the words (needs the Strong's dictionaries)", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.original, { onLook(look.copy(original = it)) })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Show Strong's numbers in the text", Modifier.weight(1f))
