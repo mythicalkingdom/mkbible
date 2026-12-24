@@ -45,12 +45,14 @@ procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const L
   { cross references: each one shows its verse text and two links, to go there in this tab or to open it in a new tab }
 procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
   { all bookmarks, highlights and notes: go to one, remove it, export and import them }
+procedure CompareDialog(Owner: TForm; const Th: TTheme; const Title: String; const Names, Texts: array of String);
+  { one verse in every version: the name of the version and its text }
 procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
   { the reading plans: choose one, see what to read next, tick the days off }
 
 implementation
 
-uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst, Clipbrd;
 
 {$I logo.inc}
 
@@ -109,6 +111,7 @@ type
     FrWhat: String;
     RefOpen: TRefOpenEvent;
     RefB, RefC, RefV: array of Integer;
+    CmpText: String;
     PlBib: AbsBibPtr;
     PlGo: TRefOpenEvent;
     PlDays: TPlanDays;
@@ -116,6 +119,7 @@ type
     PlHead, PlNext, PlDesc: TLabel;
     PlList, PlChaps: TListBox;
     PlBtns: array of TBCButton;
+    procedure CmpCopy(Sender: TObject);
     procedure PlShow;
     procedure PlFill;
     procedure PlPickPlan(Sender: TObject);
@@ -1487,6 +1491,49 @@ begin
     MakeBtn(D, 'Import…', 370, 504, 110, False, @D.AiImport, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.AiFill;
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- one verse in every version }
+
+procedure TDlg.CmpCopy(Sender: TObject);
+begin
+  Clipboard.AsText := CmpText;
+end;
+
+procedure CompareDialog(Owner: TForm; const Th: TTheme; const Title: String; const Names, Texts: array of String);
+var
+  D: TDlg;
+  M: TMemo;
+  i: Integer;
+begin
+  D := NewDlg(Owner, Th, 'Compare versions', 780, 560);
+  try
+    MakeLabel(D, Title, 20, 16, 13, True, Th.Text);
+    MakeLabel(D, IntToStr(Length(Names)) + ' versions', 20, 42, 10, False, Th.Muted);
+    M := TMemo.Create(D);
+    M.Parent := D;
+    M.SetBounds(S_(20), S_(68), S_(740), S_(420));
+    M.ReadOnly := True;
+    M.WordWrap := True;
+    M.ScrollBars := ssVertical;
+    M.BorderStyle := bsNone;
+    M.Color := Th.Panel;
+    M.Font.Color := Th.Text;
+    M.Font.Size := 11;
+    D.CmpText := Title + LineEnding + LineEnding;
+    for i := 0 to High(Names) do
+      begin
+      M.Lines.Add(Names[i]);
+      M.Lines.Add(Texts[i]);
+      M.Lines.Add('');
+      D.CmpText := D.CmpText + Names[i] + ': ' + Texts[i] + LineEnding;
+      end;
+    MakeBtn(D, 'Copy all', 20, 504, 110, True, @D.CmpCopy, 0);
+    MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.ShowModal;
   finally
     D.Free;

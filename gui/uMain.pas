@@ -272,6 +272,7 @@ type
     procedure ShowPaneMenu(X, Y: Integer);
     procedure MenuNewTabHere(Sender: TObject);
     procedure MenuOtherVersion(Sender: TObject);
+    procedure MenuCompare(Sender: TObject);
     procedure MenuBookmark(Sender: TObject);
     procedure MenuHighlight(Sender: TObject);
     procedure MenuNote(Sender: TObject);
@@ -475,6 +476,7 @@ begin
         'modules': DoCommand(41);
         'aids': DoCommand(42);
         'plans': DoCommand(51);
+        'compare': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuCompare(nil); end;
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
         'keys': DoCommand(10);
       end;
@@ -2133,6 +2135,10 @@ begin
   Mi.OnClick := @MenuOtherVersion;
   PaneMenu.Items.Add(Mi);
   Mi := TMenuItem.Create(PaneMenu);
+  Mi.Caption := 'Compare this verse in all versions…';
+  Mi.OnClick := @MenuCompare;
+  PaneMenu.Items.Add(Mi);
+  Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := '-';
   PaneMenu.Items.Add(Mi);
   Osis := Bib^.GetBookOSIS(PendB);
@@ -2170,6 +2176,53 @@ end;
 procedure TMainForm.MenuNewTabHere(Sender: TObject);
 begin
   NewTab(ModSpec, PendB, PendC, PendV, 0, True);
+end;
+
+{ the verse in every version of the module folders }
+procedure TMainForm.MenuCompare(Sender: TObject);
+var
+  Paths: TStringArray;
+  Arr: TModEntries;
+  Names, Texts: array of String;
+  i, k, B2: Integer;
+  K2: AbsBibPtr;
+  Osis, T: String;
+begin
+  if Bib = nil then Exit;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  Screen.Cursor := crHourGlass;
+  try
+    for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+    Osis := Bib^.GetBookOSIS(PendB);
+    SetLength(Names, 0); SetLength(Texts, 0);
+    for i := 0 to High(Arr) do
+      begin
+      for k := 0 to High(Names) do
+        if Names[k] = UpperCase(ModuleBaseName(Arr[i].Spec)) then Break;
+      if (Length(Names) > 0) and (k <= High(Names)) and (Names[k] = UpperCase(ModuleBaseName(Arr[i].Spec))) then Continue;      { the same module in two folders }
+      K2 := AcquireBib(Arr[i].Spec);
+      if K2 = nil then Continue;
+      try
+        B2 := 0;
+        for k := 1 to K2^.GetBookCount do
+          if SameText(K2^.GetBookOSIS(k), Osis) then begin B2 := k; Break; end;
+        if (B2 = 0) or (PendC > K2^.GetChapterCount(B2)) or (PendV > K2^.GetVerseCount(B2, PendC)) then Continue;
+        if not K2^.SetRef(B2, PendC, PendV) then Continue;
+        T := Trim(K2^.GetVerseText);
+        if Copy(T, 1, 2) = #$C2#$B6 then T := Trim(Copy(T, 3, MaxInt));
+        if T = '' then Continue;
+        SetLength(Names, Length(Names) + 1); SetLength(Texts, Length(Texts) + 1);
+        Names[High(Names)] := UpperCase(ModuleBaseName(Arr[i].Spec));
+        Texts[High(Texts)] := T;
+      finally
+        ReleaseBib(K2);
+      end;
+      end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  CompareDialog(Self, Theme, Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV), Names, Texts);
 end;
 
 procedure TMainForm.MenuOtherVersion(Sender: TObject);

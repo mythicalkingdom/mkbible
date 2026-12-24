@@ -169,6 +169,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
     var aidsScreen by remember { mutableStateOf(false) }
     var plansScreen by remember { mutableStateOf(false) }
+    var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
     var verseMenu by remember { mutableIntStateOf(0) }               // verse whose number was tapped, 0 = none
     val lexicons = remember { Lexicons(store, prefs) }
@@ -578,11 +579,40 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         clipboard.setText(AnnotatedString("${b.name} $chap:$v (${bible.name})\n" + bible.verseText(book, chap, v)))
                         Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show(); verseMenu = 0
                     }) { Text("Copy verse") }
+                    TextButton({ compareVerse = v; verseMenu = 0 }) { Text("Compare in all versions\u2026") }
                     if (others.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Open in a new tab in:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
                         for (m in others) Text(if (m.kind == KIND_COMMENTARY) m.label + "  (commentary)" else m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
                             fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            })
+    }
+    if (compareVerse > 0) {
+        val v = compareVerse
+        val rows = remember(v, book, chap, mods) {
+            mods.mapNotNull { mo ->
+                val ob = bibleFor(mo.name) ?: return@mapNotNull null
+                val k = ob.books.indexOfFirst { it.osis == b.osis } + 1
+                if (k == 0 || chap > ob.books[k - 1].chapters) return@mapNotNull null
+                val t = ob.verseText(k, chap, v).trimStart('\u00B6', ' ').trim()
+                if (t.isEmpty()) null else Triple(mo, mo.label, t)
+            }
+        }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { compareVerse = 0 },
+            confirmButton = { TextButton({ compareVerse = 0 }) { Text("Close") } },
+            dismissButton = { TextButton({
+                clipboard.setText(AnnotatedString("${b.name} $chap:$v\n" + rows.joinToString("\n") { it.second + ": " + it.third }))
+                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy all") } },
+            title = { Text("${b.name} $chap:$v", fontSize = 18.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((mo, label, t) in rows) {
+                        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp).clickable { compareVerse = 0; openVerseIn(mo, b, chap, v) })
+                        Text(t, fontSize = 15.sp)
                     }
                 }
             })

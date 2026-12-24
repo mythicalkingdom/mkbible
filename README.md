@@ -67,6 +67,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   Strong's number in a soft blue, and the Strong's numbers shown small after their words (G26).
 * **Reading plans:** View, Reading plans... (the same plans as the Android app): pick one, see what to read next, double-click a
   chapter to read it, tick the days off; it tells you when you are behind and can start again from today.
+* **Compare verses:** right-click a verse, Compare this verse in all versions... shows it in every installed version, one under the other,
+  and copies them all. On Android tap a verse number, Compare in all versions (tap a version's name to open the verse in it).
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.
