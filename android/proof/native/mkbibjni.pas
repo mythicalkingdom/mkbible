@@ -21,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache, mkbibinter;
+  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache, mkbibinter, mkbibword;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -341,6 +341,16 @@ begin
   end;
 end;
 
+{ the use of a Strong's number in a Bible and how it is translated (see StudyText in mkbibword) }
+function StudyWordJ(Env: PJNIEnv; Cls: jclass; H: jlong; Num: jstring): jstring; cdecl;
+begin
+  Result := Ret(Env, '');
+  try
+    Result := Ret(Env, StudyText(AbsBibPtr(PtrUInt(H)), JStr(Env, Num), 30));
+  except
+  end;
+end;
+
 { the original word of an entry (Greek or Hebrew letters), a tab, its transliteration: for the interlinear display }
 function DictOrth(Env: PJNIEnv; Cls: jclass; H: jlong; Key: jstring): jstring; cdecl;
 var D: AbsDictPtr; Idx: LongInt; L, T: String;
@@ -422,6 +432,7 @@ exports
   DictClose name 'Java_com_mythicalkingdom_mkbible_Native_dictClose',
   DictEntry name 'Java_com_mythicalkingdom_mkbible_Native_dictEntry',
   DictOrth name 'Java_com_mythicalkingdom_mkbible_Native_dictOrth',
+  StudyWordJ name 'Java_com_mythicalkingdom_mkbible_Native_studyWord',
   Open name 'Java_com_mythicalkingdom_mkbible_Native_open',
   Close name 'Java_com_mythicalkingdom_mkbible_Native_close',
   Info name 'Java_com_mythicalkingdom_mkbible_Native_info',

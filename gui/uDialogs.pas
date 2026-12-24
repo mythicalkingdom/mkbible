@@ -19,8 +19,11 @@ type
   TStrongFindEvent = procedure(const Num: String) of object;
 
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint;
-  const Nums: String = ''; OnFind: TStrongFindEvent = nil);
-  { a Strong's entry; with Nums ('G26 H1254') and OnFind a button for each number finds the verses that have it }
+  const Nums: String = ''; OnFind: TStrongFindEvent = nil; OnStudy: TStrongFindEvent = nil);
+  { a Strong's entry; with Nums ('G26 H1254') and OnFind a button for each number finds the verses that have it;
+    OnStudy adds a Word study button for the first number }
+procedure WordStudyDialog(Owner: TForm; const Th: TTheme; const Title, Body, Num: String; OnFind: TStrongFindEvent);
+  { the word study: the use of a Strong's number, how it is translated and its dictionary entry }
 function DownloadDialog(Owner: TForm; const Th: TTheme): Boolean;
   { the module download list; True if something was installed }
 function FirstRunDialog(Owner: TForm; const Th: TTheme; out FirstBible: String): Boolean;
@@ -60,7 +63,7 @@ type
   TDlg = class(TForm)
   public
     Th: TTheme;
-    FindEv: TStrongFindEvent;
+    FindEv, StudyEv: TStrongFindEvent;
     List: TListBox;
     Filter: TEdit;
     Preview: TLabel;
@@ -184,6 +187,7 @@ type
     procedure PopupClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure CloseClick(Sender: TObject);
     procedure FindNumClick(Sender: TObject);
+    procedure StudyNumClick(Sender: TObject);
     procedure OkClick(Sender: TObject);
     procedure CancelClick(Sender: TObject);
   end;
@@ -544,6 +548,15 @@ begin
   Close;
 end;
 
+procedure TDlg.StudyNumClick(Sender: TObject);
+var N: String; Ev: TStrongFindEvent;
+begin
+  N := TControl(Sender).Hint;
+  Ev := StudyEv;
+  Close;
+  if Assigned(Ev) then Ev(N);
+end;
+
 procedure TDlg.FindNumClick(Sender: TObject);
 var N: String; Ev: TStrongFindEvent;
 begin
@@ -554,7 +567,7 @@ begin
 end;
 
 procedure StrongsPopup(Owner: TForm; const Th: TTheme; const Title, Body: String; Pt: TPoint;
-  const Nums: String; OnFind: TStrongFindEvent);
+  const Nums: String; OnFind: TStrongFindEvent; OnStudy: TStrongFindEvent);
 var
   NL: TStringList;
   k, X: Integer;
@@ -625,7 +638,7 @@ begin
     try
       NL.Delimiter := ' '; NL.StrictDelimiter := True; NL.DelimitedText := Trim(Nums);
       X := S_(18);
-      for k := 0 to Min(NL.Count, 3) - 1 do
+      for k := 0 to Min(NL.Count, 2) - 1 do
         if NL[k] <> '' then
         begin
           FB := TBCButton.Create(F);
@@ -636,6 +649,17 @@ begin
           StyleBtn(FB, Th, True);
           FB.OnClick := @F.FindNumClick;
           Inc(X, S_(108));
+        end;
+      if Assigned(OnStudy) and (NL.Count > 0) and (NL[0] <> '') then
+        begin
+        F.StudyEv := OnStudy;
+        FB := TBCButton.Create(F);
+        FB.Parent := Inner;
+        FB.Caption := 'Word study';
+        FB.Hint := NL[0];
+        FB.SetBounds(X, H - S_(52), S_(108), S_(34));
+        StyleBtn(FB, Th, True);
+        FB.OnClick := @F.StudyNumClick;
         end;
     finally
       NL.Free;
@@ -1491,6 +1515,34 @@ begin
     MakeBtn(D, 'Import…', 370, 504, 110, False, @D.AiImport, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.AiFill;
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure WordStudyDialog(Owner: TForm; const Th: TTheme; const Title, Body, Num: String; OnFind: TStrongFindEvent);
+var
+  D: TDlg;
+  M: TMemo;
+begin
+  D := NewDlg(Owner, Th, 'Word study', 700, 560);
+  try
+    D.FindEv := OnFind;
+    MakeLabel(D, Title, 20, 16, 13, True, Th.Accent);
+    M := TMemo.Create(D);
+    M.Parent := D;
+    M.SetBounds(S_(20), S_(52), S_(660), S_(436));
+    M.ReadOnly := True;
+    M.WordWrap := True;
+    M.ScrollBars := ssVertical;
+    M.BorderStyle := bsNone;
+    M.Color := Th.Panel;
+    M.Font.Color := Th.Text;
+    M.Font.Size := 11;
+    M.Text := Body;
+    MakeBtn(D, 'Find the verses', 20, 504, 160, True, @D.FindNumClick, 0).Hint := Num;
+    MakeBtn(D, 'Close', 576, 504, 104, False, nil, mrCancel);
     D.ShowModal;
   finally
     D.Free;

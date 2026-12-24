@@ -71,6 +71,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   and copies them all. On Android tap a verse number, Compare in all versions (tap a version's name to open the verse in it).
 * **Back and Forward:** each tab remembers the chapters you read. Desktop: Alt+Left and Alt+Right (also in the View menu); Android: the
   phone's back button steps back through them, and the menu shows Back and Forward.
+* **Word study:** tap a word with a Strong's number, then Word study: how many verses use the original word (Old and New Testament),
+  what it is translated with in this version and how often, and its dictionary entry (versions without Strong's numbers have none).
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎).
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
   and exports or imports them as a text file that the Android app reads too.

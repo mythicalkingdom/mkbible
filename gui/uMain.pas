@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
@@ -217,6 +217,7 @@ type
     procedure RecentClick(Sender: TObject);
     procedure StrongsSearch(const Term, Num: String);
     procedure StrongFind(const Num: String);
+    procedure StrongStudy(const Num: String);
     function HitCap: Integer;
     procedure WarmCaches;
     procedure RankHitList;
@@ -482,6 +483,7 @@ begin
         'modules': DoCommand(41);
         'aids': DoCommand(42);
         'plans': DoCommand(51);
+        'study': StrongStudy('G2316');
         'compare': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuCompare(nil); end;
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
         'keys': DoCommand(10);
@@ -3102,6 +3104,49 @@ begin
   if Pane.CanFocus then Pane.SetFocus;
 end;
 
+{ the word study: use of the number in this Bible, how it is translated, and the dictionary entry }
+procedure TMainForm.StrongStudy(const Num: String);
+var
+  R: TWordStudy;
+  Body, Entry, Nm: String;
+  i, Idx: Integer;
+  D: AbsDictPtr;
+  Got: Boolean;
+begin
+  if (Bib = nil) or (Length(Num) < 2) then Exit;
+  Nm := UpCase(Num[1]) + IntToStr(StrToIntDef(Copy(Num, 2, 10), 0));
+  Screen.Cursor := crHourGlass;
+  try
+    StudyWord(Bib, Nm, R);
+    if UpCase(Nm[1]) = 'G' then begin Got := OpenDict(DictG, DictGSpec, 'gui.strongs.greek', 'GreekDef'); D := DictG; end
+    else begin Got := OpenDict(DictH, DictHSpec, 'gui.strongs.hebrew', 'HebrewDef'); D := DictH; end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  Body := 'Used in ' + IntToStr(R.Verses) + ' verses (' + IntToStr(R.Words) + ' times) of ' + ModName;
+  if R.NTVerses + R.OTVerses > 0 then Body := Body + ': ' + IntToStr(R.OTVerses) + ' in the Old Testament, ' + IntToStr(R.NTVerses) + ' in the New.';
+  if R.Verses = 0 then Body := Body + LineEnding + '(This version may not mark the words with Strong''s numbers.)';
+  Body := Body + LineEnding + LineEnding;
+  if Length(R.Renders) > 0 then
+    begin
+    Body := Body + 'Translated as:' + LineEnding;
+    for i := 0 to High(R.Renders) do
+      begin
+      if i >= 40 then Break;
+      Body := Body + '   ' + R.Renders[i].Txt + '  (' + IntToStr(R.Renders[i].N) + ')' + LineEnding;
+      end;
+    Body := Body + LineEnding;
+    end;
+  Entry := '';
+  if Got then
+    begin
+    Idx := D^.FindKey(Nm);
+    if Idx > 0 then Entry := Trim(D^.GetEntryTextAt(Idx));
+    end;
+  if Entry <> '' then Body := Body + 'Dictionary:' + LineEnding + Entry;
+  WordStudyDialog(Self, Theme, 'Word study ' + Nm, Body, Nm, @StrongFind);
+end;
+
 procedure TMainForm.StrongFind(const Num: String);
 begin
   Hinting := False; SearchEd.Font.Color := Theme.Text; SearchEd.Text := Num;
@@ -4085,7 +4130,7 @@ begin
       else Body := Body + Trim(D^.GetEntryTextAt(Idx));
       end;
     P := Pane.ClientToScreen(Point(SX, SY));
-    StrongsPopup(Self, Theme, Runs[RunIdx].T.Strong + '   ' + Runs[RunIdx].T.Txt, Body, P, Runs[RunIdx].T.Strong, @StrongFind);
+    StrongsPopup(Self, Theme, Runs[RunIdx].T.Strong + '   ' + Runs[RunIdx].T.Txt, Body, P, Runs[RunIdx].T.Strong, @StrongFind, @StrongStudy);
   finally
     Nums.Free;
   end;

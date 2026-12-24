@@ -529,7 +529,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             if (look.navAtEnd) Box(Modifier.padding(vertical = 20.dp)) { PrevNext({ prev() }, { next() }) }
         }
     }
-    openStrong?.let { (nums, word) -> StrongsDialog(lexicons, store, nums, word, { n -> openStrong = null; searchStart = n; searching = true }) { openStrong = null } }
+    openStrong?.let { (nums, word) -> StrongsDialog(lexicons, store, bible, nums, word, { n -> openStrong = null; searchStart = n; searching = true }) { openStrong = null } }
     if (parallelPick) {
         androidx.compose.material3.AlertDialog(onDismissRequest = { parallelPick = false },
             confirmButton = { TextButton({ parallelPick = false }) { Text("Done") } },
@@ -1376,13 +1376,14 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>
 }
 
 @Composable
-fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: String, onFind: (String) -> Unit, onClose: () -> Unit) {
+fun StrongsDialog(lex: Lexicons, store: ModuleStore, bible: Bible, numbers: String, word: String, onFind: (String) -> Unit, onClose: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val keys = numbers.split(' ').filter { it.isNotBlank() }
     val entries = remember(numbers, tick) { keys.map { it to lex.entry(it) } }
     val missing = entries.any { it.second == null }
+    val studies = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }       // the word study of a number, once asked for
 
     fun fetch() {
         scope.launch {
@@ -1413,7 +1414,15 @@ fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: Stri
                         e.isEmpty() -> Text("No entry for $k in this dictionary.")
                         else -> Text(e, fontSize = 15.sp)
                     }
-                    TextButton({ onFind(k) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Find verses with $k") }
+                    Row {
+                        TextButton({ onFind(k) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Find verses with $k") }
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
+                        if (k !in studies) TextButton({
+                            studies[k] = "\u2026"
+                            scope.launch { studies[k] = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Native.studyWord(bible.handle, k) } }
+                        }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Word study") }
+                    }
+                    studies[k]?.let { st -> WordStudyText(st, bible.name) }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
                 if (missing) {
@@ -1424,6 +1433,22 @@ fun StrongsDialog(lex: Lexicons, store: ModuleStore, numbers: String, word: Stri
             }
         },
     )
+}
+
+/** The result of a word study (see StudyText): how often the word is used and what it is translated with. */
+@Composable
+fun WordStudyText(raw: String, module: String) {
+    if (raw == "\u2026") { Text("Counting\u2026", fontSize = 14.sp); return }
+    val lines = raw.lines().filter { it.isNotEmpty() }
+    val head = lines.firstOrNull { it.startsWith("S\t") }?.split('\t') ?: return
+    val verses = head[1].toIntOrNull() ?: 0
+    Text("Used in $verses verses (${head[2]} times) of $module" + if (verses > 0) ": ${head[3]} in the Old Testament, ${head[4]} in the New." else "", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+    if (verses == 0) { Text("This version may not mark the words with Strong's numbers.", fontSize = 13.sp); return }
+    val rend = lines.filter { it.startsWith("R\t") }.map { it.split('\t') }
+    if (rend.isNotEmpty()) {
+        Text("Translated as", Modifier.padding(top = 6.dp), fontSize = 13.sp)
+        Text(rend.joinToString(", ") { "${it[1]} (${it[2]})" }, fontSize = 14.sp)
+    }
 }
 
 /** A full-screen page drawn over the reader (not a separate dialog window, so the system bar insets work); Back closes it. */
