@@ -1,0 +1,48 @@
+# the shots of tools/docshots.sh: cfg book chapter [settings]; AIDS=file for the reading aids; shot name wait "args" ["xdotool actions"]
+AIDS=
+cfg 43 3
+shot reading 5 ""
+shot goto 5 "--goto"
+shot menu-file 5 "--menu 0"
+shot menu-view 5 "--menu 1"
+shot menu-search 5 "--menu 2"
+shot menu-settings 5 "--menu 3"
+shot search 6 "--search love"
+shot search-near 6 "--search 'faith NEAR/3 works'"
+AIDS=tools/docshots-aids.txt
+shot context-menu 5 "" "xdotool mousemove 600 330 click 3"
+shot note-dialog 5 "--dialog note"
+shot compare 6 "--dialog compare"
+shot word-study 7 "--dialog study"
+shot votd 5 "--dialog votd"
+shot aids 5 "--dialog aids"
+shot dictionaries 5 "--dialog dict" "xdotool mousemove 400 228 click 1 type 00157; sleep 1; xdotool mousemove 290 395 click 1"
+shot modules 5 "--dialog modules"
+shot font 5 "--dialog font"
+shot paths 5 "--dialog paths"
+shot keys 5 "--dialog keys"
+shot about 5 "--dialog about"
+shot xref-popup 5 "--xref"
+shot note-popup 5 "--note"
+AIDS=
+cfg 43 1
+shot strongs-popup 5 "--strong"
+cfg 43 1 "gui.inter = 1" "gui.inter.trans = 1"
+shot interlinear 6 ""
+AIDS=tools/docshots-aids.txt
+cfg 43 3 "gui.verselines = 1" "gui.strong.color = 1"
+shot verse-lines 5 ""
+cfg 43 3 "gui.parallel = $W/pub/mods.d/asv.conf;$W/pub/mods.d/engwebu2025eb.conf"
+shot parallel 6 ""
+AIDS=
+cfg 43 3 "gui.tabs = 3" "gui.tab.active = 1" "gui.tab.1 = $W/pub/mods.d/kjv.conf|43|3" "gui.tab.2 = $W/pub/mods.d/asv.conf|19|23" "gui.tab.3 = $W/pub/mods.d/engwebu2025eb.conf|45|8"
+shot tabs 5 ""
+cfg 43 3 "plan = bible365" "plan.start = 46375" "plan.done = 1,2,3,4"
+shot plans 6 "--dialog plans"
+cfg 43 3 "sync.folder = $W/sync"
+mkdir -p $W/sync
+shot sync 5 "--dialog sync"
+cfg 43 3 "gui.dark = 1"
+shot dark 5 ""
+cfg 43 1 "gui.dark = 1"
+shot dark-strongs 5 "--strong"

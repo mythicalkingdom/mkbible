@@ -3672,7 +3672,7 @@ begin
        Add('Verse of the day…', '', cmVotd);
        Add('Sync…', '', cmSync);
        Add(CheckMark(GetSetting('gui.votd', '0') = '1') + 'Show the verse of the day at start', '', cmVotdStart);
-       Add('Back to the previous chapter read', 'Alt+Left', cmBack);
+       Add('Back', 'Alt+Left', cmBack);
        Add('Forward', 'Alt+Right', cmForward);
        Add('Dictionaries…', '', cmDict);
        Add('', '', 0);
@@ -3722,7 +3722,7 @@ begin
   MenuOpen := Idx;
   DropHover := -1;
   DropEntered := False;
-  Drop.SetBounds(MenuRects[Idx].Left, MenuBar.Top + MenuBar.Height, S_(300), H);
+  Drop.SetBounds(MenuRects[Idx].Left, MenuBar.Top + MenuBar.Height, S_(360), H);
   Drop.Visible := True;
   Drop.BringToFront;
   Drop.DiscardBitmap;
@@ -3900,19 +3900,24 @@ begin
         end;
     cmKeys: InfoDialog(Self, Theme, 'Keyboard shortcuts',
       'Left / Right: previous / next chapter' + LineEnding +
+      'Alt+Left / Alt+Right: back / forward through the chapters read' + LineEnding +
       'Up / Down, Page Up / Page Down, Home / End: scroll' + LineEnding +
-      'Ctrl+G: go to a book and chapter' + LineEnding + 'Ctrl+F: search, Esc: clear the search or the selection' + LineEnding +
+      'Ctrl+G: go to a book and chapter' + LineEnding +
+      'Ctrl+F: search, Esc: clear the search or the selection' + LineEnding +
       'Ctrl+O: open a module' + LineEnding +
       'Ctrl+C: copy the selected text (the whole chapter when nothing is selected)' + LineEnding +
       'Ctrl+A: select the chapter text' + LineEnding +
-      'Ctrl++ / Ctrl+−: text size' + LineEnding +
+      'Ctrl++ / Ctrl+-: text size' + LineEnding +
       'Ctrl+Shift+D: light / dark theme' + LineEnding +
+      'Ctrl+R: show / hide the cross references' + LineEnding +
       'Ctrl+T: new tab (a copy of this one), Ctrl+W: close it, Ctrl+Shift+T: reopen the last closed tab' + LineEnding +
-      'Drag a tab to move it' + LineEnding +
       'Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+Page Down / Up): next / previous tab, Ctrl+1 .. 9: a tab' + LineEnding +
-      'Right click the text: open the verse in a new tab or in another version' + LineEnding +
+      'Drag a tab to move it' + LineEnding +
       'Ctrl+Q: quit' + LineEnding + LineEnding +
-      'Select text with the mouse (drag, or double-click a word).');
+      'With the mouse: drag across the text (or double-click a word) to select it. Right-click a verse for a new tab, another version, ' +
+      'compare, bookmark, highlight, note and tags. Click a word with a Strong''s number, a * or a † for its pop-up. ' +
+      'Ctrl+click or middle-click a reference or a search hit to open it in a new tab. The View menu has the reading plans, ' +
+      'the verse of the day, sync and the bookmarks list.', True);
     cmAbout: AboutDialog(Self, Theme, MkVersion);
   end;
   i := 0;

@@ -9,7 +9,8 @@ uses
 
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
-procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String);
+procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String; Wide: Boolean = False);
+  { Wide: a larger box, for a long text }
 procedure AboutDialog(Owner: TForm; const Th: TTheme; const Version: String);
   { the program name and version, the logo, the licence and the project address }
 function ConfirmDialog(Owner: TForm; const Th: TTheme; const Title, Text, YesCap, NoCap: String): Boolean;
@@ -459,20 +460,22 @@ end;
 
 { ---------------------------------------------------------------- information }
 
-procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String);
+procedure InfoDialog(Owner: TForm; const Th: TTheme; const Title, Text: String; Wide: Boolean);
 var
   D: TDlg;
   L: TLabel;
+  W, H: Integer;
 begin
-  D := NewDlg(Owner, Th, Title, 520, 380);
+  if Wide then begin W := 640; H := 580; end else begin W := 520; H := 380; end;
+  D := NewDlg(Owner, Th, Title, W, H);
   try
     MakeLabel(D, Title, 20, 16, 13, True, Th.Text);
     L := MakeLabel(D, Text, 20, 52, 11, False, Th.Text);
     L.AutoSize := False;
     L.WordWrap := True;
-    L.Width := S_(480);
-    L.Height := S_(270);
-    MakeBtn(D, 'OK', 396, 332, 104, True, nil, mrOK);
+    L.Width := S_(W - 40);
+    L.Height := S_(H - 110);
+    MakeBtn(D, 'OK', W - 124, H - 48, 104, True, nil, mrOK);
     D.ShowModal;
   finally
     D.Free;

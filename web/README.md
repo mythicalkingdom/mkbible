@@ -9,6 +9,8 @@ for each request and the web server does the TLS.
 * `mkbible.js` and `mkbible.css` - verses on hover for any page, with reference detection
 * `reader.html` - a small example Bible reader (versions, books, chapters, previous and next, verse selection, search) in one file; the place is in the address after the `#`, for example `reader.html#John/3/16-18/KJV`
 
+This file is the reference. For a guided tour with screenshots see the [web guide](../docs/web-guide.md).
+
 ## Set up
 
 New to this? `getting-started.html` (next to this file; in the Debian package under `/usr/share/doc/mkbible-web/`) is the same steps with explanations and a troubleshooting list, and `demo.html` is a working page with a check that turns green when your installation answers.

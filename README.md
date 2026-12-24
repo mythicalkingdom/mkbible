@@ -15,6 +15,8 @@ notes and highlights stay on your device. It is free software (GNU GPL version 3
 
 More with screenshots: <https://bible.lilacway.com/mkbible/>
 
+**Guides:** the [desktop guide](docs/desktop-guide.md) (searching, study tools, notes and highlights, reading plans, sync, shortcuts) and the [web guide](docs/web-guide.md) (verses on hover, a reader page, search and the requests), each with screenshots; [docs/README.md](docs/README.md) lists what to look for by what you want to do.
+
 ## Which file do I need?
 
 Everything is on the [releases page](https://github.com/mythicalkingdom/mkbible/releases/latest). Each file name says what it is.

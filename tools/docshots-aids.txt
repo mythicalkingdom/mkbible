@@ -1,0 +1,9 @@
+mkbible-aids 1
+A	John	3	16	1735000000000	1	0	0	
+A	John	3	3	0	3	1735000100000	1735000100000	Born again: see also Titus 3:5.
+A	Ps	23	1	1735000200000	2	0	0	
+A	Rom	8	28	0	4	1735000300000	1735000300000	Memorize this one.
+A	Phil	4	6	1735000400000	0	0	0	
+T	John	3	16	hope, memorize
+T	Rom	8	28	memorize
+T	Phil	4	6	prayer, anxiety

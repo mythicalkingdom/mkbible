@@ -1,0 +1,207 @@
+# MKBible Web: the guide
+
+MKBible Web puts Bible text on your own website. A visitor points at *John 3:16* in one of your pages and the verse appears; or your site
+has a complete reader with search. Everything is served by **your server** from Bible modules you choose: no outside service, no tracking, no
+account, nothing for visitors to install.
+
+It is a small CGI program (`mkbible-web`), so there is no daemon to keep running and no port to open; Apache (or nginx with fcgiwrap) starts it for each
+request and does the HTTPS. This guide is for the person who runs the site. The terse reference (every parameter) is
+[web/README.md](../web/README.md).
+
+**Contents**
+
+1. [What you get](#1-what-you-get)
+2. [Quick start](#2-quick-start)
+3. [Check that it works: the demo page](#3-check-that-it-works-the-demo-page)
+4. [Verses on hover in your own pages](#4-verses-on-hover-in-your-own-pages)
+5. [A reader page](#5-a-reader-page)
+6. [Search](#6-search)
+7. [The requests (the API)](#7-the-requests-the-api)
+8. [Verse of the day, reading plans, compare](#8-verse-of-the-day-reading-plans-compare)
+9. [Strong's numbers and cross references](#9-strongs-numbers-and-cross-references)
+10. [Configuration](#10-configuration)
+11. [Limits and safety](#11-limits-and-safety)
+12. [Troubleshooting](#12-troubleshooting)
+
+---
+
+## 1. What you get
+
+| You want | Use | Needs |
+|---|---|---|
+| References in your text (*John 3:16*) show the verse when pointed at or tapped | `mkbible.js` + `mkbible.css` | two lines in the page |
+| A whole Bible reading page with versions, books, chapters and search | `reader.html` | copy one file |
+| A verse of the day box, a reading plan, a verse compared in several versions | the requests `/votd`, `/plans`, `/compare` | one `fetch` or a link |
+| Your own program fetches passages or searches | the JSON requests | nothing but HTTP |
+
+![The example reader](images/web-reader.png)
+
+## 2. Quick start
+
+Details and explanations are in `web/getting-started.html` (it is installed in `/usr/share/doc/mkbible-web/` by the Debian package).
+
+1. **Install** the Debian package `mkbible-web` (it also has `mkbible-modules`), or build with `make && sudo make install`.
+2. **Download the Bibles** you may publish into a folder of the server's own:
+
+       mkbible-modules available --lang en --open
+       sudo mkbible-modules --root /var/lib/mkbible/mods install ASV KJV WEB
+
+   `--open` lists the modules whose conf says they are freely distributable. Check each licence (`mkbible-modules info NAME`) yourself.
+3. **Configure:** copy `mkbible-web.conf.example` to `/etc/mkbible-web.conf` and name the folder and the modules (section 10).
+4. **Check:** `mkbible-web --conf /etc/mkbible-web.conf --check` says what is wrong, if anything.
+5. **Let Apache run it:** `ScriptAlias /cgi-bin/ /usr/lib/cgi-bin/`, `sudo a2enmod cgi`, and the program in `/usr/lib/cgi-bin/`.
+6. **Try:** `curl 'https://example.org/cgi-bin/mkbible-web?ref=John+3:16-18&v=KJV&format=text'`
+
+## 3. Check that it works: the demo page
+
+Put `demo.html`, `mkbible.js` and `mkbible.css` somewhere on the site and open the page. The first box turns **green** when the installation
+answers and lists the modules it found. The page also lets you try a passage and a search.
+
+![The demo page](images/web-demo.png)
+
+## 4. Verses on hover in your own pages
+
+Two lines in any page are enough:
+
+    <link rel="stylesheet" href="/mkbible.css">
+    <script src="/mkbible.js" data-server="/cgi-bin/mkbible-web" data-version="KJV" data-detect="1" defer></script>
+
+With `data-detect="1"` the script **finds references in the page text** (*John 3:16*, *Rom 8:28-30 (ASV)*, where a version in parentheses is used for that
+reference) and makes them hoverable. Nothing in your HTML needs to change. It works on hover, keyboard focus and touch; **Esc** closes the pop-up.
+
+![A verse on hover](images/web-popup.png)
+
+Options, all as `data-` attributes on the script tag:
+
+| Attribute | Effect |
+|---|---|
+| `data-version="KJV"` | the version for references that name none |
+| `data-detect="1"` | find references automatically (off: only the ones you mark yourself) |
+| `data-book="1 Timothy"` | a page about one book: also finds `1:3-7` and `3:16`; with `data-chapter="1"` also `v3`, `vv. 9,10`, `verse 12` |
+| `data-skip="..."` | a CSS selector of what to leave alone (`data-skip-headings="1"` skips headings) |
+| `data-strongs="1"` | words with a Strong's number show their dictionary entry (section 9) |
+| `data-xrefs="1"` | cross reference marks (†) open a list of links (section 9) |
+| `data-link="/bible/?ref=%r&v=%v"` | where the pop-up's references lead (`%r` reference, `%v` version); or a `window.mkbLink` function for your own addresses |
+
+To mark one yourself, in any wording:
+
+    <span data-ref="Genesis 1:1-3" data-version="ASV">the creation</span>
+
+Times such as *10:30 am* are not taken for references.
+
+## 5. A reader page
+
+`reader.html` is a complete, single-file Bible reader: choose a version, book and chapter, step with the previous and next links, click verse numbers to
+pick a verse or a range, search. **The place is in the address**, so you can link to it: `reader.html#John/3/16-18/KJV` (book, chapter, verses, version).
+
+Copy it, change the heading and the style and link to it from your menu. It is plain HTML and JavaScript that uses only the requests of section 7, so it is also a
+starting point for a reader that looks like your site.
+
+## 6. Search
+
+![Search in the reader](images/web-reader-search.png)
+
+`/search?q=...&v=KJV` finds the verses that contain **all** the words. Words are searched the way the apps do:
+
+| `q` | finds |
+|---|---|
+| `love one another` | verses with all three words (and their other forms: *loving* finds *love*) |
+| `"one another"` | that exact phrase, whole words |
+| `faith -works` | leaves out verses with *works* |
+| `lov*`, `l*ve` | `*` is any letters; between spaces in a quoted phrase, any one word (`"the * of God"`) |
+| `faith NEAR/3 works` | at most three words apart (`NEAR` alone: five) |
+| `anxiety` with `topic=1` | verses about a subject first |
+
+Scopes: `scope=ot|nt`, `book=john`, `booknr=43`, and `chapter=3` with `book=` for one chapter. Pages with `limit` and `offset`; `total` is the number of
+all hits. Output as `json` (default; each hit has `html` with the words in `<mark>`), `html` or `text`.
+
+A search reads a whole Bible, so it is the one request worth protecting (section 11).
+
+## 7. The requests (the API)
+
+All requests are `GET` to the program, `/cgi-bin/mkbible-web` below. Add `format=json` (default), `html` or `text`.
+
+| Request | Answers |
+|---|---|
+| `?ref=John+3:16-18&v=KJV` | a passage; several references separated by `;` (up to `max_refs`) |
+| `/modules` | the versions served |
+| `/search?q=...` | search (section 6) |
+| `/strongs?n=G26` | a Strong's entry (when configured) |
+| `/votd` | the verse of the day (section 8) |
+| `/plans`, `/plan?id=...&day=...` | the reading plans and one day of one (section 8) |
+| `/compare?ref=John+3:16&v=KJV,ASV,WEBU` | one passage in up to 12 versions |
+
+Every reference in a JSON answer also carries `book`, `prev` and `next` (the chapter before and after, spelled so that you can pass them straight back as
+`ref`): that is all a "previous / next chapter" link needs. The HTML has `mkb-` classes (`mkb-vn` verse numbers, `mkb-add` added words, `mkb-woj` words of Jesus,
+`mkb-head` headings, `mkb-note` footnote marks) that `mkbible.css` styles and you can restyle. All text is escaped.
+
+Example, from a page of your own:
+
+    fetch('/cgi-bin/mkbible-web?ref=Ps+23&v=KJV&format=html')
+      .then(r => r.text()).then(h => document.getElementById('psalm').innerHTML = h);
+
+## 8. Verse of the day, reading plans, compare
+
+**Verse of the day:** `/votd` gives one of the best known verses, a different one each day, the same one the desktop and Android apps show. Options: `v=` the
+version, `date=2026-12-24` for another day, `format=html|text|json`.
+
+    <div id="votd"></div>
+    <script>fetch('/cgi-bin/mkbible-web/votd?v=KJV&format=html').then(r => r.text()).then(h => votd.innerHTML = h)</script>
+
+**Reading plans:** `/plans` lists them (`bible365`, `bible365even`, `mixed365`, `bible730`, `nt90`, `gospels30`, `psalms30`, `proverbs31`). `/plan?id=bible365&day=5&v=KJV` gives day 5's readings, with the text. Link a "read today's chapters"
+page to it; you compute the day number from the date you started.
+
+**Compare:** `/compare?ref=John+3:16&v=KJV,ASV,WEBU` returns the passage in each version, for a "see it in other translations" link.
+
+## 9. Strong's numbers and cross references
+
+Install the dictionaries (`mkbible-modules --root /var/lib/mkbible/mods install StrongsGreek StrongsHebrew`), name them in the configuration
+(`strongs_greek`, `strongs_hebrew`) and add `data-strongs="1"`: hovering a word that carries a Strong's number (in a module like the KJV with Strong's numbers) shows its entry, from your own server.
+Add `data-xrefs="1"` and the cross reference marks (†) open a small list of **real links** (middle-click or ctrl-click opens one in a new tab).
+
+## 10. Configuration
+
+`/etc/mkbible-web.conf` (a copy of `mkbible-web.conf.example`, which has a comment on every line). The important ones:
+
+    path = /var/lib/mkbible/mods        # where the modules are (several path lines are searched in order)
+    module = ASV                         # the modules that may be served: ONLY these are reachable
+    module = KJV
+    module = engwebu2025eb WEBU          # a second name a request may use
+    default = KJV                        # the version when a request names none
+    max_verses = 200                     # longest answer
+    max_refs = 10                        # references in one request
+    max_results = 50                     # most hits in one search answer
+    search_secs = 5                      # a search stops after this long
+    search = 1                           # 0 turns search off
+    cors = *                             # which other sites' pages may call this; empty = only your own
+    cache = 86400                        # seconds browsers and proxies may keep an answer
+    strongs_greek = StrongsGreek         # for /strongs and data-strongs
+    strongs_hebrew = StrongsHebrew
+
+Other places the configuration is looked for: next to the program as `mkbible-web.conf`, or where the `MKBIBLE_WEB_CONF` variable points.
+
+## 11. Limits and safety
+
+* **Only the modules named on `module =` lines can be reached**, whatever else is installed in the folder. A module name in a request is only compared with that list; it is never
+  used as a path.
+* A request can only **read verses**: nothing is written, no other file is opened, no command is run.
+* **Publish only what you may.** Most modern translations (NKJV, ESV, NASB, CSB ...) limit how much may be quoted and published; leave them out of the configuration.
+* **Protect search.** It takes up to a few seconds of processor time per request. `search_secs` ends a long one, `search = 0` turns it off, and a rate limit in the web server is wise on a public
+  site (Apache `mod_evasive` or `mod_ratelimit`; nginx `limit_req_zone` for `/cgi-bin/mkbible-web`). Identical requests are cached by browsers and proxies for the `cache` time.
+* Requests are limited in length (2000 bytes) and in size (`max_verses`, `max_refs`).
+
+## 12. Troubleshooting
+
+| What you see | Look at |
+|---|---|
+| the demo page's first box is red | `mkbible-web --conf /etc/mkbible-web.conf --check`; the web server's error log; the program must be executable and CGI enabled (`a2enmod cgi`) |
+| a 500 error or the program's source as text | the `ScriptAlias` folder; the program is not marked executable |
+| "module not found" | the name is not on a `module =` line, or the `path` has no `mods.d` and `modules` |
+| references in the page do nothing | `data-detect="1"` is missing, or `data-server` is not the program's address, or the page is on another site and `cors` does not allow it |
+| Strong's pop-ups say "not configured" | `strongs_greek` / `strongs_hebrew` lines and the installed dictionaries |
+| search answers `"complete": false` | the search hit `search_secs`: raise it, or narrow the search with `scope=` |
+| a book name is not found | try the English name or the usual abbreviation: `1 Cor`, `Song of Songs`, `Ps` |
+
+---
+
+[Documentation home](README.md) · [Desktop guide](desktop-guide.md) · [Reference: web/README.md](../web/README.md)
