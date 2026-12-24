@@ -9,6 +9,8 @@ interface
 function PopularRank(Book, Chap, Verse: Integer): Integer;
 { how many references the list has }
 function PopularCount: Integer;
+{ the I-th reference (0 based) as an OSIS id: 'John.3.16', 'Ps.23.1-6' }
+function PopularRefAt(I: Integer): String;
 
 implementation
 
@@ -85,6 +87,15 @@ function PopularCount: Integer;
 begin
   if not Loaded then Load;
   Result := Length(Entries);
+end;
+
+function PopularRefAt(I: Integer): String;
+begin
+  if not Loaded then Load;
+  Result := '';
+  if (I < 0) or (I > High(Entries)) then Exit;
+  Result := BookIds[Entries[I].Book] + '.' + IntToStr(Entries[I].Chap) + '.' + IntToStr(Entries[I].V1);
+  if Entries[I].V2 > Entries[I].V1 then Result := Result + '-' + IntToStr(Entries[I].V2);
 end;
 
 end.

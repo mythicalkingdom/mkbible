@@ -50,6 +50,8 @@ procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefO
   { all bookmarks, highlights and notes: go to one, remove it, export and import them }
 procedure CompareDialog(Owner: TForm; const Th: TTheme; const Title: String; const Names, Texts: array of String);
   { one verse in every version: the name of the version and its text }
+procedure VotdDialog(Owner: TForm; const Th: TTheme; const Heading, Text, Version: String; B, C, V: Integer; OnGo: TRefOpenEvent);
+  { the verse of the day }
 procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
   { the reading plans: choose one, see what to read next, tick the days off }
 
@@ -115,6 +117,8 @@ type
     RefOpen: TRefOpenEvent;
     RefB, RefC, RefV: array of Integer;
     CmpText: String;
+    VtB, VtC, VtV: Integer;
+    VtGo: TRefOpenEvent;
     PlBib: AbsBibPtr;
     PlGo: TRefOpenEvent;
     PlDays: TPlanDays;
@@ -123,6 +127,7 @@ type
     PlList, PlChaps: TListBox;
     PlBtns: array of TBCButton;
     procedure CmpCopy(Sender: TObject);
+    procedure VtRead(Sender: TObject);
     procedure PlShow;
     procedure PlFill;
     procedure PlPickPlan(Sender: TObject);
@@ -1586,6 +1591,39 @@ begin
       end;
     MakeBtn(D, 'Copy all', 20, 504, 110, True, @D.CmpCopy, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- verse of the day }
+
+procedure TDlg.VtRead(Sender: TObject);
+begin
+  ModalResult := mrOK;
+  if Assigned(VtGo) then VtGo(VtB, VtC, VtV, False);
+end;
+
+procedure VotdDialog(Owner: TForm; const Th: TTheme; const Heading, Text, Version: String; B, C, V: Integer; OnGo: TRefOpenEvent);
+var
+  D: TDlg;
+  L: TLabel;
+begin
+  D := NewDlg(Owner, Th, 'Verse of the day', 620, 340);
+  try
+    D.VtB := B; D.VtC := C; D.VtV := V; D.VtGo := OnGo;
+    D.CmpText := Heading + ' (' + Version + ')' + LineEnding + Text;
+    MakeLabel(D, FormatDateTime('dddd, d mmmm yyyy', Date), 24, 16, 10, False, Th.Muted);
+    MakeLabel(D, Heading, 24, 42, 15, True, Th.Accent);
+    L := MakeLabel(D, Text, 24, 84, 13, False, Th.Text);
+    L.AutoSize := False;
+    L.WordWrap := True;
+    L.SetBounds(S_(24), S_(84), S_(572), S_(160));
+    MakeLabel(D, Version, 24, 252, 10, False, Th.Muted);
+    MakeBtn(D, 'Read in context', 24, 286, 150, True, @D.VtRead, 0);
+    MakeBtn(D, 'Copy', 184, 286, 90, False, @D.CmpCopy, 0);
+    MakeBtn(D, 'Close', 492, 286, 104, False, nil, mrCancel);
     D.ShowModal;
   finally
     D.Free;

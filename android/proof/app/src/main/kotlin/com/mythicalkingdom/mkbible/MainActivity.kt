@@ -169,6 +169,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var noteFor by remember { mutableIntStateOf(0) }                 // verse whose note is being edited, 0 = none
     var aidsScreen by remember { mutableStateOf(false) }
     var plansScreen by remember { mutableStateOf(false) }
+    var votdOpen by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("votd", false) == true) }
     var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
     var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
@@ -466,6 +467,8 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Reading plans…") }, onClick = { viewMenu = false; plansScreen = true })
                             androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Verse of the day…") }, onClick = { viewMenu = false; votdOpen = true })
+                            androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Bookmarks and notes…") }, onClick = { viewMenu = false; aidsScreen = true })
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Dictionaries…") }, onClick = { viewMenu = false; dictionaries = true })
@@ -617,6 +620,46 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         Text("Open in a new tab in:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
                         for (m in others) Text(if (m.kind == KIND_COMMENTARY) m.label + "  (commentary)" else m.label, Modifier.fillMaxWidth().clickable { verseMenu = 0; openVerseIn(m, b, chap, v) }.padding(vertical = 10.dp),
                             fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            })
+    }
+    if (votdOpen) {
+        val vd = remember(bible, book) { votdFor(bible) }
+        var notify by remember { mutableStateOf(prefs.getBoolean("votdNotify", false)) }
+        var hour by remember { mutableIntStateOf(prefs.getInt("votdHour", 8)) }
+        val askPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        fun setNotify(on: Boolean) {
+            notify = on
+            prefs.edit().putBoolean("votdNotify", on).putInt("votdHour", hour).putString("votdModule", curModule).apply()
+            if (on && android.os.Build.VERSION.SDK_INT >= 33) askPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            VotdReminder.schedule(context)
+        }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { votdOpen = false },
+            confirmButton = { TextButton({ votdOpen = false }) { Text("Close") } },
+            dismissButton = { if (vd != null) TextButton({ votdOpen = false; newTab(vd.book, vd.chap, vd.verse) }) { Text("Read in context") } },
+            title = { Text("Verse of the day", fontSize = 18.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (vd == null) Text("${bible.name} does not have today's verse. Try another version.", fontSize = 15.sp)
+                    else {
+                        Text(vd.heading, fontSize = 17.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(vd.text, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text(bible.name, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                        TextButton({
+                            clipboard.setText(AnnotatedString("${vd.heading} (${bible.name})\n${vd.text}"))
+                            Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show()
+                        }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Copy") }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Remind me every day", Modifier.weight(1f), fontSize = 15.sp)
+                        androidx.compose.material3.Switch(notify, { setNotify(it) })
+                    }
+                    if (notify) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("At ${hour}:00", Modifier.weight(1f), fontSize = 15.sp)
+                        TextButton({ hour = (hour + 23) % 24; setNotify(true) }) { Text("Earlier") }
+                        TextButton({ hour = (hour + 1) % 24; setNotify(true) }) { Text("Later") }
                     }
                 }
             })

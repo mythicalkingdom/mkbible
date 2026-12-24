@@ -19,6 +19,7 @@ object Native {
     external fun dictEntry(h: Long, key: String): String
     external fun dictOrth(h: Long, key: String): String
     external fun studyWord(h: Long, num: String): String
+    external fun popularRef(i: Int): String          // the i-th popular verse ('Ps.23.1-6'); -1: how many there are
     external fun dictCount(h: Long): Int
     external fun dictKeyAt(h: Long, i: Int): String
     external fun dictTextAt(h: Long, i: Int): String

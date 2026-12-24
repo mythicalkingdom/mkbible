@@ -341,6 +341,13 @@ begin
   end;
 end;
 
+{ the I-th of the popular verses as an OSIS id ('Ps.23.1-6'), or '' ; with I = -1 how many there are (for the verse of the day) }
+function PopularRefJ(Env: PJNIEnv; Cls: jclass; I: jint): jstring; cdecl;
+begin
+  if I < 0 then Result := Ret(Env, IntToStr(PopularCount))
+  else Result := Ret(Env, PopularRefAt(I));
+end;
+
 { the use of a Strong's number in a Bible and how it is translated (see StudyText in mkbibword) }
 function StudyWordJ(Env: PJNIEnv; Cls: jclass; H: jlong; Num: jstring): jstring; cdecl;
 begin
@@ -433,6 +440,7 @@ exports
   DictEntry name 'Java_com_mythicalkingdom_mkbible_Native_dictEntry',
   DictOrth name 'Java_com_mythicalkingdom_mkbible_Native_dictOrth',
   StudyWordJ name 'Java_com_mythicalkingdom_mkbible_Native_studyWord',
+  PopularRefJ name 'Java_com_mythicalkingdom_mkbible_Native_popularRef',
   Open name 'Java_com_mythicalkingdom_mkbible_Native_open',
   Close name 'Java_com_mythicalkingdom_mkbible_Native_close',
   Info name 'Java_com_mythicalkingdom_mkbible_Native_info',

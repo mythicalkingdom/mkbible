@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
@@ -218,6 +218,8 @@ type
     procedure StrongsSearch(const Term, Num: String);
     procedure StrongFind(const Num: String);
     procedure StrongStudy(const Num: String);
+    procedure DoVotd;
+    procedure VotdAsync(Data: PtrInt);
     function HitCap: Integer;
     procedure WarmCaches;
     procedure RankHitList;
@@ -450,6 +452,7 @@ begin
   OnShow := nil;
   if Pane.CanFocus then Pane.SetFocus;
   Application.QueueAsyncCall(@FirstRunAsync, 0);
+  if GetSetting('gui.votd', '0') = '1' then Application.QueueAsyncCall(@VotdAsync, 0);
   { the parallel versions of the last time }
   Saved := GetSetting('gui.parallel', '');
   while (Saved <> '') and (Length(ParBib) < 2) do
@@ -483,6 +486,7 @@ begin
         'modules': DoCommand(41);
         'aids': DoCommand(42);
         'plans': DoCommand(51);
+        'votd': DoCommand(54);
         'study': StrongStudy('G2316');
         'compare': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuCompare(nil); end;
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
@@ -3147,6 +3151,19 @@ begin
   WordStudyDialog(Self, Theme, 'Word study ' + Nm, Body, Nm, @StrongFind);
 end;
 
+procedure TMainForm.DoVotd;
+var H, T: String; B, C, V: Integer;
+begin
+  if Bib = nil then Exit;
+  if VotdText(Bib, Date, H, T, B, C, V) then VotdDialog(Self, Theme, H, T, ModName, B, C, V, @RefOpen)
+  else ShowMessage('This version does not have today''s verse (' + VotdRef(Date) + ').');
+end;
+
+procedure TMainForm.VotdAsync(Data: PtrInt);
+begin
+  DoVotd;
+end;
+
 procedure TMainForm.StrongFind(const Num: String);
 begin
   Hinting := False; SearchEd.Font.Color := Theme.Text; SearchEd.Text := Num;
@@ -3472,7 +3489,7 @@ end;
 
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
-  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
+  cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmVotd = 54; cmVotdStart = 55; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
@@ -3592,6 +3609,8 @@ begin
        Add('Go to book and chapter…', 'Ctrl+G', cmGoto);
        Add('Bookmarks and notes…', '', cmAids);
        Add('Reading plans…', '', cmPlans);
+       Add('Verse of the day…', '', cmVotd);
+       Add(CheckMark(GetSetting('gui.votd', '0') = '1') + 'Show the verse of the day at start', '', cmVotdStart);
        Add('Back to the previous chapter read', 'Alt+Left', cmBack);
        Add('Forward', 'Alt+Right', cmForward);
        Add('Dictionaries…', '', cmDict);
@@ -3746,6 +3765,8 @@ begin
     cmDict: DictionaryDialog(Self, Theme, LoadPaths);
     cmAids: DoAids;
     cmPlans: PlansDialog(Self, Theme, Bib, @RefOpen);
+    cmVotd: DoVotd;
+    cmVotdStart: if GetSetting('gui.votd', '0') = '1' then PutSetting('gui.votd', '0') else PutSetting('gui.votd', '1');
     cmBack: HistGo(-1);
     cmForward: HistGo(1);
     cmModules:
