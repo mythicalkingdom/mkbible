@@ -52,8 +52,7 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   another version". The tabs are restored next time.
 * **Go to:** the button next to the arrows (or Ctrl+G) opens every book as a grid with the chapters of the chosen book
   beside it: two clicks to any chapter.
-* **Search** (like Google, a word or phrase in "quotes" is exactly that: whole words, other forms not included, case ignored; without quotes loving finds love and a part of a word is enough) (Ctrl+F; recent searches drop down from the empty box; the best known verses come first, switch it off with Well known first / Search, Well known verses first) can search all the installed Bibles at once (the plain text of each Bible is kept in a cache folder, `~/.cache/mkbible/text` on Linux, made in the background on the first start and again when a module changes, so searches take a fraction of a second; `MKBIBLE_NOCACHE=1` turns it off) (the All Bibles chip or Search menu: each verse lists the Bibles that have the words), also finds other forms of a word (loving finds love, ran finds run, has finds hath; Words on means exactly the word), words close together (`love NEAR neighbour`, `faith NEAR/3 works`, `God NEAR/2 love NEAR/6 world`: any order, NEAR in capitals, 5 words apart unless a number is given), `OR` and brackets (`love OR charity`, `(faith OR hope) NEAR/4 love`; OR in capitals, AND is the same as a space), `in:nt`, `in:john`, `in:"romans 1-8"` limit a search to a part of the Bible, like `site:` in Google (the scope chips write it into the search box), `-word` leaves verses with that word out (`faith -works`; `-"a phrase"` too; the word's other forms are left out as well, quote it to leave out only that word), `*` stands for any letters (`lov*`, `*ing`, `l*ve`) or, between spaces in a phrase, for any one word (`"the * of God"`), the Within results chip makes the next search look only in the verses already found (narrow it step by step), a phrase in quotes that no verse has as typed ("created heavens and earth") by its words close together and in order, a subject (anxiety, "when I am afraid": the verses about it first, from data/topics.txt) and takes a place (`John 3:16` goes there) and a Strong's number (`G26` finds every verse with it, through the fallback Bible when yours has no numbers); the whole Bible, the Old or New Testament, a part of them (Law, History, Wisdom and poetry, Prophets, Gospels, Letters), the current book or the current chapter, with match case, word starts (own finds own, owns, owner, not down), whole words and
-  regular expression options; the hits are highlighted and a click goes there.
+* **Search:** type words the way you would in a web search (Ctrl+F; recent searches drop down from the empty box). See [Searching](#searching) for what you can type, with examples. Chips under the toolbar choose where to search and how; the hits are highlighted and a click goes there.
 * **Strong's numbers:** in a module that carries them (the Sword KJV with Strong's, for example) words with a number
   are underlined under the mouse, and a click opens the Greek or Hebrew dictionary entry.
 * **Notes:** footnotes (\*) and cross references (†) are marked in the text; a click opens a pop-up with the note or the
@@ -106,6 +105,46 @@ numbers, and light and dark themes. It opens the module formats directly, so the
 The configuration is kept in `~/.config/mkbible/mkbible.cfg` (`%APPDATA%\mkbible` on Windows). On Windows the
 installer sets everything up; downloads use Windows' own HTTPS, so no OpenSSL is needed, and MySword and theWord
 modules use the `winsqlite3.dll` that Windows 10 and 11 include. The Windows version has had less testing than the Linux one.
+
+### Searching
+
+Search works like a web search, and the same words work in the desktop reader, the Android app, the text reader and
+MKBible Web. Type what you remember; add the signs below when you want to be exact. (A fuller guide with screenshots:
+[docs/desktop-guide.md](docs/desktop-guide.md#4-search).)
+
+| You type | You get | Like in a web search |
+|---|---|---|
+| `love` | verses with *love* and its other forms (*loved*, *loving*, *loveth*); parts of words match (*lov* finds *beloved*) | a plain word |
+| `faith works` | verses with **both** words, in any order (if none has both, the verses with some of them, marked as such) | words together mean AND |
+| `"love one another"` | exactly that phrase; a single word in quotes is exactly that word (not *loved*) | `"quotes"` |
+| `faith -works` | verses with *faith* and without *works* (quote it, `-"works"`, to leave out only that exact word) | `-word` |
+| `love OR charity` | verses with either word | `OR` (capitals) |
+| `(love OR charity) neighbour` | *neighbour* and one of the two | brackets |
+| `faith AND works` | the same as `faith works` | `AND` (optional) |
+| `lov*`, `*ing`, `l*ve` | `*` is any letters | wildcard |
+| `"the * of God"` | between spaces in a phrase, `*` is any one word | wildcard in a phrase |
+| `faith NEAR/3 works` | the words at most 3 words apart, any order (`NEAR` alone: 5). `God NEAR/2 love NEAR/6 world` chains | `AROUND(3)` |
+| `love in:nt` | only in the New Testament | `site:` |
+| `faith in:james` | only in a book (`in:"1 cor"`, `in:"song of songs"`) | `site:` |
+| `grace in:"romans 1-8"` | only in chapters 1 to 8 (`in:"john 3"` is one chapter, `in:genesis-deuteronomy` a run of books) | `site:` |
+| `peace in:gospels` | `ot`, `nt`, `law`, `history`, `wisdom`, `prophets`, `gospels`, `letters` (`scope:` is the same) | `site:` |
+| `(faith OR hope) NEAR/4 love in:nt -brotherly` | all of it together | combining operators |
+| `anxiety`, `when I am afraid` | a subject: the verses about it first (from `data/topics.txt`), then verses with the words | featured results |
+| `John 3:16`, `ps 23` | goes there, it is a place | a direct answer |
+| `G26`, `H1254` | every verse where that Strong's number is used (through the fallback Bible when yours has no numbers) | |
+| `"created heavens and earth"` | when no verse has the phrase as typed, verses with its words close together and in order | "did you mean" |
+
+* Use capital letters for `OR`, `AND` and `NEAR` (*or* and *near* are words of the Bible); in quotes they are plain words.
+* The scope chips (Bible, OT, NT, This book, Law, History, Wisdom, Prophets, Gospels, Letters, This chapter) **write the
+  `in:` into the search box** when you click them, so you learn the words as you use the buttons. What you type wins.
+* More chips: *Well known first* (the best known verses first, then the shortest; switch off for Bible order), *All Bibles* (every installed
+  Bible at once, each verse listing the Bibles that have it), *Within results* (the next search looks only in the verses already found, to narrow step by step), *Starts*
+  (*own* finds own, owns, owner, not *down*), *Words* (exactly the word), *Case* and *Regex* (a regular expression).
+* No hit? MKBible says why and suggests: a close spelling (*Moses* for *Mosses*), a wider scope, the Starts option, or the
+  King James (or the Bible chosen in Settings) when your version words things differently.
+* Searches take a fraction of a second: the plain text of each Bible is kept in a cache folder (`~/.cache/mkbible/text` on Linux),
+  made in the background on the first start and again when a module changes; `MKBIBLE_NOCACHE=1` turns it off.
+* MKBible Web answers the same text at `/search?q=...` (`q=love+in:nt`), see [web/README.md](web/README.md#search).
 
 ### The text mode reader
 
