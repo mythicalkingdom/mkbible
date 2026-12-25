@@ -655,6 +655,8 @@ end;
 { False: the regular expression does not compile (the message is in ErrText) }
 function RunSearch(const Term: String; Scope: Integer; out ErrText: String): Boolean;
 var
+  AltTerms: TFindItems;
+  AltRest: String;
   Cap, B, C, V, B1, B2, Pass: Integer;
   T, SNum: String;
   Items: TFindItems;
@@ -711,9 +713,9 @@ begin
             end;
           end;
     end
-  else if Scope >= 4 then
+  else if (Scope >= 4) or ((not SearchRegex) and (ExpandFindTerm(Term, AltTerms) or ExtractInFilters(Term, AltRest, AltTerms))) then
     begin
-    { Law, Gospels ...: the verses of those books }
+    { Law, Gospels ..., or OR and brackets: the search of mkbibsearch }
     O := DefaultSearchOpts;
     O.Scope := Scope; O.Book := CurBook; O.Chap := CurChap; O.CaseSens := SearchCase; O.Regex := SearchRegex; O.Max := MaxHits;
     SearchBible(Bib, Term, O, SR);
@@ -723,6 +725,7 @@ begin
       AddHit(SR.Hits[B].B, SR.Hits[B].C, SR.Hits[B].V, T);
       end;
     HitsAnyWord := SR.AnyWord;
+    if SR.BadPlace <> '' then begin ErrText := SR.Err; Result := False; SetLength(Hits, 0); Exit; end;
     end
   else if SearchRegex then
     begin
@@ -958,7 +961,7 @@ begin
   if not RunSearch(S, sc, Err) then
     begin
     SearchTerm := '';
-    ShowMessage('Not a valid regular expression', [Err], @RedrawScreen);
+    ShowMessage(IfThen(Pos('no book', Err) = 1, 'Not a place for in:', 'Not a valid regular expression'), [Err], @RedrawScreen);
     Exit;
     end;
   HiRegex := SearchRegex;

@@ -205,12 +205,13 @@ var
   Name, Out, T, Dummy: String;
   Sc, Cur, Ch, B1, B2, I: Integer;
   Rf: BibRef;
+  AltT: TFindItems;
 begin
   Out := '';
   try
     B := Bib(H);
     T := JStr(Env, Txt);
-    if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) or IsNearTerm(T) then Exit(Ret(Env, ''));
+    if StrongsTerm(T, Dummy) or ReferenceTerm(B, T, Rf) or IsNearTerm(T) or ExpandFindTerm(T, AltT) or ExtractInFilters(T, Dummy, AltT) then Exit(Ret(Env, ''));
     if not TopicMatch(T, False, Name, TV) then
       if (Loose = 0) or not TopicMatch(T, True, Name, TV) then Exit(Ret(Env, ''));
     Sc := Scope; Cur := 1; Ch := 0;

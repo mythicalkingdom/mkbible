@@ -112,6 +112,10 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 | `love neighbour` | verses that have **all** the words, in any order (if no verse has all of them, the verses with most of them) |
 | `"love one another"` | exactly that phrase; a word in quotes is exactly that word (whole word, no other forms) |
 | `faith -works` | leaves out verses with *works* (and its other forms; quote the word, `-"works"`, to leave out only that word) |
+| `love OR charity` | verses with either word. `OR` is written in capitals (*or* is a word of the Bible; `"or"` in quotes is that word) |
+| `(love OR charity) neighbour` | brackets group the alternatives: verses with *neighbour* and one of the two. Brackets can be used twice, `(a OR b) (c OR d)`, and with `-word`, quotes and NEAR: `(faith OR hope) NEAR/4 love -brotherly` |
+| `faith AND works` | the same as `faith works`: AND is allowed, but a space already means all of them |
+| `love in:nt` | only in a part of the Bible, like `site:` in Google. After `in:` (or `scope:`) you can put `ot`, `nt`, `law`, `history`, `wisdom`, `prophets`, `gospels`, `letters`, a **book** (`in:john`, `in:"1 cor"`), **books** (`in:genesis-deuteronomy`), a **chapter** (`in:"john 3"`) or **chapters** (`in:"romans 1-8"`). Two places mean both: `in:matthew in:john`. It works with the rest: `(love OR charity) in:nt`, `love in:ot OR charity in:nt` |
 | `lov*`, `*ing`, `l*ve` | `*` stands for any letters |
 | `"the * of God"` | between spaces in a phrase, `*` is any one word |
 | `faith NEAR works` | the words close together, in any order (5 words apart; write `NEAR/3` for 3). `God NEAR/2 love NEAR/6 world` works too. Write NEAR in capitals |
@@ -121,6 +125,10 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 | `G26` or `H1254` | every verse where the Greek or Hebrew word with that Strong's number is used (see section 6) |
 
 ![Searching for words close together](images/search-near.png)
+
+![OR and brackets together with NEAR: the words of every alternative are marked](images/search-or.png)
+
+![The Gospels chip writes in:gospels into the search box](images/search-in.png)
 
 ### The chips
 
@@ -133,7 +141,7 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 | **Words** | exactly the whole word you typed (no other forms) |
 | **Regex** | what you typed is a regular expression |
 | **Case** | match capital letters |
-| **Bible, OT, NT, This book, Law, History, Wisdom, Prophets, Gospels, Letters, This chapter** | where to search |
+| **Bible, OT, NT, This book, Law, History, Wisdom, Prophets, Gospels, Letters, This chapter** | where to search. Clicking one **writes it into the search box** as `in:...` (*love* becomes *love in:gospels*; *This book* becomes `in:john`) and searches again, so you learn the words as you use the chips. The chip that matches the `in:` in the box is lit; Bible takes the `in:` out. What you type wins over the chip |
 
 The **Search menu** has the same choices and a *Search fallback Bible* setting: when your Bible has nothing for what you typed, the
 fallback (the KJV by default) is searched and its verses are shown in your version.
@@ -142,7 +150,7 @@ fallback (the KJV by default) is searched and its verses are shown in your versi
 
 ### When nothing is found
 
-MKBible suggests what to change: a close spelling (*did you mean Moses?*), searching the whole Bible when the scope is only
+If an `in:` names nothing (*in:matheu*) MKBible says so and lists what it understands. Otherwise MKBible suggests what to change: a close spelling (*did you mean Moses?*), searching the whole Bible when the scope is only
 a part of it, the *Starts* option when a part of a word might help, or dropping the quotes.
 
 Searching is fast because MKBible keeps the plain text of each Bible in a cache folder (`~/.cache/mkbible/text` on Linux),

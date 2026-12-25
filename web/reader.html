@@ -49,7 +49,7 @@
   </div>
   <form id="searchform" class="bar" style="margin-top:.4rem">
     <input type="text" id="q" placeholder="Search: love, &quot;one another&quot;, lov*" aria-label="Search">
-    <select id="scope" aria-label="Where"><option value="">Whole Bible</option><option value="ot">Old Testament</option><option value="nt">New Testament</option></select>
+    <select id="scope" aria-label="Where"><option value="">Whole Bible</option><option value="ot">Old Testament</option><option value="nt">New Testament</option><option value="law">Law</option><option value="history">History</option><option value="wisdom">Wisdom and poetry</option><option value="prophets">Prophets</option><option value="gospels">Gospels</option><option value="letters">Letters</option></select>
     <button>Search</button>
   </form>
 </header>
@@ -277,11 +277,22 @@
   });
 
   /* ---- search ---- */
+  /* the place menu writes in:... into the search text (like site: in Google), so that people learn it: "love in:nt", grace in:"romans 1-8" */
+  var IN_RE = /(^|\s)(in|scope):("[^"]*"|\S*)/gi;
+  function withPlace(q, place) {
+    q = q.replace(IN_RE, ' ').replace(/\s+/g, ' ').trim();
+    if (place && q) q = (/\sOR\s/.test(q) && q.indexOf('(') < 0 ? '(' + q + ')' : q) + ' in:' + place;
+    return q;
+  }
+  $('scope').addEventListener('change', function () {
+    var q = $('q').value.trim();
+    if (q) { $('q').value = withPlace(q, $('scope').value); if ($('results').hidden === false) search(0); }
+  });
   function search(offset) {
     var q = $('q').value.trim(), box = $('results');
     if (!q) { box.hidden = true; return; }
-    var path = '/search?q=' + encodeURIComponent(q) + '&v=' + encodeURIComponent(version) + '&limit=' + PAGE + '&offset=' + offset +
-      ($('scope').value ? '&scope=' + $('scope').value : '');
+    if ($('scope').value && !/(^|\s)(in|scope):/i.test(q)) { q = withPlace(q, $('scope').value); $('q').value = q; }
+    var path = '/search?q=' + encodeURIComponent(q) + '&v=' + encodeURIComponent(version) + '&limit=' + PAGE + '&offset=' + offset;
     getJson(path).then(function (j) {
       $('msg').hidden = true;
       var h = '<button class="close" type="button" id="closeResults">Close</button>';

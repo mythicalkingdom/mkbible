@@ -24,9 +24,9 @@ end;
 procedure TestSearch(B: AbsBibPtr);
 var
   O: TSearchOpts;
-  R, R2: TSearchResult;
+  R, R2, R3: TSearchResult;
   Jn, i: Integer;
-  All3: Boolean;
+  All3, Ord3, Ok3: Boolean;
 begin
   Jn := BookNo(B, 'John');
   O := DefaultSearchOpts;
@@ -49,6 +49,74 @@ begin
   SearchBible(B, 'Nicodemus', O, R);
   Check('scope Law does not find Nicodemus', Length(R.Hits) = 0);
   Check('scope words round trip', (ScopeFromWord('chapter') = 10) and (ScopeFromWord('law') = 4) and (ScopeFromWord('xyz') = 0));
+  { OR and brackets }
+  O := DefaultSearchOpts; O.Max := 2000;
+  SearchBible(B, 'Nicodemus', O, R);
+  SearchBible(B, 'Pharisees', O, R2);
+  SearchBible(B, 'Nicodemus OR Pharisees', O, R3);
+  Check('or: the hits of both words, none twice', (Length(R3.Hits) > Length(R.Hits)) and (Length(R3.Hits) > Length(R2.Hits)) and (Length(R3.Hits) <= Length(R.Hits) + Length(R2.Hits)),
+    IntToStr(Length(R.Hits)) + ' + ' + IntToStr(Length(R2.Hits)) + ' -> ' + IntToStr(Length(R3.Hits)));
+  Ord3 := True;
+  for i := 1 to High(R3.Hits) do
+    if (R3.Hits[i].B < R3.Hits[i - 1].B) or ((R3.Hits[i].B = R3.Hits[i - 1].B) and ((R3.Hits[i].C < R3.Hits[i - 1].C) or ((R3.Hits[i].C = R3.Hits[i - 1].C) and (R3.Hits[i].V <= R3.Hits[i - 1].V)))) then Ord3 := False;
+  Check('or: in Bible order', Ord3);
+  SearchBible(B, '(Nicodemus OR Pharisees) -Jesus', O, R3);
+  Ok3 := Length(R3.Hits) > 0;
+  for i := 0 to High(R3.Hits) do if Pos('Jesus', R3.Hits[i].Txt) > 0 then Ok3 := False;
+  Check('or: a left out word applies to every alternative', Ok3, IntToStr(Length(R3.Hits)));
+  SearchBible(B, '(Nicodemus OR Pharisees) Jesus', O, R3);
+  Ok3 := Length(R3.Hits) > 0;
+  for i := 0 to High(R3.Hits) do if Pos('Jesus', R3.Hits[i].Txt) = 0 then Ok3 := False;
+  Check('or: brackets and a word together', Ok3, IntToStr(Length(R3.Hits)));
+  SearchBible(B, 'Nicodemus OR Pharisees', O, R3);
+  O.Scope := 10; O.Book := Jn; O.Chap := 3;
+  SearchBible(B, 'Nicodemus OR Pharisees', O, R2);
+  Check('or: the scope still applies', (Length(R2.Hits) > 0) and (Length(R2.Hits) < Length(R3.Hits)));
+  O.Scope := 0; O.Max := 5;
+  SearchBible(B, 'Nicodemus OR Pharisees', O, R3);
+  Check('or: the limit applies and says there are more', (Length(R3.Hits) = 5) and R3.Truncated);
+  O.Max := 2000;
+  SearchBible(B, 'Nicodemus Pharisees', O, R);
+  SearchBible(B, 'Nicodemus AND Pharisees', O, R2);
+  Check('and: the same as a space', (Length(R.Hits) > 0) and (Length(R.Hits) = Length(R2.Hits)));
+  { in: }
+  O := DefaultSearchOpts; O.Max := 3000;
+  SearchBible(B, 'love', O, R);
+  SearchBible(B, 'love in:nt', O, R2);
+  Ok3 := (Length(R2.Hits) > 0) and (Length(R2.Hits) < Length(R.Hits));
+  for i := 0 to High(R2.Hits) do if R2.Hits[i].B <= 39 then Ok3 := False;
+  Check('in:nt keeps the New Testament', Ok3, IntToStr(Length(R2.Hits)));
+  SearchBible(B, 'love in:ot', O, R3);
+  Check('in:ot and in:nt together are the whole', Length(R3.Hits) + Length(R2.Hits) = Length(R.Hits), IntToStr(Length(R3.Hits)) + '+' + IntToStr(Length(R2.Hits)) + ' of ' + IntToStr(Length(R.Hits)));
+  SearchBible(B, 'love in:john', O, R2);
+  Ok3 := Length(R2.Hits) > 0;
+  for i := 0 to High(R2.Hits) do if R2.Hits[i].B <> Jn then Ok3 := False;
+  Check('in:john is the one book', Ok3);
+  SearchBible(B, 'love in:"john 3"', O, R2);
+  Ok3 := Length(R2.Hits) > 0;
+  for i := 0 to High(R2.Hits) do if (R2.Hits[i].B <> Jn) or (R2.Hits[i].C <> 3) then Ok3 := False;
+  Check('in:"john 3" is the chapter', Ok3);
+  SearchBible(B, 'love in:"romans 1-8"', O, R2);
+  Ok3 := Length(R2.Hits) > 0;
+  for i := 0 to High(R2.Hits) do if (R2.Hits[i].B <> BookNo(B, 'Rom')) or (R2.Hits[i].C > 8) then Ok3 := False;
+  Check('in:"romans 1-8" is the chapters', Ok3, IntToStr(Length(R2.Hits)));
+  SearchBible(B, 'God in:genesis-deuteronomy', O, R2);
+  SearchBible(B, 'God in:law', O, R3);
+  Check('in:genesis-deuteronomy is the Law', (Length(R2.Hits) > 0) and (Length(R2.Hits) = Length(R3.Hits)));
+  SearchBible(B, 'love in:matthew in:john', O, R2);
+  Ok3 := Length(R2.Hits) > 0;
+  for i := 0 to High(R2.Hits) do if (R2.Hits[i].B <> Jn) and (R2.Hits[i].B <> BookNo(B, 'Matt')) then Ok3 := False;
+  Check('two in: are the two places together', Ok3);
+  SearchBible(B, '(Nicodemus OR Pharisees) in:john', O, R2);
+  SearchBible(B, 'Nicodemus in:john OR Pharisees in:matthew', O, R3);
+  Ok3 := (Length(R2.Hits) > 0) and (Length(R3.Hits) > 0);
+  for i := 0 to High(R2.Hits) do if R2.Hits[i].B <> Jn then Ok3 := False;
+  Check('in: with OR and brackets', Ok3, IntToStr(Length(R2.Hits)) + ' / ' + IntToStr(Length(R3.Hits)));
+  SearchBible(B, 'love in:matheu', O, R2);
+  Check('in: an unknown place says so', (Length(R2.Hits) = 0) and (R2.BadPlace = 'matheu') and (R2.Err <> ''));
+  SearchBible(B, 'love scope:nt', O, R2);
+  SearchBible(B, 'love in:nt', O, R3);
+  Check('scope: is in:', (Length(R2.Hits) > 0) and (Length(R2.Hits) = Length(R3.Hits)));
 end;
 
 { ---------------------------------------------------------------- reading plans }

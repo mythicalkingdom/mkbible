@@ -4,6 +4,8 @@ program testfind;
 uses SysUtils, mkbibfind, mkbibfuzzy, mkbibforms, mkbibtopics;
 
 var Fails: Integer = 0;
+    A: TFindItems;
+    Rest: String;
 
 procedure Check(const Name: String; Ok: Boolean);
 begin
@@ -271,6 +273,38 @@ begin
   Check('wildcard: the middle of a word', OccQ('I love you', 'l*ve', False, False) and OccQ('live and let live', 'l*ve', False, False));
   Check('wildcard: a word of a phrase', OccQ('the Spirit of God moved', '"the * of God"', False, False) and not OccQ('the of God', '"the * of God"', False, False));
   Check('wildcard: case', OccQ('LOVED', 'lov*', False, False) and not OccQ('LOVED', 'lov*', True, False));
+
+
+  { OR and brackets }
+  Check('or: two alternatives', (ExpandFindTerm('love OR charity', A)) and (Joined(A) = 'love|charity'));
+  Check('or: brackets multiply', (ExpandFindTerm('(love OR charity) neighbour', A)) and (Joined(A) = 'love neighbour|charity neighbour'));
+  Check('or: two groups', (ExpandFindTerm('(a OR b) (c OR d)', A)) and (Joined(A) = 'a c|a d|b c|b d'));
+  Check('or: NEAR and a left out word go into each alternative', (ExpandFindTerm('(love OR charity) NEAR/5 neighbour -brotherly', A)) and (Joined(A) = 'love NEAR/5 neighbour -brotherly|charity NEAR/5 neighbour -brotherly'));
+  Check('or: in quotes it is a word', not ExpandFindTerm('"this OR that"', A));
+  Check('or: a plain search is not one', not ExpandFindTerm('love neighbour', A) and not ExpandFindTerm('faith AND works', A));
+  Check('or: brackets only', ExpandFindTerm('(love)', A) and (Joined(A) = 'love'));
+  Check('or: an open bracket does not break it', ExpandFindTerm('(love OR charity', A) and (Joined(A) = 'love|charity'));
+  Check('or: a lonely closing bracket', ExpandFindTerm('love) OR hope', A) and (Joined(A) = 'love|hope'));
+  Check('or: phrases stay whole', ExpandFindTerm('"one another" OR "each other"', A) and (Joined(A) = '"one another"|"each other"'));
+  Check('or: marking gives the words of all alternatives', Split('(love OR charity) neighbour') = 'love|charity|neighbour');
+  Check('and: means a space', Split('faith AND works') = 'faith|works');
+
+  { in: }
+  Check('in: one place', ExtractInFilters('love in:nt', Rest, A) and (Rest = 'love') and (Joined(A) = 'nt'));
+  Check('in: scope: is the same', ExtractInFilters('love scope:Gospels', Rest, A) and (Rest = 'love') and (Joined(A) = 'Gospels'));
+  Check('in: a place with blanks in quotes', ExtractInFilters('grace in:"romans 1-8" faith', Rest, A) and (Rest = 'grace faith') and (Joined(A) = 'romans 1-8'));
+  Check('in: two places', ExtractInFilters('in:matthew love in:john', Rest, A) and (Rest = 'love') and (Joined(A) = 'matthew|john'));
+  Check('in: not in quotes', not ExtractInFilters('"love in:nt"', Rest, A));
+  Check('in: a reference is not one', not ExtractInFilters('John 3:16', Rest, A));
+  Check('in: an empty value is dropped', ExtractInFilters('love in:', Rest, A) and (Rest = 'love') and (Length(A) = 0));
+  Check('in: marking leaves it out', Split('love in:nt faith') = 'love|faith');
+  Check('in: with or', ExpandFindTerm('(love OR charity) in:nt', A) and (Joined(A) = 'love in:nt|charity in:nt'));
+  Check('in: chip text replaces', ReplaceInFilter('love in:nt', 'gospels') = 'love in:gospels');
+  Check('in: chip text adds', ReplaceInFilter('love', 'john 3') = 'love in:"john 3"');
+  Check('in: chip text removes', ReplaceInFilter('love in:nt faith', '') = 'love faith');
+  Check('in: chip text with OR gets brackets', ReplaceInFilter('love OR charity in:ot', 'nt') = '(love OR charity) in:nt');
+  Check('in: chip text: brackets already there stay single', ReplaceInFilter('(love OR charity) neighbour', 'nt') = '(love OR charity) neighbour in:nt');
+  Check('in: chip text keeps a quoted phrase', ReplaceInFilter('"one another" in:ot', 'nt') = '"one another" in:nt');
 
   WriteLn(Fails, ' failed');
   if Fails > 0 then Halt(1);

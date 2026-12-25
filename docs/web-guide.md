@@ -110,9 +110,10 @@ starting point for a reader that looks like your site.
 | `faith -works` | leaves out verses with *works* |
 | `lov*`, `l*ve` | `*` is any letters; between spaces in a quoted phrase, any one word (`"the * of God"`) |
 | `faith NEAR/3 works` | at most three words apart (`NEAR` alone: five) |
+| `love OR charity`, `(faith OR hope) love` | `OR` in capitals and brackets: verses with either word; each alternative is searched as written (so `-word`, quotes and `NEAR` work inside); `AND` means the same as a space |
 | `anxiety` with `topic=1` | verses about a subject first |
 
-Scopes: `scope=ot|nt`, `book=john`, `booknr=43`, and `chapter=3` with `book=` for one chapter. Pages with `limit` and `offset`; `total` is the number of
+Scopes: write them in the search text like `site:` in Google: `love in:nt`, `faith in:james`, `grace in:"romans 1-8"`, `peace in:gospels` (`ot`, `nt`, `law`, `history`, `wisdom`, `prophets`, `gospels`, `letters`, a book, books such as `genesis-deuteronomy`, a chapter or chapters; `scope:` is the same; an unknown place is answered with a 400 and what is understood). The example reader's place menu writes this into the search box. The parameters `scope=ot|nt`, `book=john`, `booknr=43`, and `chapter=3` with `book=` still work. Pages with `limit` and `offset`; `total` is the number of
 all hits. Output as `json` (default; each hit has `html` with the words in `<mark>`), `html` or `text`.
 
 A search reads a whole Bible, so it is the one request worth protecting (section 11).

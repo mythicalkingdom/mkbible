@@ -911,6 +911,7 @@ begin
         SearchDeadline := 0;
       end;
       HitTimedOut := SearchTimedOut;
+      if SR.BadPlace <> '' then begin Fail(R, 400, SR.Err); Exit; end;
       if SR.Err <> '' then begin Fail(R, 400, 'not a valid regular expression'); Exit; end;
       Total := Length(SR.Hits);
       SetLength(Hits, 0);

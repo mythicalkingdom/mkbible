@@ -249,6 +249,8 @@ type
     procedure AddPlainToks(const S: String; Ref: Integer);
     procedure LayoutRuns;
     procedure RunSearch(const Term: String);
+    procedure ScopeToText(Id: Integer);
+    function TermScope: Integer;
     procedure RefineHits(const Term: String);
     procedure AddParallel(const Spec: String);
     procedure ClearParallel;
@@ -974,7 +976,7 @@ begin
   Chip(22, 'Regex', (SrchFlags and 4) <> 0);
   Chip(23, 'Case', (SrchFlags and 1) <> 0);
   X := X + S_(8);
-  for i := 0 to 10 do Chip(i, ScopeChip[i], SrchScope = i);
+  for i := 0 to 10 do Chip(i, ScopeChip[i], TermScope = i);
 end;
 
 procedure TMainForm.ChipBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -986,7 +988,12 @@ begin
     if PtInRect(ChipRects[i], Point(X, Y)) then
       begin
       Id := ChipIds[i];
-      if Id <= 10 then begin SrchScope := Id; PutSetting('gui.search.scope', IntToStr(SrchScope)); end
+      if Id <= 10 then
+        begin
+        ScopeToText(Id);                          { written into the search text as in:..., which searches again }
+        Redraw;
+        Exit;
+        end
       else if Id = 20 then begin SrchFlags := (SrchFlags xor 8) and not 2; end
       else if Id = 21 then begin SrchFlags := (SrchFlags xor 2) and not 8; end
       else if Id = 22 then SrchFlags := SrchFlags xor 4
@@ -2767,6 +2774,59 @@ begin
   ShowHits;
 end;
 
+{ the scope chip that is lit: what the search text names with in: (when it is one of the chips), else the scope that was set }
+function TMainForm.TermScope: Integer;
+var Cur, Rest, V, BN: String; Sp: TFindItems; W: Integer;
+begin
+  Result := SrchScope;
+  if (not SearchMode) or (HitTerm = '') or (Bib = nil) then Exit;
+  if not ExtractInFilters(HitTerm, Rest, Sp) then Exit;
+  if Length(Sp) = 0 then Exit;
+  if Length(Sp) > 1 then Exit(-2);
+  V := LowerCase(Trim(Sp[0]));
+  W := InScopeWord(V);
+  if W >= 0 then Exit(W);
+  BN := LowerCase(Bib^.GetBookName(CurBook));
+  if V = BN then Exit(3);
+  if V = BN + ' ' + IntToStr(CurChap) then Exit(10);
+  Result := -2;
+end;
+
+{ a click on a scope chip or a Search menu scope: it is written into the search text as in:..., so that people learn it }
+procedure TMainForm.ScopeToText(Id: Integer);
+var Cur, W: String;
+begin
+  Cur := '';
+  if SearchMode and (HitTerm <> '') then Cur := HitTerm
+  else if (not Hinting) and (Trim(SearchEd.Text) <> '') then Cur := Trim(SearchEd.Text);
+  if (Cur = '') or (Bib = nil) then
+    begin
+    SrchScope := Id;
+    PutSetting('gui.search.scope', IntToStr(SrchScope));
+    Exit;
+    end;
+  SrchScope := 0;
+  PutSetting('gui.search.scope', '0');
+  case Id of
+    0: W := '';
+    1: W := 'ot';
+    2: W := 'nt';
+    3: W := LowerCase(Bib^.GetBookName(CurBook));
+    4: W := 'law';
+    5: W := 'history';
+    6: W := 'wisdom';
+    7: W := 'prophets';
+    8: W := 'gospels';
+    9: W := 'letters';
+    else W := LowerCase(Bib^.GetBookName(CurBook)) + ' ' + IntToStr(CurChap);
+  end;
+  Cur := ReplaceInFilter(Cur, W);
+  Hinting := False;
+  SearchEd.Font.Color := Theme.Text;
+  SearchEd.Text := Cur;
+  if SearchMode then RunSearch(Cur);
+end;
+
 procedure TMainForm.RunSearch(const Term: String);
 const
   ScopeNames: array[0..10] of String = ('', 'Old Testament', 'New Testament', '', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters', '');
@@ -2784,6 +2844,10 @@ var
   RefR: BibRef;
   Cache: TTextCache;
   CI: Integer;
+  CoreO: TSearchOpts;
+  CoreR: TSearchResult;
+  CoreAlts: TFindItems;
+  CoreRest: String;
 begin
   if (Bib = nil) or (Term = '') then Exit;
   HitTopic := ''; HitTopicN := 0; HitAllN := 0;
@@ -2802,6 +2866,53 @@ begin
   if ((SrchFlags and 14) <> 0) and not SrchCompile(Term, SrchFlags) then
     begin
     InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
+    Exit;
+    end;
+  { OR, brackets and in: are for the search of mkbibsearch (the same in every reader) }
+  if ((SrchFlags and 4) = 0) and (ExpandFindTerm(Term, CoreAlts) or ExtractInFilters(Term, CoreRest, CoreAlts)) then
+    begin
+    SetLength(Hits, 0);
+    HitTerm := Term;
+    HitFlags := SrchFlags;
+    HitInfo := '';
+    if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
+    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
+    if (SrchFlags and 8) <> 0 then HitInfo := HitInfo + ', word starts';
+    HitInfo := Trim(HitInfo);
+    if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
+    Screen.Cursor := crHourGlass;
+    try
+      if SrchAll and AllBibleSearch(Term, 1, Min(66, Bib^.GetBookCount)) then
+        begin
+        SetLength(HitSuggest, 0);
+        ShowHits;
+        if Pane.CanFocus then Pane.SetFocus;
+        Exit;
+        end;
+      CoreO := DefaultSearchOpts;
+      CoreO.Scope := SrchScope; CoreO.Book := CurBook; CoreO.Chap := CurChap;
+      CoreO.CaseSens := (SrchFlags and 1) <> 0; CoreO.Whole := (SrchFlags and 2) <> 0; CoreO.Starts := (SrchFlags and 8) <> 0;
+      CoreO.Max := 400; CoreO.Popular := SrchPopular;
+      SearchBible(Bib, Term, CoreO, CoreR);
+    finally
+      Screen.Cursor := crDefault;
+    end;
+    if CoreR.BadPlace <> '' then
+      begin
+      InfoDialog(Self, Theme, 'Search', CoreR.Err);
+      Exit;
+      end;
+    SetLength(Hits, Length(CoreR.Hits));
+    for J := 0 to High(CoreR.Hits) do
+      begin
+      Hits[J].B := CoreR.Hits[J].B; Hits[J].C := CoreR.Hits[J].C; Hits[J].V := CoreR.Hits[J].V; Hits[J].Txt := CoreR.Hits[J].Txt; Hits[J].Src := '';
+      end;
+    HitFuzzy := False;
+    if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'well known verses first', 'Bible order');
+    SetLength(HitSuggest, 0);
+    if Length(Hits) = 0 then MakeSuggestions(Term);
+    ShowHits;
+    if Pane.CanFocus then Pane.SetFocus;
     Exit;
     end;
   { several words (not a regular expression): all of them in the verse, else any of them }
@@ -3685,9 +3796,9 @@ begin
        Add('Find…', 'Ctrl+F', cmFind);
        Add('', '', 0);
        for i := 0 to 3 do
-         Add(ScopeMark(i = SrchScope) + ScopeCaps[i], '', cmScope0 + i);
+         Add(ScopeMark(i = TermScope) + ScopeCaps[i], '', cmScope0 + i);
        for i := 4 to ScopeLast do
-         Add(ScopeMark(i = SrchScope) + ScopeCaps[i], '', cmScopeG + i - 4);
+         Add(ScopeMark(i = TermScope) + ScopeCaps[i], '', cmScopeG + i - 4);
        Add('', '', 0);
        Add(CheckMark((SrchFlags and 1) <> 0) + 'Match case', '', cmCase);
        Add(CheckMark((SrchFlags and 8) <> 0) + 'Word starts (own: own, owner)', '', cmStarts);
@@ -3884,9 +3995,8 @@ begin
       else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
       else if Cmd = cmAll then begin SrchAll := not SrchAll; PutSetting('gui.search.all', IfThen(SrchAll, '1', '0')); end
       else if Cmd = cmPopular then begin SrchPopular := not SrchPopular; PutSetting('gui.search.popular', IfThen(SrchPopular, '1', '0')); end
-      else if Cmd >= cmScopeG then SrchScope := Cmd - cmScopeG + 4
-      else SrchScope := Cmd - cmScope0;
-      PutSetting('gui.search.scope', IntToStr(SrchScope));
+      else if Cmd >= cmScopeG then begin ScopeToText(Cmd - cmScopeG + 4); Exit; end
+      else if (Cmd >= cmScope0) and (Cmd <= cmScope0 + 3) then begin ScopeToText(Cmd - cmScope0); Exit; end;
       { the results on screen are searched again with the new options }
       if SearchMode and (HitTerm <> '') then RunSearch(HitTerm);
       end;

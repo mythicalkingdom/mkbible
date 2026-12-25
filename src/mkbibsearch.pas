@@ -15,6 +15,7 @@ type
     Scope: Integer;           { 0 the whole Bible, 1 Old Testament, 2 New Testament, 3 one book (Book) }
     Book: Integer;            { the book of scope 3 and 10, in the numbering of the module searched }
     Chap: Integer;            { the chapter of scope 10 }
+    BookTo, ChapTo: Integer;  { the last book of scope 3 (a range of books), the last chapter of scope 10 (a range of chapters); 0 = just Book / Chap }
     CaseSens, Whole, Starts, Regex: Boolean;
     Max: Integer;             { most hits returned }
     Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
@@ -35,10 +36,18 @@ type
     TopicCount: Integer;
     AnyWord: Boolean;         { no verse has all the words: these have some of them }
     Fuzzy: Boolean;           { no verse has the phrase in quotes as typed: these have its words near each other, in order }
-    Err: String;              { not a valid regular expression }
+    Err: String;              { not a valid regular expression, or what is wrong with an in: place }
+    BadPlace: String;         { the value of an in: that is no part of the Bible (Err says so) }
   end;
 
 function DefaultSearchOpts: TSearchOpts;
+
+{ in:  a search of "love in:nt" is limited to what in: names: ot, nt, law, history, wisdom, prophets, gospels, letters (and some other names
+  for them), a book (john, 1 cor), books (genesis-deuteronomy), a chapter (john 3) or chapters (romans 1-8).  False when the value names
+  nothing (the module B does not have it); O is changed when it does. }
+function ResolveInPlace(B: AbsBibPtr; const Spec: String; var O: TSearchOpts): Boolean;
+{ the scope number (0 Bible, 1 OT, 2 NT, 4 Law ... 9 Letters) a word of in: names, -1 when it is no such word }
+function InScopeWord(const V: String): Integer;
 
 { a time limit for the scan (GetTickCount64 value, 0 = none): the scan stops there and SearchTimedOut is set (the web server) }
 var
@@ -88,7 +97,7 @@ end;
 
 function DefaultSearchOpts: TSearchOpts;
 begin
-  Result.Scope := 0; Result.Book := 1; Result.Chap := 1;
+  Result.Scope := 0; Result.Book := 1; Result.Chap := 1; Result.BookTo := 0; Result.ChapTo := 0;
   Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False;
   Result.Max := 50;
   Result.Popular := False;
@@ -204,6 +213,14 @@ end;
 procedure BookRange(B: AbsBibPtr; const O: TSearchOpts; out B1, B2: Integer);
 begin
   ScopeBooks(O.Scope, O.Book, B^.GetBookCount, B1, B2);
+  if (O.Scope = 3) and (O.BookTo > O.Book) then begin B2 := O.BookTo; if B2 > B^.GetBookCount then B2 := B^.GetBookCount; end;
+end;
+
+{ a chapter of the book(s) searched is wanted (scope 10 is one chapter, or the chapters Chap .. ChapTo) }
+function ChapOk(const O: TSearchOpts; C: Integer): Boolean;
+begin
+  if O.Scope <> 10 then Exit(True);
+  if O.ChapTo > O.Chap then Result := (C >= O.Chap) and (C <= O.ChapTo) else Result := C = O.Chap;
 end;
 
 { Src finds the verses (B itself, or the Via module); the text of a hit is the verse of B }
@@ -230,7 +247,7 @@ var
   begin
     Result := False;
     if T = '' then Exit;
-    if (O.Scope = 10) and (C <> O.Chap) then Exit;
+    if not ChapOk(O, C) then Exit;
     if (SearchDeadline > 0) and (GetTickCount64 > SearchDeadline) then begin SearchTimedOut := True; Exit(True); end;
     Cnt := 0;
     if O.Regex then
@@ -265,7 +282,7 @@ var
   end;
 begin
   SetLength(R.Hits, 0);
-  R.Truncated := False; R.AnyWord := False; R.Fuzzy := False; R.Err := ''; R.TopicName := ''; R.TopicCount := 0;
+  R.Truncated := False; R.AnyWord := False; R.Fuzzy := False; R.Err := ''; R.BadPlace := ''; R.TopicName := ''; R.TopicCount := 0;
   if Trim(Term) = '' then Exit;
   Re := nil;
   SetLength(Any, 0);
@@ -289,7 +306,7 @@ begin
         if SB = 0 then Continue;
       end;
       for C := 1 to Src^.GetChapterCount(SB) do
-        if (O.Scope <> 10) or (C = O.Chap) then
+        if ChapOk(O, C) then
         for V := 1 to Src^.GetVerseCount(SB, C) do
         begin
           if not Src^.SetRef(SB, C, V) then Continue;
@@ -344,7 +361,7 @@ begin
         if SB = 0 then Continue;
       end;
       for C := 1 to Src^.GetChapterCount(SB) do
-        if (O.Scope <> 10) or (C = O.Chap) then
+        if ChapOk(O, C) then
         for V := 1 to Src^.GetVerseCount(SB, C) do
         begin
           if not Src^.SetRef(SB, C, V) then Continue;
@@ -429,13 +446,202 @@ begin
     if Pos(' ', Items[i]) > 0 then Exit(True);
 end;
 
+{ ---- in: ---- }
+
+function InScopeWord(const V: String): Integer;
+begin
+  Result := -1;
+  if (V = 'ot') or (V = 'old testament') or (V = 'old') then Result := 1
+  else if (V = 'nt') or (V = 'new testament') or (V = 'new') then Result := 2
+  else if (V = 'law') or (V = 'torah') or (V = 'pentateuch') then Result := 4
+  else if (V = 'history') or (V = 'historical') then Result := 5
+  else if (V = 'wisdom') or (V = 'poetry') or (V = 'wisdom and poetry') then Result := 6
+  else if (V = 'prophets') or (V = 'prophecy') then Result := 7
+  else if (V = 'gospels') or (V = 'gospel') then Result := 8
+  else if (V = 'letters') or (V = 'epistles') then Result := 9
+  else if (V = 'bible') or (V = 'all') or (V = 'everywhere') then Result := 0;
+end;
+
+{ "john 3" (Book, Chap), "john" (Chap 0): False when Bible B knows no such book }
+function PlaceOf(B: AbsBibPtr; const S0: String; out Book, Chap: Integer): Boolean;
+var S, Name: String; i, P: Integer;
+begin
+  Result := False;
+  Book := 0; Chap := 0;
+  S := Trim(S0);
+  P := Pos(':', S);
+  if P > 0 then S := Trim(Copy(S, 1, P - 1));            { john 3:16 is the chapter }
+  if S = '' then Exit;
+  i := Length(S);
+  while (i > 0) and (S[i] in ['0'..'9']) do Dec(i);
+  if (i < Length(S)) and (i > 0) then
+  begin
+    Name := Trim(Copy(S, 1, i));
+    Book := B^.FindBook(Name);
+    if Book > 0 then begin Chap := StrToIntDef(Copy(S, i + 1, 9), 0); if (Chap < 1) or (Chap > B^.GetChapterCount(Book)) then Book := 0; end;
+  end;
+  if Book = 0 then begin Book := B^.FindBook(S); Chap := 0; end;
+  Result := Book > 0;
+end;
+
+function ResolveInPlace(B: AbsBibPtr; const Spec: String; var O: TSearchOpts): Boolean;
+var
+  V, L, R: String;
+  P, W, B1, C1, B2, C2, N: Integer;
+begin
+  Result := False;
+  V := LowerCase(Trim(StringReplace(StringReplace(Spec, #$E2#$80#$93, '-', [rfReplaceAll]), '_', ' ', [rfReplaceAll])));
+  while Pos('  ', V) > 0 do V := StringReplace(V, '  ', ' ', [rfReplaceAll]);
+  if V = '' then Exit;
+  W := InScopeWord(V);
+  if W >= 0 then
+  begin
+    O.Scope := W; O.BookTo := 0; O.ChapTo := 0;
+    Exit(True);
+  end;
+  P := Pos('-', V);
+  if P > 1 then
+  begin
+    L := Trim(Copy(V, 1, P - 1)); R := Trim(Copy(V, P + 1, Length(V)));
+  end
+  else begin L := V; R := ''; end;
+  if not PlaceOf(B, L, B1, C1) then Exit;
+  O.Book := B1; O.BookTo := 0; O.Chap := 1; O.ChapTo := 0;
+  if R = '' then
+  begin
+    if C1 > 0 then begin O.Scope := 10; O.Chap := C1; end else O.Scope := 3;
+    Exit(True);
+  end;
+  N := StrToIntDef(R, 0);
+  if (C1 > 0) and (N > 0) then              { romans 1-8 }
+  begin
+    if (N < C1) or (N > B^.GetChapterCount(B1)) then Exit;
+    O.Scope := 10; O.Chap := C1; O.ChapTo := N;
+    Exit(True);
+  end;
+  if (C1 = 0) and PlaceOf(B, R, B2, C2) and (C2 = 0) and (B2 >= B1) then       { genesis-deuteronomy }
+  begin
+    O.Scope := 3; O.BookTo := B2;
+    Exit(True);
+  end;
+end;
+
+const
+  BadPlaceHelp = ' (try ot, nt, law, history, wisdom, prophets, gospels, letters, a book such as john or 1 cor, books such as genesis-deuteronomy, a chapter such as john 3, chapters such as romans 1-8)';
+
+{ the hits of New put into Cur (Bible order, a verse once) }
+procedure MergeHits(var Cur: TSearchHits; const New: TSearchHits);
+var a, b2, k: Integer; Out_: TSearchHits;
+
+  function Cmp(const X, Y: TSearchHit): Integer;
+  begin
+    if X.B <> Y.B then Exit(X.B - Y.B);
+    if X.C <> Y.C then Exit(X.C - Y.C);
+    Result := X.V - Y.V;
+  end;
+
+begin
+  if Length(New) = 0 then Exit;
+  Out_ := nil;
+  SetLength(Out_, Length(Cur) + Length(New));
+  a := 0; b2 := 0; k := 0;
+  while (a < Length(Cur)) or (b2 < Length(New)) do
+    if b2 >= Length(New) then begin Out_[k] := Cur[a]; Inc(a); Inc(k); end
+    else if a >= Length(Cur) then begin Out_[k] := New[b2]; Inc(b2); Inc(k); end
+    else if Cmp(Cur[a], New[b2]) < 0 then begin Out_[k] := Cur[a]; Inc(a); Inc(k); end
+    else if Cmp(Cur[a], New[b2]) > 0 then begin Out_[k] := New[b2]; Inc(b2); Inc(k); end
+    else begin Out_[k] := Cur[a]; Inc(a); Inc(b2); Inc(k); end;
+  SetLength(Out_, k);
+  Cur := Out_;
+end;
+
+{ the hits of every alternative of an OR / brackets search, once each, in Bible order; an alternative with in: is searched in each place it names }
+procedure ScanAlts(B, Src: AbsBibPtr; const Alts: TFindItems; const P: TSearchOpts; out R: TSearchResult);
+var
+  i, j: Integer;
+  R1: TSearchResult;
+  Cur: TSearchHits;
+  Rest: String;
+  Specs: TFindItems;
+  O2: TSearchOpts;
+begin
+  SetLength(Cur, 0);
+  R.Truncated := False; R.AnyWord := False; R.Fuzzy := False; R.Err := ''; R.BadPlace := ''; R.TopicName := ''; R.TopicCount := 0;
+  for i := 0 to High(Alts) do
+  begin
+    Rest := Alts[i];
+    SetLength(Specs, 0);
+    if ExtractInFilters(Alts[i], Rest, Specs) and (Length(Specs) > 0) then
+      for j := 0 to High(Specs) do
+      begin
+        O2 := P;
+        if not ResolveInPlace(B, Specs[j], O2) then
+        begin
+          R.BadPlace := Specs[j]; R.Err := 'no book or part of the Bible called "' + Specs[j] + '"' + BadPlaceHelp;
+          SetLength(R.Hits, 0);
+          Exit;
+        end;
+        ScanRaw(B, Src, Rest, O2, R1);
+        if R1.AnyWord then Continue;
+        if R1.Truncated then R.Truncated := True;
+        MergeHits(Cur, R1.Hits);
+      end
+    else
+    begin
+      ScanRaw(B, Src, Alts[i], P, R1);
+      if R1.AnyWord then Continue;                      { only some of its words: not a hit of this alternative }
+      if R1.Truncated then R.Truncated := True;
+      MergeHits(Cur, R1.Hits);
+    end;
+    if SearchTimedOut then Break;
+  end;
+  if (P.Max > 0) and (Length(Cur) > P.Max) then begin SetLength(Cur, P.Max); R.Truncated := True; end;
+  R.Hits := Cur;
+end;
+
 procedure Scan(B, Src: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
-var P: TSearchOpts; Want: Integer; R2: TSearchResult;
+var P, P2: TSearchOpts; Want: Integer; R2: TSearchResult; Alts, Specs: TFindItems; Rest: String;
 begin
   P := O;
   Want := O.Max;
   if Want < 1 then Want := 50;
   if O.Popular then P.Max := 5000;
+  { OR and brackets: each alternative is searched as always and the hits are put together }
+  if (not O.Regex) and (not O.Any) and ExpandFindTerm(Term, Alts) then
+  begin
+    if P.Max < 1 then P.Max := 50;
+    if Length(Alts) = 1 then Scan(B, Src, Alts[0], O, R)
+    else
+    begin
+      ScanAlts(B, Src, Alts, P, R);
+      if O.Popular and (Length(R.Hits) > 1) then RankHits(R.Hits);
+      if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
+    end;
+    Exit;
+  end;
+  { in:  one place: the search of what is left, in that place; several: the places together }
+  if (not O.Regex) and ExtractInFilters(Term, Rest, Specs) then
+  begin
+    if Length(Specs) = 0 then begin Scan(B, Src, Rest, O, R); Exit; end;
+    if Length(Specs) = 1 then
+    begin
+      P2 := O;
+      if ResolveInPlace(B, Specs[0], P2) then Scan(B, Src, Rest, P2, R)
+      else
+      begin
+        SetLength(R.Hits, 0);
+        R.Truncated := False; R.AnyWord := False; R.Fuzzy := False; R.TopicName := ''; R.TopicCount := 0;
+        R.BadPlace := Specs[0]; R.Err := 'no book or part of the Bible called "' + Specs[0] + '"' + BadPlaceHelp;
+      end;
+      Exit;
+    end;
+    SetLength(Alts, 1); Alts[0] := Term;
+    if P.Max < 1 then P.Max := 50;
+    ScanAlts(B, Src, Alts, P, R);
+    if O.Popular and (Length(R.Hits) > 1) then RankHits(R.Hits);
+    if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
+    Exit;
+  end;
   ScanRaw(B, Src, Term, P, R);
   { a phrase in quotes that no verse has as typed: the verses that have its words close together, in order }
   if (not P.Regex) and ((Length(R.Hits) = 0) or R.AnyWord) and HasPhrase(Term) then
@@ -461,10 +667,12 @@ var
   i, j, B1, B2, N, NT: Integer;
   Dup: Boolean;
   H: TSearchHit;
+  Alts0: TFindItems;
+  Rest0: String;
 begin
   Scan(B, B, Term, O, R);
   R.TopicName := ''; R.TopicCount := 0;
-  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') or IsNearTerm(Term) then Exit;      { exact words asked for: no subject }
+  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') or IsNearTerm(Term) or ExpandFindTerm(Term, Alts0) or ExtractInFilters(Term, Rest0, Alts0) then Exit;      { exact words asked for: no subject }
   if StrongsTerm(Term, Dummy) or ReferenceTerm(B, Term, Rf) then Exit;
   if not TopicMatch(Term, False, Name, TV) then
   begin
@@ -478,7 +686,7 @@ begin
   for i := 0 to High(TV) do
   begin
     if (TV[i].B < B1) or (TV[i].B > B2) then Continue;
-    if (O.Scope = 10) and (TV[i].C <> O.Chap) then Continue;
+    if not ChapOk(O, TV[i].C) then Continue;
     if not B^.SetRef(TV[i].B, TV[i].C, TV[i].V) then Continue;
     H.B := TV[i].B; H.C := TV[i].C; H.V := TV[i].V;
     H.Txt := CleanVerse(B^.GetVerseText);

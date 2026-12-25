@@ -902,7 +902,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
     fun allOn() = allBibles && flags and SEARCH_REGEX == 0
     // The engine is asked for the wide list (any case, parts of words); Case and Words then only mark which of those verses
     // still match, so turning them on or off changes the list at once.  Regex changes the meaning of the text: a new search.
-    fun usable(): Boolean = fetched != null && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() &&
+    fun usable(): Boolean = fetched != null && (!isCompoundTerm(searched) || fetchedWith == flags) && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() &&
         (fetchedWith == flags || (!allOn() && !fuzzy && !truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run++ }
     LaunchedEffect(run) {
@@ -1022,9 +1022,20 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                         else { fetched = null; run++ }
                     }))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState())) {
+                    // a scope button writes in:... into the search text (and searches again), so that people learn it; it is lit when the text names it
+                    val bookLow = bible.books.getOrNull(curBook - 1)?.name?.lowercase() ?: ""
+                    val named = inFilters(query).map { it.lowercase() }
+                    fun scopeValue(i: Int) = when (i) { 0 -> ""; 1 -> "ot"; 2 -> "nt"; 3 -> bookLow; 4 -> "law"; 5 -> "history"; 6 -> "wisdom"; 7 -> "prophets"; 8 -> "gospels"; 9 -> "letters"; else -> "$bookLow $curChap" }
+                    val lit = if (named.isEmpty()) scope else if (named.size == 1) (0..10).firstOrNull { it > 0 && scopeValue(it) == named[0] } ?: -2 else -2
+                    fun pickScope(i: Int) {
+                        if (query.isBlank()) { scope = i; return }
+                        scope = 0
+                        query = replaceInFilter(query, scopeValue(i))
+                        fetched = null; run++
+                    }
                     listOf("Bible", "OT", "NT", "This book", "Law", "History", "Wisdom", "Prophets", "Gospels", "Letters", "This chapter").forEachIndexed { i, s ->
-                        if (i == scope) Button({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
-                        else OutlinedButton({ scope = i }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
+                        if (i == lit) Button({ pickScope(i) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
+                        else OutlinedButton({ pickScope(i) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                     }
                 }
                 // Starts and Words exclude each other (Words is the stricter); Case is last: most people do not know what case a translation uses
@@ -1081,7 +1092,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                             if (flags and SEARCH_REGEX != 0) add("Check the pattern: a bracket or backslash that is not closed matches nothing.")
                             else {
                                 if (on.isNotEmpty()) add("Turn off ${on.joinToString(" and ")}: they only allow the exact words.")
-                                if (scope != 0) add("Search the whole Bible: only part of it is searched now.")
+                                if (scope != 0 || inFilters(query).isNotEmpty()) add("Search the whole Bible: only part of it is searched now.")
                                 add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try a shorter part of the word (merc finds mercy).")
                                 add("The words may differ in this Bible: try another one, or a subject (anxiety), a Strong's number (G26) or a place (John 3:16).")
                             }

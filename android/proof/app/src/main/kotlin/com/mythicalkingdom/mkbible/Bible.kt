@@ -240,8 +240,68 @@ const val SEARCH_START = 8                  // words that start with the text: o
 const val SEARCH_NARROW = SEARCH_CASE or SEARCH_WORDS or SEARCH_START   // the options that only narrow a list found without them
 private val searchLock = Any()
 
+/** The atoms of a search text: runs without blanks or brackets (a quoted part may have them), and each bracket (the same as mkbibfind.pas NextAtom). */
+private fun termAtoms(t: String): List<IntRange> {
+    val out = ArrayList<IntRange>()
+    var i = 0
+    while (i < t.length) {
+        if (t[i] <= ' ') { i++; continue }
+        if (t[i] == '(' || t[i] == ')') { out.add(i..i); i++; continue }
+        val st = i
+        var q = false
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '"') q = !q else if (!q && (c <= ' ' || c == '(' || c == ')')) break
+            i++
+        }
+        out.add(st until i)
+    }
+    return out
+}
+
+/** The value of an in: / scope: atom (quotes taken out), null when the atom is no such thing. */
+private fun inValue(a: String): String? {
+    if (a.isEmpty() || a[0] == '"') return null
+    val low = a.lowercase()
+    val v = if (low.startsWith("in:")) a.substring(3) else if (low.startsWith("scope:")) a.substring(6) else return null
+    return v.replace("\"", "").trim()
+}
+
+/** The places a search names with in: (love in:nt, grace in:"romans 1-8"). */
+fun inFilters(term: String): List<String> = termAtoms(term).mapNotNull { inValue(term.substring(it.first, it.last + 1)) }.filter { it.isNotEmpty() }
+
+/** The search has OR, brackets or in:, which the engine (mkbibsearch) handles: the text is not narrowed here. */
+fun isCompoundTerm(term: String): Boolean = termAtoms(term).any { val a = term.substring(it.first, it.last + 1); a == "(" || a == ")" || a == "OR" || inValue(a) != null }
+
+/** The words to mark in a verse: the search without its OR, AND, brackets and in: places. */
+fun flattenTerm(term: String): String {
+    val atoms = termAtoms(term).map { term.substring(it.first, it.last + 1) }
+    if (atoms.none { it == "(" || it == ")" || it == "OR" || it == "AND" || inValue(it) != null }) return term
+    return atoms.filterNot { it == "(" || it == ")" || it == "OR" || it == "AND" || inValue(it) != null }.joinToString(" ")
+}
+
+/** The search with its in: parts replaced by in:[value] (nothing for ""): what the scope buttons write into the search box. */
+fun replaceInFilter(term: String, value: String): String {
+    val sb = StringBuilder()
+    var prev = 0
+    for (r in termAtoms(term)) {
+        val a = term.substring(r.first, r.last + 1)
+        if (inValue(a) != null) { prev = r.last + 1; continue }
+        sb.append(term, prev, r.last + 1)
+        prev = r.last + 1
+    }
+    var res = sb.toString().trim()
+    if (value.isEmpty()) return res
+    var depth = 0; var topOr = false
+    for (r in termAtoms(res)) { val a = res.substring(r.first, r.last + 1); if (a == "(") depth++ else if (a == ")") { if (depth > 0) depth-- } else if (a == "OR" && depth == 0) topOr = true }
+    if (topOr) res = "($res)"
+    if (res.isNotEmpty()) res += " "
+    return res + if (value.contains(' ')) "in:\"$value\"" else "in:$value"
+}
+
 /** The words and "quoted phrases" of a search; one word or phrase is the term itself, as typed (the same rules as mkbibfind.pas). */
-fun searchItems(term: String): List<String> {
+fun searchItems(term0: String): List<String> {
+    val term = flattenTerm(term0)
     val items = ArrayList<String>()
     val cur = StringBuilder()
     var inQ = false
@@ -332,7 +392,7 @@ fun strongsNumber(q: String): String? {
     return if (n < 1) null else m.groupValues[1].uppercase() + n
 }
 
-fun searchMatchers(term: String, flags: Int): List<Regex> = if (strongsNumber(term) != null) emptyList() else try {
+fun searchMatchers(term: String, flags: Int): List<Regex> = if (strongsNumber(term) != null || isCompoundTerm(term)) emptyList() else try {
     val parts = if (flags and SEARCH_REGEX != 0) listOf(term) else searchItems(term).map { itemPattern(it, flags) }
     parts.map { var p = it; if (flags and SEARCH_WORDS != 0) p = "\\b(?:$p)\\b" else if (flags and SEARCH_START != 0) p = "\\b(?:$p)"
         if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE) }

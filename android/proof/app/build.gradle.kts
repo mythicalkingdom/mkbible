@@ -12,8 +12,8 @@ android {
         applicationId = "com.mythicalkingdom.mkbible"
         minSdk = 24
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.4.26"
+        versionCode = 32
+        versionName = "0.4.27"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     // Release signing: the key lives outside the repository.  The properties file (storeFile, storePassword, keyAlias,

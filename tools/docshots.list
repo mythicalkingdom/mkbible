@@ -9,6 +9,8 @@ shot menu-search 5 "--menu 2"
 shot menu-settings 5 "--menu 3"
 shot search 6 "--search love"
 shot search-near 6 "--search 'faith NEAR/3 works'"
+shot search-or 6 "--search '(faith OR hope) NEAR/4 love'"
+shot search-in 6 "--search 'love'" "xdotool mousemove 1152 202 click 1; sleep 2"
 AIDS=tools/docshots-aids.txt
 shot context-menu 5 "" "xdotool mousemove 600 330 click 3"
 shot note-dialog 5 "--dialog note"

@@ -170,6 +170,7 @@ Q('#scope').value = 'nt';
 Q('#searchform').requestSubmit();
 await T.until(function () { return !Q('#results').hidden && QA('#results .hit').length; }, 'the hits');
 T.check('hits found', QA('#results .hit').length >= 3, QA('#results .hit').length);
+T.check('the place is written into the search text', Q('#q').value === '"love one another" in:nt', Q('#q').value);
 T.check('a hit links to its verse', Q('#results .hit a').getAttribute('href') === '#John/13/34/ASV', Q('#results .hit a').getAttribute('href'));
 T.check('words are marked', QA('#results mark.mkb-mark').length >= 3);
 Q('#results .hit a').click();

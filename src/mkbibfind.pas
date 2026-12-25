@@ -23,6 +23,22 @@ const ExactMark = #1;
 const ExcludeMark = #2;
 function ItemText(const Item: String): String;
 
+{ OR and ( ): "(love OR charity) neighbour", "faith OR hope OR love", "(love OR charity) NEAR/5 (neighbour OR brother)".  OR is written in
+  capitals (or is a word of the Bible; "OR" in quotes is the word); AND is allowed and means what a space means; a quoted phrase or a
+  -word stays as it is.  ExpandFindTerm is True when Term has an OR or a bracket (outside quotes) and then gives the alternatives, each a
+  plain term (words, phrases, -words, NEAR) that the search runs as it always did; a verse is a hit when it is a hit of any of them.
+  SplitFindTerm of such a term gives all the words of all the alternatives (to mark them in a verse).  At most MaxAlts alternatives. }
+const MaxAlts = 32;
+
+{ in: limits a search to a part of the Bible, like site: in Google: "love in:nt", "faith in:james", "grace in:'romans 1-8'", "peace in:gospels"
+  (scope: is the same).  ExtractInFilters takes the in: parts out of Term (outside quotes): Rest is Term without them, Specs the values
+  (quotes removed, as typed: nt, james, romans 1-8); False when there is none.  What a value means is for mkbibsearch (it needs the Bible). }
+function ExtractInFilters(const Term: String; out Rest: String; out Specs: TFindItems): Boolean;
+{ Term with its in: parts replaced by in:Value (a Value with blanks is put in quotes; Value '' only takes them out): what the scope chips write
+  into the search box.  A search with OR gets brackets round it first, so that the place is for all of it. }
+function ReplaceInFilter(const Term, Value: String): String;
+function ExpandFindTerm(const TermIn: String; out Alts: TFindItems): Boolean;
+
 { the words and "quoted phrases" of Term; a term that is one word or one phrase comes back whole, as typed }
 procedure SplitFindTerm(const Term: String; out Items: TFindItems);
 
@@ -88,7 +104,217 @@ begin
   ExcludeItems := SaveEx;
 end;
 
+{ ---- OR and ( ) ---- }
+
+{ the next atom of S from P: a run without blanks or brackets (a quoted part may have them); P goes past it.  '(' and ')' are atoms of their own }
+function NextAtom(const S: String; var P: Integer): String;
+var InQ: Boolean;
+begin
+  Result := '';
+  while (P <= Length(S)) and (S[P] <= ' ') do Inc(P);
+  if P > Length(S) then Exit;
+  if S[P] in ['(', ')'] then begin Result := S[P]; Inc(P); Exit; end;
+  InQ := False;
+  while P <= Length(S) do
+  begin
+    if S[P] = '"' then InQ := not InQ
+    else if (not InQ) and ((S[P] <= ' ') or (S[P] in ['(', ')'])) then Break;
+    Result := Result + S[P];
+    Inc(P);
+  end;
+end;
+
+function Product(const A, B: TFindItems): TFindItems;
+var i, j: Integer;
+begin
+  SetLength(Result, 0);
+  for i := 0 to High(A) do
+    for j := 0 to High(B) do
+    begin
+      if Length(Result) >= MaxAlts then Exit;
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := Trim(A[i] + ' ' + B[j]);
+    end;
+end;
+
+function ExpandFindTerm(const TermIn: String; out Alts: TFindItems): Boolean;
+var
+  P, Q: Integer;
+  Term: String;
+  Compound: Boolean;
+
+  function ParseOr: TFindItems; forward;
+
+  function ParseAnd: TFindItems;
+  var A: String; G, One: TFindItems;
+  begin
+    SetLength(Result, 1); Result[0] := '';
+    while True do
+    begin
+      Q := P;
+      A := NextAtom(Term, Q);
+      if (A = '') or (A = ')') or (A = 'OR') then Break;
+      P := Q;
+      if A = '(' then
+      begin
+        Compound := True;
+        G := ParseOr;
+        Q := P;
+        if NextAtom(Term, Q) = ')' then P := Q;
+        Result := Product(Result, G);
+      end
+      else if (A = 'AND') or (A = '-') then Continue
+      else begin SetLength(One, 1); One[0] := A; Result := Product(Result, One); end;
+    end;
+  end;
+
+  function ParseOr: TFindItems;
+  var B: TFindItems; i: Integer;
+  begin
+    Result := ParseAnd;
+    while True do
+    begin
+      Q := P;
+      if NextAtom(Term, Q) <> 'OR' then Break;
+      P := Q;
+      Compound := True;
+      B := ParseAnd;
+      for i := 0 to High(B) do
+        if Length(Result) < MaxAlts then begin SetLength(Result, Length(Result) + 1); Result[High(Result)] := B[i]; end;
+    end;
+  end;
+
+var All, Out_: TFindItems; i, Depth: Integer; InQ: Boolean;
+begin
+  SetLength(Alts, 0);
+  Result := False;
+  if (Pos('OR', TermIn) = 0) and (Pos('(', TermIn) = 0) then Exit;
+  { a closing bracket that was never opened is left out }
+  Term := '';
+  Depth := 0;
+  InQ := False;
+  for i := 1 to Length(TermIn) do
+  begin
+    if TermIn[i] = '"' then InQ := not InQ;
+    if not InQ then
+    begin
+      if TermIn[i] = '(' then Inc(Depth)
+      else if TermIn[i] = ')' then begin if Depth = 0 then Continue; Dec(Depth); end;
+    end;
+    Term := Term + TermIn[i];
+  end;
+  P := 1;
+  Compound := False;
+  All := ParseOr;
+  if not Compound then Exit;
+  Out_ := nil;
+  SetLength(Out_, 0);
+  for i := 0 to High(All) do
+    if All[i] <> '' then begin SetLength(Out_, Length(Out_) + 1); Out_[High(Out_)] := All[i]; end;
+  Alts := Out_;
+  Result := Length(Alts) > 0;
+end;
+
+function IsInAtom(const A: String; out Val: String): Boolean;
+var L: String;
+begin
+  Result := False;
+  Val := '';
+  L := LowerCase(Copy(A, 1, 6));
+  if Copy(L, 1, 3) = 'in:' then Val := Copy(A, 4, Length(A))
+  else if L = 'scope:' then Val := Copy(A, 7, Length(A))
+  else Exit;
+  Val := StringReplace(Val, '"', '', [rfReplaceAll]);
+  Result := True;
+end;
+
+function ExtractInFilters(const Term: String; out Rest: String; out Specs: TFindItems): Boolean;
+var P: Integer; A, V: String;
+begin
+  Rest := '';
+  Result := False;
+  SetLength(Specs, 0);
+  if Pos(':', Term) = 0 then begin Rest := Term; Exit; end;
+  P := 1;
+  while True do
+  begin
+    A := NextAtom(Term, P);
+    if A = '' then Break;
+    if (A[1] <> '"') and IsInAtom(A, V) then
+    begin
+      Result := True;
+      V := Trim(V);
+      if V <> '' then begin SetLength(Specs, Length(Specs) + 1); Specs[High(Specs)] := V; end;
+    end
+    else begin if Rest <> '' then Rest := Rest + ' '; Rest := Rest + A; end;
+  end;
+end;
+
+{ an OR outside brackets }
+function TopLevelOr(const T: String): Boolean;
+var P, Depth: Integer; A: String;
+begin
+  Result := False;
+  Depth := 0;
+  P := 1;
+  while True do
+  begin
+    A := NextAtom(T, P);
+    if A = '' then Break;
+    if A = '(' then Inc(Depth)
+    else if A = ')' then begin if Depth > 0 then Dec(Depth); end
+    else if (A = 'OR') and (Depth = 0) then Exit(True);
+  end;
+end;
+
+function ReplaceInFilter(const Term, Value: String): String;
+var P, P0, P1: Integer; A, V: String;
+begin
+  Result := '';
+  P := 1;
+  while True do
+  begin
+    P0 := P;
+    A := NextAtom(Term, P);
+    if A = '' then Break;
+    P1 := P0;
+    if (A[1] <> '"') and IsInAtom(A, V) then Continue;
+    Result := Result + Copy(Term, P1, P - P1);
+  end;
+  Result := Trim(Result);
+  if Value = '' then Exit;
+  if TopLevelOr(Result) then Result := '(' + Result + ')';
+  if Result <> '' then Result := Result + ' ';
+  if Pos(' ', Value) > 0 then Result := Result + 'in:"' + Value + '"' else Result := Result + 'in:' + Value;
+end;
+
+{ Term without its OR, AND and brackets (the words of every alternative together), or Term itself when it has none }
+function FlattenTerm(const Term: String): String;
+var P: Integer; A, V: String; Changed: Boolean;
+begin
+  Result := '';
+  Changed := False;
+  if (Pos('OR', Term) = 0) and (Pos('AND', Term) = 0) and (Pos('(', Term) = 0) and (Pos(')', Term) = 0) and (Pos(':', Term) = 0) then Exit(Term);
+  P := 1;
+  while True do
+  begin
+    A := NextAtom(Term, P);
+    if A = '' then Break;
+    if (A = 'OR') or (A = 'AND') or (A = '(') or (A = ')') or ((A[1] <> '"') and IsInAtom(A, V)) then begin Changed := True; Continue; end;
+    if Result <> '' then Result := Result + ' ';
+    Result := Result + A;
+  end;
+  if not Changed then Result := Term;
+end;
+
+procedure SplitFindTerm1(const Term: String; out Items: TFindItems); forward;
+
 procedure SplitFindTerm(const Term: String; out Items: TFindItems);
+begin
+  SplitFindTerm1(FlattenTerm(Term), Items);
+end;
+
+procedure SplitFindTerm1(const Term: String; out Items: TFindItems);
 var
   i: Integer;
   Cur: String;

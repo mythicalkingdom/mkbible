@@ -13,7 +13,8 @@
 |---|---|
 | find a verse by a few words I remember | [Search](desktop-guide.md#4-search) |
 | find an exact phrase, leave a word out, or find words close together | [What you can type](desktop-guide.md#what-you-can-type) (`"love one another"`, `-works`, `faith NEAR/3 works`) |
-| search only one book, the Gospels or just this chapter | [The chips](desktop-guide.md#the-chips) |
+| search only one book, the Gospels or just this chapter | [`in:`](desktop-guide.md#what-you-can-type) (`love in:gospels`, `in:"john 3"`) and [the chips](desktop-guide.md#the-chips), which write it for you |
+| find either of two words, or group words with brackets | [OR and brackets](desktop-guide.md#what-you-can-type) (`(love OR charity) neighbour`) |
 | search every Bible I have at once | [The chips](desktop-guide.md#the-chips) (*All Bibles*) |
 | find verses about a subject (anxiety, hope ...) | [What you can type](desktop-guide.md#what-you-can-type) |
 | see a verse in all my versions | [Compare](desktop-guide.md#compare-a-verse-in-every-version) |
