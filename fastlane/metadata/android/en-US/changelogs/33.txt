@@ -1,0 +1,1 @@
+Desktop reader: menus, tabs and dialogs now share the look and code of the other MK programs (mkgui); Alt+F, V, S, T, H open the menus and the arrow keys work in them. Android: no functional changes.
