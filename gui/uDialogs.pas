@@ -5,7 +5,7 @@ unit uDialogs;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme, MKBibAbs;
+  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme, uFlat, MKBibAbs;
 
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
@@ -228,10 +228,8 @@ end;
 
 function MakeBtn(D: TDlg; const Cap: String; X, Y, W: Integer; Accent: Boolean; Click: TNotifyEvent; Modal: Integer): TBCButton;
 begin
-  Result := TBCButton.Create(D);
-  Result.Parent := D;
-  Result.Caption := Cap;
-  Result.SetBounds(S_(X), S_(Y), S_(W), S_(34));
+  { mkgui's button: it also shows when it is disabled; the colors are this window's own }
+  Result := FlatButton(D, Cap, S_(X), S_(Y), S_(W), Accent);
   StyleBtn(Result, D.Th, Accent);
   Result.OnClick := Click;
   if Modal = mrOK then Result.OnClick := @D.OkClick
