@@ -54,8 +54,8 @@
       <Filename Value="../build/mkbiblehelper"/>
     </Target>
     <SearchPaths>
-      <IncludeFiles Value="../src"/>
-      <OtherUnitFiles Value="../src"/>
+      <IncludeFiles Value="../src;../mkgui/src"/>
+      <OtherUnitFiles Value="../src;../mkgui/src"/>
       <UnitOutputDirectory Value="../build/helper-units"/>
     </SearchPaths>
     <Parsing>
