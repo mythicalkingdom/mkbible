@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
-  LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uDialogs,
+  LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uTabs, uDialogs,
   MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
 
 type
@@ -81,7 +81,8 @@ type
   TMainForm = class(TForm)
   private
     Top_: TPanel;
-    MenuBar, Drop, LocBox, Pane, TabBar, ChipBar: TBGRAVirtualScreen;
+    MenuBar, Drop, LocBox, Pane, ChipBar: TBGRAVirtualScreen;
+    TabBar: TFlatTabs;
     BtnMod, BtnPrev, BtnNext, BtnLoc, BtnCopy, BtnSmaller, BtnBigger: TBCButton;
     LocBook, LocHoverB, LocHoverC: Integer;
     LocEntered: Boolean;
@@ -141,19 +142,15 @@ type
     HitFuzzy, SrchFuzzy: Boolean;   { the phrase in quotes was matched loosely (no verse has it as typed) }
     SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
     Tabs: TList;
+    TabDownOrig: TMouseEvent;
     ActiveTab: Integer;
-    TabRects, TabClose: array of TRect;
     ChipRects: array of TRect;       { the search chips (scope, options, order) and what each one is: 0..9 scope, 20 Starts, 21 Words, 22 Regex, 23 Case, 30 well known first }
     ChipIds: array of Integer;
-    PlusRect: TRect;
-    TabHover, CloseHover: Integer;
     Reg: array of TOpenMod;
     Closed: array of TClosedTab;     { closed tabs, the last one closed at the end }
-    DragFrom, DragX: Integer;
     HistB, HistC: array of Integer;
     HistPos: Integer;
     InHist: Boolean;
-    TabDragging: Boolean;
     ParSpec: array of String;    { the other versions of the parallel view (at most two) }
     ParBib: array of AbsBibPtr;
     TokBib: AbsBibPtr;           { the module AddVerseToks reads the markup of }
@@ -275,13 +272,14 @@ type
     procedure MoveTab(From, ToIdx: Integer);
     procedure ReopenTab;
     function TabTitle(I: Integer): String;
-    procedure TabBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-    procedure TabBarMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure TabBarMouseLeave(Sender: TObject);
+    procedure SyncTabBar;
+    procedure TabSelected(Sender: TObject; Index: Integer);
+    procedure TabClosed(Sender: TObject; Index: Integer);
+    procedure TabMoved(Sender: TObject; From, To_: Integer);
+    procedure TabAdd(Sender: TObject);
+    procedure TabDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ChipBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
     procedure ChipBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure TabBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure TabBarMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ShowHits;
     procedure ShowModList;
     procedure ShowPaneMenu(X, Y: Integer);
@@ -353,7 +351,7 @@ begin
   FontSize := S_(FontBase);
   Dark := GetSetting('gui.dark', '0') = '1';
   Bib := nil;
-  Tabs := TList.Create; ActiveTab := -1; DragFrom := -1; TabDragging := False; TabHover := -1; CloseHover := -1; ModMode := 0;
+  Tabs := TList.Create; ActiveTab := -1; ModMode := 0;
   DictG := nil; DictH := nil; HoverRun := -1;
   AidsLoad;
   CopyNums := GetSetting('gui.copy.numbers', '1') = '1';
@@ -578,15 +576,17 @@ begin
   MenuBar.OnMouseMove := @MenuBarMouseMove;
   MenuBar.OnMouseLeave := @MenuBarMouseLeave;
   MenuBar.OnMouseUp := @MenuBarMouseUp;
-  TabBar := TBGRAVirtualScreen.Create(Self);
+  TabBar := TFlatTabs.Create(Self);
   TabBar.Parent := Self;
   TabBar.Align := alTop;
   TabBar.Height := TabH;
-  TabBar.OnRedraw := @TabBarRedraw;
-  TabBar.OnMouseMove := @TabBarMouseMove;
-  TabBar.OnMouseLeave := @TabBarMouseLeave;
-  TabBar.OnMouseUp := @TabBarMouseUp;
-  TabBar.OnMouseDown := @TabBarMouseDown;
+  TabBar.ShowAdd := True;
+  TabBar.OnSelect := @TabSelected;
+  TabBar.OnClose := @TabClosed;
+  TabBar.OnMoved := @TabMoved;
+  TabBar.OnAdd := @TabAdd;
+  TabDownOrig := TabBar.OnMouseDown;
+  TabBar.OnMouseDown := @TabDown;
   ChipBar := TBGRAVirtualScreen.Create(Self);
   ChipBar.Parent := Self;
   ChipBar.Align := alTop;
@@ -653,6 +653,7 @@ procedure TMainForm.ApplyTheme;
 begin
   if Dark then Theme := DarkTheme else Theme := LightTheme;
   Theme.SansName := SansName;
+  uTheme.Theme := Theme; uTheme.Dark := Dark;       { mkgui's widgets (tabs, About) are drawn from the unit's own palette }
   Color := Theme.Bg;
   Top_.Color := Theme.Bg;
   SearchBox.Color := Theme.Panel;
@@ -1017,133 +1018,46 @@ begin
       end;
 end;
 
-procedure TMainForm.TabBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-var
-  i, X, W, N, PlusW, Avail, CW: Integer;
-  Ttl: String;
-  Act, Hov: Boolean;
-begin
-  SaveTabState;
-  Bitmap.Fill(Pix(Theme.Bg));
-  Bitmap.FontQuality := fqFineAntialiasing;
-  Bitmap.FontName := SansName;
-  Bitmap.FontHeight := S_(14);
-  N := Tabs.Count;
-  SetLength(TabRects, N);
-  SetLength(TabClose, N);
-  PlusW := S_(32);
-  Avail := TabBar.Width - S_(20) - PlusW - S_(6);
-  W := Max(S_(96), Min(S_(220), Avail div Max(1, N)));
-  CW := S_(18);
-  X := S_(10);
-  for i := 0 to N - 1 do
-    begin
-    Act := i = ActiveTab;
-    Hov := i = TabHover;
-    TabRects[i] := Rect(X, S_(3), X + W - S_(4), TabBar.Height - S_(3));
-    TabClose[i] := Rect(TabRects[i].Right - CW - S_(6), TabRects[i].Top + (TabRects[i].Bottom - TabRects[i].Top - CW) div 2,
-                        TabRects[i].Right - S_(6), TabRects[i].Top + (TabRects[i].Bottom - TabRects[i].Top - CW) div 2 + CW);
-    if Act then Bitmap.FillRoundRectAntialias(TabRects[i].Left, TabRects[i].Top, TabRects[i].Right, TabRects[i].Bottom, S_(8), S_(8), Pix(Theme.AccentSoft))
-    else if Hov then Bitmap.FillRoundRectAntialias(TabRects[i].Left, TabRects[i].Top, TabRects[i].Right, TabRects[i].Bottom, S_(8), S_(8), Pix(Theme.Hover))
-    else Bitmap.FillRoundRectAntialias(TabRects[i].Left, TabRects[i].Top, TabRects[i].Right, TabRects[i].Bottom, S_(8), S_(8), Pix(Theme.Panel));
-    Ttl := TabTitle(i);
-    Avail := TabRects[i].Right - TabRects[i].Left - S_(24) - IfThen((N > 1) and (Act or Hov), CW + S_(2), 0);
-    while (UTF8Length(Ttl) > 2) and (Bitmap.TextSize(Ttl).cx > Avail) do
-      Ttl := UTF8Copy(Ttl, 1, UTF8Length(Ttl) - 2) + '…';
-    if Act then Bitmap.FontStyle := [fsBold] else Bitmap.FontStyle := [];
-    Bitmap.TextOut(TabRects[i].Left + S_(12), TabRects[i].Top + (TabRects[i].Bottom - TabRects[i].Top - Bitmap.TextSize(Ttl).cy) div 2,
-      Ttl, Pix(IfThen(Act, Theme.Text, Theme.Muted)));
-    Bitmap.FontStyle := [];
-    if (N > 1) and (Act or Hov) then
-      begin
-      if i = CloseHover then
-        Bitmap.FillRoundRectAntialias(TabClose[i].Left, TabClose[i].Top, TabClose[i].Right, TabClose[i].Bottom, S_(5), S_(5), Pix(Theme.Line));
-      Bitmap.TextOut(TabClose[i].Left + (CW - Bitmap.TextSize('×').cx) div 2, TabClose[i].Top + (CW - Bitmap.TextSize('×').cy) div 2,
-        '×', Pix(Theme.Muted));
-      end;
-    X := X + W;
-    end;
-  PlusRect := Rect(X + S_(2), S_(3), X + S_(2) + PlusW, TabBar.Height - S_(3));
-  if TabHover = -2 then
-    Bitmap.FillRoundRectAntialias(PlusRect.Left, PlusRect.Top, PlusRect.Right, PlusRect.Bottom, S_(8), S_(8), Pix(Theme.Hover));
-  Bitmap.FontHeight := S_(18);
-  Bitmap.TextOut(PlusRect.Left + (PlusW - Bitmap.TextSize('+').cx) div 2,
-    PlusRect.Top + (PlusRect.Bottom - PlusRect.Top - Bitmap.TextSize('+').cy) div 2, '+', Pix(Theme.Muted));
-end;
-
-procedure TMainForm.TabBarMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var
-  i, H, C, J: Integer;
-begin
-  if (DragFrom >= 0) and (ssLeft in Shift) then
-    begin
-    if (not TabDragging) and (Abs(X - DragX) > S_(6)) then TabDragging := True;
-    if TabDragging then
-      begin
-      J := DragFrom;
-      for i := 0 to High(TabRects) do
-        if (X >= TabRects[i].Left) and (X < TabRects[i].Right + S_(4)) then J := i;
-      if X < TabRects[0].Left then J := 0;
-      if J <> DragFrom then begin MoveTab(DragFrom, J); DragFrom := J; end;
-      Exit;
-      end;
-    end;
-  H := -1; C := -1;
-  for i := 0 to High(TabRects) do
-    if PtInRect(TabRects[i], Point(X, Y)) then
-      begin
-      H := i;
-      if PtInRect(TabClose[i], Point(X, Y)) then C := i;
-      end;
-  if PtInRect(PlusRect, Point(X, Y)) then H := -2;
-  if (H <> TabHover) or (C <> CloseHover) then begin TabHover := H; CloseHover := C; TabBar.DiscardBitmap; end;
-end;
-
-procedure TMainForm.TabBarMouseLeave(Sender: TObject);
-begin
-  if (TabHover <> -1) or (CloseHover <> -1) then begin TabHover := -1; CloseHover := -1; TabBar.DiscardBitmap; end;
-end;
-
-{ a press on a tab selects it and may start dragging it; the close button waits for the release }
-procedure TMainForm.TabBarMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+{ the tab strip is mkgui's TFlatTabs; it keeps its own captions, so they are brought in step with Tabs here }
+procedure TMainForm.SyncTabBar;
 var
   i: Integer;
+begin
+  if TabBar = nil then Exit;
+  SaveTabState;
+  while TabBar.Count < Tabs.Count do TabBar.Add('', False);
+  while TabBar.Count > Tabs.Count do TabBar.Delete(TabBar.Count - 1);
+  for i := 0 to Tabs.Count - 1 do TabBar.SetTab(i, TabTitle(i), False);
+  if (ActiveTab >= 0) and (ActiveTab < TabBar.Count) then TabBar.Index := ActiveTab;
+  TabBar.DiscardBitmap;
+end;
+
+procedure TMainForm.TabSelected(Sender: TObject; Index: Integer);
+begin
+  ActivateTab(Index);
+end;
+
+procedure TMainForm.TabClosed(Sender: TObject; Index: Integer);
+begin
+  CloseTab(Index);
+  SyncTabBar;
+end;
+
+procedure TMainForm.TabMoved(Sender: TObject; From, To_: Integer);
+begin
+  MoveTab(From, To_);
+end;
+
+procedure TMainForm.TabAdd(Sender: TObject);
+begin
+  DoCommand(cmNewTab);
+end;
+
+{ a press on a tab also closes an open menu }
+procedure TMainForm.TabDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   CloseDrop;
-  TabDragging := False;
-  DragFrom := -1;
-  if Button <> mbLeft then Exit;
-  for i := 0 to High(TabRects) do
-    if PtInRect(TabRects[i], Point(X, Y)) then
-      begin
-      if (Tabs.Count > 1) and PtInRect(TabClose[i], Point(X, Y)) and ((i = ActiveTab) or (i = TabHover)) then Exit;
-      DragFrom := i; DragX := X;
-      if i <> ActiveTab then ActivateTab(i);
-      Exit;
-      end;
-end;
-
-procedure TMainForm.TabBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  i: Integer;
-  WasDrag: Boolean;
-begin
-  WasDrag := TabDragging;
-  TabDragging := False;
-  DragFrom := -1;
-  if WasDrag then begin TabBar.DiscardBitmap; Exit; end;
-  if PtInRect(PlusRect, Point(X, Y)) then
-    begin
-    if Button = mbLeft then DoCommand(cmNewTab);
-    Exit;
-    end;
-  for i := 0 to High(TabRects) do
-    if PtInRect(TabRects[i], Point(X, Y)) then
-      begin
-      if (Button = mbMiddle) or ((Button = mbLeft) and (Tabs.Count > 1) and PtInRect(TabClose[i], Point(X, Y)) and ((i = ActiveTab) or (i = TabHover))) then
-        begin CloseTab(i); TabHover := -1; CloseHover := -1; end;
-      Exit;
-      end;
+  if Assigned(TabDownOrig) then TabDownOrig(Sender, Button, Shift, X, Y);
 end;
 
 procedure TMainForm.GoChapter(B, C: Integer);
@@ -1871,7 +1785,7 @@ end;
 procedure TMainForm.Redraw;
 begin
   if MenuBar <> nil then MenuBar.DiscardBitmap;
-  if TabBar <> nil then TabBar.DiscardBitmap;
+  SyncTabBar;
   if Pane <> nil then Pane.DiscardBitmap;
   if LocBox <> nil then LocBox.DiscardBitmap;
   if ChipBar <> nil then
@@ -4029,7 +3943,6 @@ begin
       'Ctrl+click or middle-click a reference or a search hit to open it in a new tab. The View menu has the reading plans, ' +
       'the verse of the day, sync and the bookmarks list.', True);
     cmAbout: begin
-      uTheme.Theme := Theme; uTheme.Dark := Dark;       { mkgui's About dialog is drawn from the unit's own palette }
       AboutDialog(Self, MkVersion, 'mkbible', 'github.com/mythicalkingdom/mkbible',
         'Reads Sword, theWord, MySword, STEP, OSIS, Zefania, USFX, USFM, USX, Beblia, Unbound and verse-per-line modules. ' +
         'Drawn with BGRABitmap and BGRAControls on Lazarus.');
