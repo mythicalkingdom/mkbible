@@ -23,6 +23,8 @@ jobs:
       actions: read          # SignPath reads the workflow run
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+        with:
+          submodules: true
 
       # 64 bit Lazarus with its Free Pascal
       - name: Install Lazarus

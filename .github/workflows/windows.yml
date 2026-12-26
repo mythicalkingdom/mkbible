@@ -24,6 +24,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # 64 bit Lazarus with its Free Pascal (build-installer.bat insists on an x86_64 compiler)
       - name: Install Lazarus

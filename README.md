@@ -270,7 +270,7 @@ below are for people who want to build it or work on it.
 | Folder | What is in it |
 |---|---|
 | `src/` | the Free Pascal units and the command line programs (about 24,000 lines) |
-| `gui/` | the Lazarus GUI reader (`mkbible`): `uMain.pas`, `uDialogs.pas`, `uTheme.pas`; see [gui/README.md](gui/README.md) |
+| `gui/` | the Lazarus GUI reader (`mkbible`): `uMain.pas`, `uDialogs.pas`, `uPicker.pas`, with the shared flat units from the [mkgui](https://github.com/mythicalkingdom/mkgui) submodule; see [gui/README.md](gui/README.md) |
 | `android/` | the Android app (Kotlin, Jetpack Compose) with the Pascal core as `libmkbibjni.so`; see [android/README.md](android/README.md) |
 | `web/` | `mkbible.js`, `mkbible.css`, the configuration example, the getting-started guide, the demo page and the example reader (`reader.html`); the engine itself is `src/mkbibweb.pas` |
 | `tools/` | build, cross-compile, package, release and test scripts |

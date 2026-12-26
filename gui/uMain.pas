@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
-  LazUTF8, Types, RegExpr, uTheme, uDialogs,
+  LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uDialogs,
   MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
 
 type
@@ -4028,7 +4028,12 @@ begin
       'compare, bookmark, highlight, note and tags. Click a word with a Strong''s number, a * or a † for its pop-up. ' +
       'Ctrl+click or middle-click a reference or a search hit to open it in a new tab. The View menu has the reading plans, ' +
       'the verse of the day, sync and the bookmarks list.', True);
-    cmAbout: AboutDialog(Self, Theme, MkVersion);
+    cmAbout: begin
+      uTheme.Theme := Theme; uTheme.Dark := Dark;       { mkgui's About dialog is drawn from the unit's own palette }
+      AboutDialog(Self, MkVersion, 'mkbible', 'github.com/mythicalkingdom/mkbible',
+        'Reads Sword, theWord, MySword, STEP, OSIS, Zefania, USFX, USFM, USX, Beblia, Unbound and verse-per-line modules. ' +
+        'Drawn with BGRABitmap and BGRAControls on Lazarus.');
+    end;
   end;
   i := 0;
 end;

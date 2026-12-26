@@ -11,7 +11,8 @@ Build (Lazarus 4 and its LCL for GTK2 are needed; GTK3 / Qt6 only need a differe
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
     make gui          # build/mkbible
-
+    git submodule update --init      # mkgui: the flat widgets and theme shared with the other MK programs
+    make gui          # build/mkbible
 It reads the module paths of `mkbiblet` (`~/.config/mkbible/mkbible.cfg`) and keeps its own `gui.*` settings there.
 Strong's numbers: in a module that carries them (for example the Sword KJV with Strong's), words with a number are
 underlined when the mouse is over them; a click opens a pop-up with the dictionary entry (Esc or Close dismisses it).
