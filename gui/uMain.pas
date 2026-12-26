@@ -6,7 +6,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
-  LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uTabs, uDialogs,
+  LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uTabs, uFlat, uDialogs,
   MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
 
 type
@@ -29,11 +29,6 @@ type
   end;
 
 
-  TMenuItemDef = record
-    Cap, Key: String;
-    Cmd: Integer;
-    Sep: Boolean;
-  end;
   TSelPos = record
     Run, Ch: Integer;
   end;
@@ -81,7 +76,8 @@ type
   TMainForm = class(TForm)
   private
     Top_: TPanel;
-    MenuBar, Drop, LocBox, Pane, ChipBar: TBGRAVirtualScreen;
+    LocBox, Pane, ChipBar: TBGRAVirtualScreen;
+    MenuBar: TFlatMenuBar;
     TabBar: TFlatTabs;
     BtnMod, BtnPrev, BtnNext, BtnLoc, BtnCopy, BtnSmaller, BtnBigger: TBCButton;
     LocBook, LocHoverB, LocHoverC: Integer;
@@ -99,11 +95,6 @@ type
     Interlinear: Boolean;     { the original word (Greek, Hebrew) under each word that has a Strong's number }
     InterTrans: Boolean;      { with its transliteration }
     InterCache: TStringList;  { 'G26' -> 'ἀγάπη' + tab + 'agapē' }
-    MenuTitles: array of String;
-    MenuRects: array of TRect;
-    MenuOpen, MenuHover, DropHover: Integer;
-    DropItems: array of TMenuItemDef;
-    DropEntered: Boolean;
     SelA, SelB, SelAnchor: TSelPos;
     HasSel, Selecting, Moved: Boolean;
     DownX, DownY: Integer;
@@ -169,17 +160,11 @@ type
     procedure LocLayout;
     procedure LocClick(Sender: TObject);
     procedure BuildMenus;
+    procedure FillMenu(Sender: TObject; Idx: Integer);
+    procedure MenuCommand(Cmd: Integer);
     procedure OpenMenu(Idx: Integer);
     procedure CloseDrop;
     procedure DoCommand(Cmd: Integer);
-    procedure MenuBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-    procedure MenuBarMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure MenuBarMouseLeave(Sender: TObject);
-    procedure MenuBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure DropRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-    procedure DropMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure DropMouseLeave(Sender: TObject);
-    procedure DropMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure PaneMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure PaneMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure PaneDblClick(Sender: TObject);
@@ -568,14 +553,10 @@ begin
   Top_.Align := alTop;
   Top_.Height := TopH;
   Top_.BevelOuter := bvNone;
-  MenuBar := TBGRAVirtualScreen.Create(Self);
+  MenuBar := TFlatMenuBar.Create(Self);
   MenuBar.Parent := Self;
   MenuBar.Align := alTop;
   MenuBar.Height := S_(34);
-  MenuBar.OnRedraw := @MenuBarRedraw;
-  MenuBar.OnMouseMove := @MenuBarMouseMove;
-  MenuBar.OnMouseLeave := @MenuBarMouseLeave;
-  MenuBar.OnMouseUp := @MenuBarMouseUp;
   TabBar := TFlatTabs.Create(Self);
   TabBar.Parent := Self;
   TabBar.Align := alTop;
@@ -628,13 +609,6 @@ begin
   SearchEd.OnKeyDown := @SearchKey;
   Pop := TPopupMenu.Create(Self);
   PaneMenu := TPopupMenu.Create(Self);
-  Drop := TBGRAVirtualScreen.Create(Self);
-  Drop.Parent := Self;
-  Drop.Visible := False;
-  Drop.OnRedraw := @DropRedraw;
-  Drop.OnMouseMove := @DropMouseMove;
-  Drop.OnMouseLeave := @DropMouseLeave;
-  Drop.OnMouseUp := @DropMouseUp;
   LocBox := TBGRAVirtualScreen.Create(Self);
   LocBox.Parent := Self;
   LocBox.Visible := False;
@@ -645,7 +619,6 @@ begin
   MenuBar.Top := 0;
   TabBar.Top := MenuBar.Height;
   Top_.Top := MenuBar.Height + TabBar.Height;
-  MenuOpen := -1; MenuHover := -1; DropHover := -1;
   BuildMenus;
 end;
 
@@ -2320,6 +2293,8 @@ end;
 
 procedure TMainForm.FormKey(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  { Alt+letter opens a menu; with one open the arrows, Enter and Escape work in it }
+  if MenuBar.HandleKey(Key, Shift) then begin Key := 0; Exit; end;
   { tab keys work wherever the focus is }
   if ssCtrl in Shift then
     case Key of
@@ -2349,7 +2324,7 @@ begin
     VK_PRIOR: begin Dec(ScrollY, Pane.Height - S_(80)); ClampScroll; Redraw; Key := 0; end;
     VK_HOME: begin ScrollY := 0; Redraw; Key := 0; end;
     VK_END: begin ScrollY := ContentH; ClampScroll; Redraw; Key := 0; end;
-    VK_ESCAPE: if LocBox.Visible then begin CloseDrop; Key := 0; end else if Drop.Visible then begin CloseDrop; Key := 0; end else if HasSel then begin ClearSel; Redraw; Key := 0; end else if SearchMode then begin GoChapter(CurBook, CurChap); Key := 0; end;
+    VK_ESCAPE: if LocBox.Visible then begin CloseDrop; Key := 0; end else if MenuBar.IsOpen then begin CloseDrop; Key := 0; end else if HasSel then begin ClearSel; Redraw; Key := 0; end else if SearchMode then begin GoChapter(CurBook, CurChap); Key := 0; end;
     VK_F: if ssCtrl in Shift then begin SearchEd.SetFocus; SearchEd.SelectAll; Key := 0; end;
     VK_C: if ssCtrl in Shift then begin CopyClick(nil); Key := 0; end;
     VK_A: if ssCtrl in Shift then begin DoCommand(13); Key := 0; end;
@@ -3578,94 +3553,49 @@ const
   cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
-begin
-  SetLength(MenuTitles, 5);
-  MenuTitles[0] := 'File';
-  MenuTitles[1] := 'View';
-  MenuTitles[2] := 'Search';
-  MenuTitles[3] := 'Settings';
-  MenuTitles[4] := 'Help';
-  SetLength(MenuRects, 5);
-end;
-
-procedure TMainForm.MenuBarRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-var
-  i, X, W: Integer;
-begin
-  Bitmap.Fill(Pix(Theme.Bg));
-  Bitmap.FontQuality := fqFineAntialiasing;
-  Bitmap.FontName := SansName;
-  Bitmap.FontHeight := S_(15);
-  Bitmap.FontStyle := [];
-  X := S_(10);
-  for i := 0 to High(MenuTitles) do
-    begin
-    W := Bitmap.TextSize(MenuTitles[i]).cx + S_(28);
-    MenuRects[i] := Rect(X, S_(4), X + W, MenuBar.Height - S_(2));
-    if (i = MenuOpen) or (i = MenuHover) then
-      Bitmap.FillRoundRectAntialias(X, S_(4), X + W, MenuBar.Height - S_(2), S_(8), S_(8), Pix(Theme.Hover));
-    Bitmap.TextOut(X + S_(14), S_(7), MenuTitles[i], Pix(Theme.Text));
-    X := X + W + S_(2);
-    end;
-end;
-
-procedure TMainForm.MenuBarMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var
-  i, H: Integer;
-begin
-  H := -1;
-  for i := 0 to High(MenuRects) do
-    if PtInRect(MenuRects[i], Point(X, Y)) then H := i;
-  if H <> MenuHover then begin MenuHover := H; MenuBar.DiscardBitmap; end;
-  if (H >= 0) and (MenuOpen >= 0) and (H <> MenuOpen) then OpenMenu(H);
-end;
-
-procedure TMainForm.MenuBarMouseLeave(Sender: TObject);
-begin
-  if MenuHover <> -1 then begin MenuHover := -1; MenuBar.DiscardBitmap; end;
-end;
-
-procedure TMainForm.MenuBarMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   i: Integer;
 begin
-  for i := 0 to High(MenuRects) do
-    if PtInRect(MenuRects[i], Point(X, Y)) then
-      begin
-      if MenuOpen = i then CloseDrop else OpenMenu(i);
-      Exit;
-      end;
-  CloseDrop;
+  MenuBar.AddMenu('File', 'F');
+  MenuBar.AddMenu('View', 'V');
+  MenuBar.AddMenu('Search', 'S');
+  MenuBar.AddMenu('Settings', 'T');
+  MenuBar.AddMenu('Help', 'H');
+  MenuBar.OnCommand := @MenuCommand;
+  MenuBar.OnMenuOpen := @FillMenu;
+  for i := 0 to 4 do FillMenu(MenuBar, i);       { Alt+letter only opens a menu that has items; they are made again when it opens }
 end;
 
-procedure TMainForm.OpenMenu(Idx: Integer);
+procedure TMainForm.MenuCommand(Cmd: Integer);
+begin
+  DoCommand(Cmd);
+end;
+
+{ the menus are made again each time one opens, from the state of the program }
+procedure TMainForm.FillMenu(Sender: TObject; Idx: Integer);
 
   procedure Add(const Cap, Key: String; Cmd: Integer);
   begin
-    SetLength(DropItems, Length(DropItems) + 1);
-    DropItems[High(DropItems)].Cap := Cap;
-    DropItems[High(DropItems)].Key := Key;
-    DropItems[High(DropItems)].Cmd := Cmd;
-    DropItems[High(DropItems)].Sep := Cmd = 0;
+    if Cmd = 0 then MenuBar.AddSep else MenuBar.AddEntry(Cap, Cmd, Key);
+  end;
+
+  procedure AddC(On: Boolean; const Cap: String; Cmd: Integer);
+  begin
+    MenuBar.AddEntry(Cap, Cmd, '', 1, On);
+  end;
+
+  procedure AddR(On: Boolean; const Cap: String; Cmd: Integer);
+  begin
+    MenuBar.AddEntry(Cap, Cmd, '', 2, On);
   end;
 
 const
   ScopeCaps: array[0..10] of String = ('Whole Bible', 'Old Testament', 'New Testament', 'This book', 'Law', 'History', 'Wisdom and poetry', 'Prophets', 'Gospels', 'Letters', 'This chapter');
 
-  function ScopeMark(On: Boolean): String;
-  begin
-    if On then Result := '●  ' else Result := '    ';
-  end;
-
-  function CheckMark(On: Boolean): String;
-  begin
-    if On then Result := '✓  ' else Result := '    ';
-  end;
-
 var
-  i, H: Integer;
+  i: Integer;
 begin
-  SetLength(DropItems, 0);
+  MenuBar.ClearMenu(Idx);
   case Idx of
     0: begin
        Add('Open module…', 'Ctrl+O', cmOpen);
@@ -3696,7 +3626,7 @@ begin
        Add('Reading plans…', '', cmPlans);
        Add('Verse of the day…', '', cmVotd);
        Add('Sync…', '', cmSync);
-       Add(CheckMark(GetSetting('gui.votd', '0') = '1') + 'Show the verse of the day at start', '', cmVotdStart);
+       AddC(GetSetting('gui.votd', '0') = '1', 'Show the verse of the day at start', cmVotdStart);
        Add('Back', 'Alt+Left', cmBack);
        Add('Forward', 'Alt+Right', cmForward);
        Add('Dictionaries…', '', cmDict);
@@ -3710,16 +3640,16 @@ begin
        Add('Find…', 'Ctrl+F', cmFind);
        Add('', '', 0);
        for i := 0 to 3 do
-         Add(ScopeMark(i = TermScope) + ScopeCaps[i], '', cmScope0 + i);
+         AddR(i = TermScope, ScopeCaps[i], cmScope0 + i);
        for i := 4 to ScopeLast do
-         Add(ScopeMark(i = TermScope) + ScopeCaps[i], '', cmScopeG + i - 4);
+         AddR(i = TermScope, ScopeCaps[i], cmScopeG + i - 4);
        Add('', '', 0);
-       Add(CheckMark((SrchFlags and 1) <> 0) + 'Match case', '', cmCase);
-       Add(CheckMark((SrchFlags and 8) <> 0) + 'Word starts (own: own, owner)', '', cmStarts);
-       Add(CheckMark(SrchPopular) + 'Well known verses first', '', cmPopular);
-       Add(CheckMark(SrchAll) + 'Search all Bibles', '', cmAll);
-       Add(CheckMark((SrchFlags and 2) <> 0) + 'Whole words', '', cmWords);
-       Add(CheckMark((SrchFlags and 4) <> 0) + 'Regular expression', '', cmRegex);
+       AddC((SrchFlags and 1) <> 0, 'Match case', cmCase);
+       AddC((SrchFlags and 8) <> 0, 'Word starts (own: own, owner)', cmStarts);
+       AddC(SrchPopular, 'Well known verses first', cmPopular);
+       AddC(SrchAll, 'Search all Bibles', cmAll);
+       AddC((SrchFlags and 2) <> 0, 'Whole words', cmWords);
+       AddC((SrchFlags and 4) <> 0, 'Regular expression', cmRegex);
        end;
     3: begin
        Add('Module folders…', '', cmPaths);
@@ -3731,98 +3661,28 @@ begin
        else Add('Search fallback Bible: ' + UpperCase(SearchFallbackName) + '…', '', cmFallback);
        Add('', '', 0);
        if CopyNums then Add('Copy with verse numbers: on', '', cmCopyNums) else Add('Copy with verse numbers: off', '', cmCopyNums);
-       Add(CheckMark(VerseLines) + 'Each verse on its own line', '', cmVerseLines);
-       Add(CheckMark(StrongColor) + 'Color words that have a Strong''s number', '', cmStrongColor);
-       Add(CheckMark(StrongNums) + 'Show Strong''s numbers in the text', '', cmStrongNums);
-       Add(CheckMark(Interlinear) + 'Interlinear: the original words under the text', '', cmInter);
-       if Interlinear then Add(CheckMark(InterTrans) + 'Interlinear with transliteration', '', cmInterTr);
+       AddC(VerseLines, 'Each verse on its own line', cmVerseLines);
+       AddC(StrongColor, 'Color words that have a Strong''s number', cmStrongColor);
+       AddC(StrongNums, 'Show Strong''s numbers in the text', cmStrongNums);
+       AddC(Interlinear, 'Interlinear: the original words under the text', cmInter);
+       if Interlinear then AddC(InterTrans, 'Interlinear with transliteration', cmInterTr);
        end;
     4: begin
        Add('Keyboard shortcuts', '', cmKeys);
        Add('About mkbible', '', cmAbout);
        end;
   end;
-  H := S_(10);
-  for i := 0 to High(DropItems) do if DropItems[i].Sep then Inc(H, S_(13)) else Inc(H, S_(34));
-  MenuOpen := Idx;
-  DropHover := -1;
-  DropEntered := False;
-  Drop.SetBounds(MenuRects[Idx].Left, MenuBar.Top + MenuBar.Height, S_(360), H);
-  Drop.Visible := True;
-  Drop.BringToFront;
-  Drop.DiscardBitmap;
-  MenuBar.DiscardBitmap;
+end;
+
+procedure TMainForm.OpenMenu(Idx: Integer);
+begin
+  MenuBar.ShowMenu(Idx);
 end;
 
 procedure TMainForm.CloseDrop;
 begin
   if LocBox.Visible then LocBox.Visible := False;
-  if Drop.Visible then Drop.Visible := False;
-  if MenuOpen <> -1 then begin MenuOpen := -1; MenuBar.DiscardBitmap; end;
-end;
-
-procedure TMainForm.DropRedraw(Sender: TObject; Bitmap: TBGRABitmap);
-var
-  i, Y, IH: Integer;
-begin
-  Bitmap.Fill(Pix(Theme.Line));
-  Bitmap.FillRect(1, 1, Drop.Width - 1, Drop.Height - 1, Pix(Theme.Bg), dmSet);
-  Bitmap.FontQuality := fqFineAntialiasing;
-  Bitmap.FontName := SansName;
-  Y := S_(5);
-  for i := 0 to High(DropItems) do
-    begin
-    if DropItems[i].Sep then
-      begin
-      Bitmap.FillRect(S_(12), Y + S_(6), Drop.Width - S_(12), Y + S_(7), Pix(Theme.Line), dmSet);
-      Inc(Y, S_(13));
-      Continue;
-      end;
-    IH := S_(34);
-    if i = DropHover then Bitmap.FillRoundRectAntialias(S_(6), Y, Drop.Width - S_(6), Y + IH, S_(8), S_(8), Pix(Theme.AccentSoft));
-    Bitmap.FontHeight := S_(15);
-    Bitmap.FontStyle := [];
-    Bitmap.TextOut(S_(18), Y + S_(7), DropItems[i].Cap, Pix(Theme.Text));
-    if DropItems[i].Key <> '' then
-      begin
-      Bitmap.FontHeight := S_(13);
-      Bitmap.TextOut(Drop.Width - S_(18), Y + S_(9), DropItems[i].Key, Pix(Theme.Muted), taRightJustify);
-      end;
-    Inc(Y, IH);
-    end;
-end;
-
-procedure TMainForm.DropMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var
-  i, YY, Hov: Integer;
-begin
-  DropEntered := True;
-  Hov := -1;
-  YY := S_(5);
-  for i := 0 to High(DropItems) do
-    if DropItems[i].Sep then Inc(YY, S_(13))
-    else
-      begin
-      if (Y >= YY) and (Y < YY + S_(34)) then Hov := i;
-      Inc(YY, S_(34));
-      end;
-  if Hov <> DropHover then begin DropHover := Hov; Drop.DiscardBitmap; end;
-end;
-
-procedure TMainForm.DropMouseLeave(Sender: TObject);
-begin
-  if DropEntered then CloseDrop;
-end;
-
-procedure TMainForm.DropMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  Cmd: Integer;
-begin
-  DropMouseMove(Sender, Shift, X, Y);
-  if DropHover < 0 then Exit;
-  Cmd := DropItems[DropHover].Cmd;
-  CloseDrop;
-  DoCommand(Cmd);
+  MenuBar.CloseDrop;
 end;
 
 procedure TMainForm.DoCommand(Cmd: Integer);
@@ -3925,6 +3785,7 @@ begin
     cmKeys: InfoDialog(Self, Theme, 'Keyboard shortcuts',
       'Left / Right: previous / next chapter' + LineEnding +
       'Alt+Left / Alt+Right: back / forward through the chapters read' + LineEnding +
+      'Alt+F, V, S, T, H: open the File, View, Search, Settings or Help menu (then Up / Down, Left / Right, Enter, Esc)' + LineEnding +
       'Up / Down, Page Up / Page Down, Home / End: scroll' + LineEnding +
       'Ctrl+G: go to a book and chapter' + LineEnding +
       'Ctrl+F: search, Esc: clear the search or the selection' + LineEnding +

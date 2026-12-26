@@ -324,6 +324,7 @@ the version changed last wins; removing a verse is carried over too. *Sync now* 
 |---|---|
 | Left / Right | previous / next chapter |
 | Alt+Left / Alt+Right | back / forward through the chapters read |
+| Alt+F, Alt+V, Alt+S, Alt+T, Alt+H | open the File, View, Search, Settings or Help menu; then Up and Down choose, Left and Right change menu, Enter runs, Esc closes |
 | Up, Down, Page Up, Page Down, Home, End | scroll |
 | Ctrl+G | go to a book and chapter |
 | Ctrl+F | search (Esc clears it) |
