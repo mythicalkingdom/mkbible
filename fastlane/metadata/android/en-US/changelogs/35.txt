@@ -1,0 +1,1 @@
+Desktop reader: the first click in the search box now lets you type at once (the list of recent searches no longer grabs the keyboard). Android: no functional changes.

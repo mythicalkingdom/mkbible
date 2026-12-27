@@ -134,6 +134,8 @@ type
     SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 exact, 4 regex, 8 starts, 16 inside words }
     Tabs: TList;
     TabDownOrig: TMouseEvent;
+    RecentList: TFlatList;
+    RecentItems: TStringList;
     ActiveTab: Integer;
     ChipRects: array of TRect;       { the search chips (scope, options, order) and what each one is: 0..9 scope, 20 Starts, 21 Words, 22 Regex, 23 Case, 30 well known first }
     ChipIds: array of Integer;
@@ -197,6 +199,8 @@ type
     procedure SearchEnter(Sender: TObject);
     procedure ShowRecent;
     procedure RecentClick(Sender: TObject);
+    procedure SearchChange(Sender: TObject);
+    procedure SearchBoxDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure StrongsSearch(const Term, Num: String);
     procedure StrongFind(const Num: String);
     procedure StrongStudy(const Num: String);
@@ -612,6 +616,8 @@ begin
   SearchEd.Parent := SearchBox;
   SearchEd.BorderStyle := bsNone;
   SearchEd.OnEnter := @SearchEnter;
+  SearchEd.OnChange := @SearchChange;
+  SearchBox.OnMouseDown := @SearchBoxDown;
   SearchEd.OnExit := @SearchExit;
   SearchEd.OnKeyDown := @SearchKey;
   Pop := TPopupMenu.Create(Self);
@@ -2353,52 +2359,44 @@ begin
   if Trim(SearchEd.Text) = '' then ShowRecent;
 end;
 
-{ the searches made before, under the search box }
+{ the searches made before, under the search box.  A flat pop-up of mkgui, not a native menu: a native menu holds the keyboard until it is
+  closed, so that the first click in the box would not let anyone type }
 procedure TMainForm.ShowRecent;
-var L: TStringList; M: TPopupMenu; It: TMenuItem; i: Integer; P: TPoint;
+var P: TPoint;
 begin
-  L := TStringList.Create;
-  try
-    RecentSearches(L);
-    if L.Count = 0 then Exit;
-    M := TPopupMenu.Create(Self);
-    for i := 0 to L.Count - 1 do
-      begin
-      It := TMenuItem.Create(M);
-      It.Caption := L[i];
-      It.Tag := i;
-      It.OnClick := @RecentClick;
-      M.Items.Add(It);
-      end;
-    It := TMenuItem.Create(M);
-    It.Caption := '-';
-    M.Items.Add(It);
-    It := TMenuItem.Create(M);
-    It.Caption := 'Clear recent searches';
-    It.Tag := -1;
-    It.OnClick := @RecentClick;
-    M.Items.Add(It);
-    P := SearchEd.ClientToScreen(Point(0, SearchEd.Height + S_(4)));
-    M.PopUp(P.X, P.Y);
-  finally
-    L.Free;
-  end;
+  if RecentList = nil then
+    begin
+    RecentList := TFlatList.Create(Self);
+    RecentList.OnPick := @RecentClick;
+    RecentItems := TStringList.Create;
+    end;
+  RecentItems.Clear;
+  RecentSearches(RecentItems);
+  if RecentItems.Count = 0 then Exit;
+  RecentItems.Add('Clear recent searches');
+  P := SearchEd.ClientToScreen(Point(-S_(14), SearchEd.Height + S_(8)));
+  RecentList.Popup(Self, P, SearchBox.Width, RecentItems, -1);
 end;
 
 procedure TMainForm.RecentClick(Sender: TObject);
-var L: TStringList; T: String;
+var T: String;
 begin
-  if TMenuItem(Sender).Tag < 0 then begin ClearRecentSearches; Exit; end;
-  L := TStringList.Create;
-  try
-    RecentSearches(L);
-    if TMenuItem(Sender).Tag >= L.Count then Exit;
-    T := L[TMenuItem(Sender).Tag];
-  finally
-    L.Free;
-  end;
+  if (RecentItems = nil) or (RecentList.Picked < 0) or (RecentList.Picked >= RecentItems.Count) then Exit;
+  if RecentList.Picked = RecentItems.Count - 1 then begin ClearRecentSearches; Exit; end;
+  T := RecentItems[RecentList.Picked];
   Hinting := False; SearchEd.Font.Color := Theme.Text; SearchEd.Text := T;
   RunSearch(T);
+end;
+
+{ typing closes the list of recent searches; a click on the grey box (not only on the text in it) puts the cursor in it }
+procedure TMainForm.SearchChange(Sender: TObject);
+begin
+  if (not Hinting) and (SearchEd.Text <> '') then CloseFlatPopups;
+end;
+
+procedure TMainForm.SearchBoxDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if SearchEd.CanFocus then SearchEd.SetFocus;
 end;
 
 procedure TMainForm.SearchExit(Sender: TObject);

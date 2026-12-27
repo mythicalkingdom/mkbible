@@ -7,7 +7,7 @@ unit mkbibversion;
 interface
 
 const
-  MkVersion = '0.4.29';
+  MkVersion = '0.4.30';
 
 implementation
 
