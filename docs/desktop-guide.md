@@ -108,7 +108,7 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 
 | You type | It finds |
 |---|---|
-| `love` | verses with *love*, and also its other forms (*loved*, *loving*, *loveth*): `ran` finds *run*, `has` finds *hath*; parts of words match too (*lov* finds *beloved*) |
+| `love` | verses with *love* as a whole word, and also its other forms (*loves*, *loved*, *loving*, *loveth*): `ran` finds *run*, `has` finds *hath*. Not inside other words: `ant` finds *ant* and *ants*, not *plant* or *servant*. The **Inside words** chip (or `lov*`) finds the letters anywhere in a word |
 | `love neighbour` | verses that have **all** the words, in any order (if no verse has all of them, the verses with most of them) |
 | `"love one another"` | exactly that phrase; a word in quotes is exactly that word (whole word, no other forms) |
 | `faith -works` | leaves out verses with *works* (and its other forms; quote the word, `-"works"`, to leave out only that word) |
@@ -137,8 +137,9 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 | **Well known first** | the best known verses come first, then the shortest. Turn it off for Bible order |
 | **All Bibles** | searches every installed Bible at once; each verse lists the Bibles that have the words, and the text shown is the one you have open |
 | **Within results** | the next search looks only in the verses already found, so you can narrow a search step by step |
-| **Starts** | the words must *begin* with what you typed (*own* finds own, owns, owner, not down) |
-| **Words** | exactly the whole word you typed (no other forms) |
+| **Inside words** | the letters may be inside other words too (*ant* finds plant, pleasant, servant). With the chips off, a word is found as a *whole word* and in its *other forms*: *ant* finds ant and ants; *love* finds love, loves, loved, loving and loveth, but not beloved |
+| **Starts** | the words must *begin* with what you typed (*ant* finds ant, ants, antlers, antichrist, not plant) |
+| **Exact** | exactly the word you typed (*love* finds love, not loved or loveth) |
 | **Regex** | what you typed is a regular expression |
 | **Case** | match capital letters |
 | **Bible, OT, NT, This book, Law, History, Wisdom, Prophets, Gospels, Letters, This chapter** | where to search. Clicking one **writes it into the search box** as `in:...` (*love* becomes *love in:gospels*; *This book* becomes `in:john`) and searches again, so you learn the words as you use the chips. The chip that matches the `in:` in the box is lit; Bible takes the `in:` out. What you type wins over the chip |
@@ -151,7 +152,7 @@ fallback (the KJV by default) is searched and its verses are shown in your versi
 ### When nothing is found
 
 If an `in:` names nothing (*in:matheu*) MKBible says so and lists what it understands. Otherwise MKBible suggests what to change: a close spelling (*did you mean Moses?*), searching the whole Bible when the scope is only
-a part of it, the *Starts* option when a part of a word might help, or dropping the quotes.
+a part of it, the *Inside words* chip or a star (`merc*`) when a part of a word might help, or dropping the quotes.
 
 Searching is fast because MKBible keeps the plain text of each Bible in a cache folder (`~/.cache/mkbible/text` on Linux),
 made in the background the first time and again when a module changes. `MKBIBLE_NOCACHE=1` turns the cache off.

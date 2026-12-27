@@ -105,7 +105,7 @@ starting point for a reader that looks like your site.
 
 | `q` | finds |
 |---|---|
-| `love one another` | verses with all three words (and their other forms: *loving* finds *love*) |
+| `love one another` | verses with all three words, each as a whole word or in another form (*loving* finds *love*, *loved*, *loveth*; *ant* finds *ants*, not *plant*) |
 | `"one another"` | that exact phrase, whole words |
 | `faith -works` | leaves out verses with *works* |
 | `lov*`, `l*ve` | `*` is any letters; between spaces in a quoted phrase, any one word (`"the * of God"`) |

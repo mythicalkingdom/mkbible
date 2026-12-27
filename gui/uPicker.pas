@@ -551,7 +551,7 @@ type
     Sugg: array[0..2] of TBCButton;
     LbStatus, LbChosen, LbDid: TLabel;
     CbMod, CbScope, CbNum, CbLay, CbPos: TComboBox;
-    ChStart, ChWhole, ChCase, ChPop, ChAll: TCheckBox;
+    ChStart, ChInside, ChWhole, ChCase, ChPop, ChAll: TCheckBox;
     List: TCheckListBox;
     Memo: TMemo;
     Timer: TTimer;
@@ -647,14 +647,16 @@ begin
     'Prophets', 'Gospels', 'Letters']);
   CbScope.ItemIndex := ScopeToIndex(P.Scope);
   CbScope.OnChange := @ModeChange;
-  ChStart := MkCheck(Self, 'Word starts (own: owner)', 20, 190, 220, P.Starts, Th);
-  ChWhole := MkCheck(Self, 'Whole words', 250, 190, 140, P.Whole, Th);
-  ChCase := MkCheck(Self, 'Match case', 400, 190, 130, P.CaseSens, Th);
-  ChPop := MkCheck(Self, 'Well known first', 540, 190, 150, P.Popular, Th);
+  ChInside := MkCheck(Self, 'Inside words', 20, 190, 130, P.Inside, Th);
+  ChStart := MkCheck(Self, 'Word starts', 155, 190, 120, P.Starts, Th);
+  ChWhole := MkCheck(Self, 'Exact', 280, 190, 80, P.Whole, Th);
+  ChCase := MkCheck(Self, 'Match case', 365, 190, 120, P.CaseSens, Th);
+  ChPop := MkCheck(Self, 'Well known first', 495, 190, 150, P.Popular, Th);
   ChPop.OnChange := @ModeChange;
   ChAll := MkCheck(Self, 'All Bibles', 580, 154, 110, P.All, Th);
   ChAll.OnChange := @ModeChange;
   ChStart.OnChange := @ModeChange;
+  ChInside.OnChange := @ModeChange;
   ChWhole.OnChange := @ModeChange;
   ChCase.OnChange := @ModeChange;
 
@@ -788,8 +790,7 @@ begin
   Busy := True;
   Screen.Cursor := crHourGlass;
   try
-    if ChStart.Checked and ChWhole.Checked then ChStart.Checked := False;
-    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, IndexToScope(CbScope.ItemIndex), ChCase.Checked, ChWhole.Checked, ChStart.Checked, ChPop.Checked, MaxFindHits, R, ChAll.Checked);
+    FindVerses(Mods, Mods[CbMod.ItemIndex].Name, EdQ.Text, IndexToScope(CbScope.ItemIndex), ChCase.Checked, ChWhole.Checked, ChStart.Checked, ChPop.Checked, MaxFindHits, R, ChAll.Checked, ChInside.Checked);
   finally
     Screen.Cursor := crDefault;
     Busy := False;
@@ -837,9 +838,10 @@ end;
 
 procedure TFindForm.ModeChange(Sender: TObject);
 begin
-  { Word starts and Whole words exclude each other }
-  if (Sender = ChStart) and ChStart.Checked then ChWhole.Checked := False;
-  if (Sender = ChWhole) and ChWhole.Checked then ChStart.Checked := False;
+  { Inside words, Word starts and Exact exclude each other (none: whole words and their other forms) }
+  if (Sender = ChStart) and ChStart.Checked then begin ChWhole.Checked := False; ChInside.Checked := False; end;
+  if (Sender = ChWhole) and ChWhole.Checked then begin ChStart.Checked := False; ChInside.Checked := False; end;
+  if (Sender = ChInside) and ChInside.Checked then begin ChStart.Checked := False; ChWhole.Checked := False; end;
   Timer.Enabled := False;
   Timer.Enabled := Trim(EdQ.Text) <> '';
 end;
@@ -900,6 +902,7 @@ begin
       P.CaseSens := F.ChCase.Checked;
       P.Whole := F.ChWhole.Checked;
       P.Starts := F.ChStart.Checked;
+      P.Inside := F.ChInside.Checked;
       P.Popular := F.ChPop.Checked;
       P.All := F.ChAll.Checked;
       P.RefText := RefTextOf(F.Chosen);

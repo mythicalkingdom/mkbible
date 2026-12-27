@@ -49,6 +49,24 @@ begin
   SearchBible(B, 'Nicodemus', O, R);
   Check('scope Law does not find Nicodemus', Length(R.Hits) = 0);
   Check('scope words round trip', (ScopeFromWord('chapter') = 10) and (ScopeFromWord('law') = 4) and (ScopeFromWord('xyz') = 0));
+  { what a word matches: the default is as web search (the whole word and its forms) }
+  O := DefaultSearchOpts;
+  O.Max := 3000;
+  SearchBible(B, 'ant', O, R);
+  R2.Hits := nil;
+  O.Inside := True;
+  SearchBible(B, 'ant', O, R2);
+  Check('default: ant finds few verses (ant, ants), far fewer than inside words', (Length(R.Hits) < 40) and (Length(R2.Hits) > 1000), IntToStr(Length(R.Hits)) + ' / ' + IntToStr(Length(R2.Hits)));
+  All3 := True;
+  for i := 0 to High(R.Hits) do if (Pos('servant', LowerCase(R.Hits[i].Txt)) > 0) and (Pos(' ant', LowerCase(R.Hits[i].Txt)) = 0) and (Pos('ants', LowerCase(R.Hits[i].Txt)) = 0) then All3 := False;
+  Check('default: the hits of ant are not just servant, covenant ...', All3);
+  O := DefaultSearchOpts;
+  O.Max := 3000;
+  SearchBible(B, 'love', O, R);
+  O.Whole := True;
+  SearchBible(B, 'love', O, R2);
+  Check('default: love finds loved and loveth too, exact does not', Length(R.Hits) > Length(R2.Hits) + 100, IntToStr(Length(R.Hits)) + ' / ' + IntToStr(Length(R2.Hits)));
+  O := DefaultSearchOpts;
   { OR and brackets }
   O := DefaultSearchOpts; O.Max := 2000;
   SearchBible(B, 'Nicodemus', O, R);

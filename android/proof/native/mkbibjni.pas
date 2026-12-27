@@ -177,7 +177,7 @@ begin
     else if Scope >= 100 then begin SO.Scope := 3; SO.Book := Scope - 100; end
     else SO.Scope := Scope;
     SO.CaseSens := (Flags and 1) <> 0; SO.Whole := (Flags and 2) <> 0;
-    SO.Regex := (Flags and 4) <> 0; SO.Starts := (Flags and 8) <> 0;
+    SO.Regex := (Flags and 4) <> 0; SO.Starts := (Flags and 8) <> 0; SO.Inside := (Flags and 16) <> 0;
     SearchBible(B, Pat, SO, SR);
     if SR.Err <> '' then Exit(Ret(Env, '!' + Clean(SR.Err) + #10));
     if SR.AnyWord then Out := '~' + #10;

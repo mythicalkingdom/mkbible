@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of /search of the web program (build/mkbibleweb, ./build.sh) with the new search syntax: quotes, -word, *, NEAR, fuzzy.
 Needs the module ASV in ~/.sword.   tools/test-web-search.py   (exit status 0 = everything passed)"""
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 BIN = os.path.join(REPO, 'build', 'mkbibleweb')
 conf = tempfile.NamedTemporaryFile('w', suffix='.conf', delete=False)
@@ -26,6 +26,10 @@ def check(name, ok, info=''):
 plain = search('q=love')['total']
 quoted = search('q=%22love%22')['total']
 check('quotes are exact: fewer than the plain word, same as words=1', quoted < plain and quoted == search('q=love&words=1')['total'], (plain, quoted))
+ant, ant_in = search('q=ant&limit=50'), search('q=ant&inside=1&limit=50')
+check('default: ant is the word (and ants), not plant or servant; inside=1 finds them', ant['total'] < 40 and ant_in['total'] > 1000, (ant['total'], ant_in['total']))
+check('default: every hit of ant has the word ant', all(re.search(r'\bants?\b', r['text'], re.I) for r in ant['results']), ant['total'])
+check('default: love finds loved and loveth too, but fewer than inside words', plain > quoted and plain < search('q=love&inside=1')['total'], (quoted, plain))
 excl = search('q=love+-brotherly&limit=50')
 check('-word leaves verses out', excl['total'] < plain and all('brotherly' not in r['text'].lower() for r in excl['results']), excl['total'])
 w = search('q=lov*&limit=50')

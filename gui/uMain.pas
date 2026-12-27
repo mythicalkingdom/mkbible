@@ -131,7 +131,7 @@ type
     SrchWithin: Boolean;            { a new search looks only in the verses of the last one }
     HitExtra: array of String;      { the searches made within the results (HitTerm is the first search) }
     HitFuzzy, SrchFuzzy: Boolean;   { the phrase in quotes was matched loosely (no verse has it as typed) }
-    SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 words, 4 regex }
+    SrchScope, SrchFlags: Integer;   { the search options in use: scope 0 Bible, 1 OT, 2 NT, 3 this book; flags 1 case, 2 exact, 4 regex, 8 starts, 16 inside words }
     Tabs: TList;
     TabDownOrig: TMouseEvent;
     ActiveTab: Integer;
@@ -295,6 +295,13 @@ function TopH: Integer; begin Result := S_(60); end;
 function ColMax: Integer; begin Result := S_(700); end;
 function TabH: Integer; begin Result := S_(36); end;
 
+{ the flags: 1 case, 2 exact, 4 regex, 8 starts, 16 inside; Exact, Starts and Inside exclude each other (none: whole words and their forms) }
+function SearchMode_(Flags, Bit: Integer): Integer;
+begin
+  if (Flags and Bit) <> 0 then Result := Flags and not Bit
+  else Result := (Flags and not (2 or 8 or 16)) or Bit;
+end;
+
 var
   Mz: TBGRABitmap;
   Hinting: Boolean = True;
@@ -352,7 +359,7 @@ begin
   SrchScope := Max(0, Min(ScopeLast, StrToIntDef(GetSetting('gui.search.scope', '0'), 0)));
   SrchPopular := GetSetting('gui.search.popular', '1') <> '0';
   SrchAll := GetSetting('gui.search.all', '0') = '1';
-  SrchFlags := 0;       { Match case / Whole words / Regular expression start off in every session }
+  SrchFlags := 0;       { every option starts off in every session: a word is found as a whole word and in its forms }
   CurBook := 1; CurChap := 1;
   BuildUI;
   ApplyTheme;
@@ -945,8 +952,9 @@ begin
   Chip(31, 'All Bibles', SrchAll);
   Chip(32, 'Within results', SrchWithin);
   X := X + S_(8);
+  Chip(24, 'Inside words', (SrchFlags and 16) <> 0);
   Chip(20, 'Starts', (SrchFlags and 8) <> 0);
-  Chip(21, 'Words', (SrchFlags and 2) <> 0);
+  Chip(21, 'Exact', (SrchFlags and 2) <> 0);
   Chip(22, 'Regex', (SrchFlags and 4) <> 0);
   Chip(23, 'Case', (SrchFlags and 1) <> 0);
   X := X + S_(8);
@@ -968,8 +976,9 @@ begin
         Redraw;
         Exit;
         end
-      else if Id = 20 then begin SrchFlags := (SrchFlags xor 8) and not 2; end
-      else if Id = 21 then begin SrchFlags := (SrchFlags xor 2) and not 8; end
+      else if Id = 20 then SrchFlags := SearchMode_(SrchFlags, 8)
+      else if Id = 21 then SrchFlags := SearchMode_(SrchFlags, 2)
+      else if Id = 24 then SrchFlags := SearchMode_(SrchFlags, 16)
       else if Id = 22 then SrchFlags := SrchFlags xor 4
       else if Id = 23 then SrchFlags := SrchFlags xor 1
       else if Id = 32 then
@@ -1389,7 +1398,7 @@ var
 begin
   SetLength(Spans, 0);
   N := 0;
-  if (Flags and 14) <> 0 then
+  if (Flags and 4) <> 0 then
     begin
     if not SrchCompile(Term, Flags) then begin Result := False; Exit; end;
     try
@@ -1404,6 +1413,7 @@ begin
     begin
     { plain text: every word or "phrase" of the term is marked (mkbibfind) }
     SplitFindTerm(Term, Items);
+    FindInside := (Flags and 16) <> 0;
     if FindMarks(S, Items, (Flags and 1) <> 0, (Flags and 2) <> 0, Marks, (Flags and 8) <> 0) then
       for P := 0 to High(Marks) do Add(Marks[P].P, Marks[P].L);
     end;
@@ -1818,12 +1828,12 @@ begin
     end;
   Narrow := '';
   if (Flags and 1) <> 0 then Narrow := Narrow + 'Match case, ';
-  if (Flags and 2) <> 0 then Narrow := Narrow + 'Whole words, ';
-  if (Flags and 8) <> 0 then Narrow := Narrow + 'Word starts, ';
-  if Narrow <> '' then Add('Turn off ' + Copy(Narrow, 1, Length(Narrow) - 2) + ' in the Search menu: they only allow the exact words.');
+  if (Flags and 2) <> 0 then Narrow := Narrow + 'Exact, ';
+  if Narrow <> '' then Add('Turn off ' + Copy(Narrow, 1, Length(Narrow) - 2) + ' (Search menu or the chips): they only allow the words as typed.');
+  if (Flags and 24) = 0 then Add('A word is found as a whole word and in its other forms: the Inside words chip also finds it inside other words (merc: mercy), or type merc*.');
   if Scope <> 0 then Add('Search the whole Bible: the Search menu limits it to a part now.');
-  if Words > 0 then Add('Try fewer or different words: a verse has to have all of them (a part of a word is enough: merc finds mercy).')
-  else Add('Try a shorter part of the word (merc finds mercy and merciful).');
+  if Words > 0 then Add('Try fewer or different words: a verse has to have all of them.')
+  else Add('Try a shorter word, or a part of it with a star: merc* finds mercy and merciful.');
   Add('The words of this Bible may differ from the one you remember: try another module in the first box,');
   Add('or a subject (anxiety, forgiveness), a Strong''s number (G26), or a place (John 3:16).');
 end;
@@ -2751,8 +2761,9 @@ begin
     Exit;
     end;
   AddRecentSearch(Term);
+  FindInside := (SrchFlags and 16) <> 0;
   if StrongsTerm(Term, SNum) then begin StrongsSearch(Term, SNum); Exit; end;
-  if ((SrchFlags and 14) <> 0) and not SrchCompile(Term, SrchFlags) then
+  if ((SrchFlags and 4) <> 0) and not SrchCompile(Term, SrchFlags) then
     begin
     InfoDialog(Self, Theme, 'Search', 'That is not a valid regular expression:' + LineEnding + SrchReErr);
     Exit;
@@ -2765,8 +2776,9 @@ begin
     HitFlags := SrchFlags;
     HitInfo := '';
     if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
-    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
+    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', exact words';
     if (SrchFlags and 8) <> 0 then HitInfo := HitInfo + ', word starts';
+    if (SrchFlags and 16) <> 0 then HitInfo := HitInfo + ', inside words';
     HitInfo := Trim(HitInfo);
     if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
     Screen.Cursor := crHourGlass;
@@ -2780,7 +2792,7 @@ begin
         end;
       CoreO := DefaultSearchOpts;
       CoreO.Scope := SrchScope; CoreO.Book := CurBook; CoreO.Chap := CurChap;
-      CoreO.CaseSens := (SrchFlags and 1) <> 0; CoreO.Whole := (SrchFlags and 2) <> 0; CoreO.Starts := (SrchFlags and 8) <> 0;
+      CoreO.CaseSens := (SrchFlags and 1) <> 0; CoreO.Whole := (SrchFlags and 2) <> 0; CoreO.Starts := (SrchFlags and 8) <> 0; CoreO.Inside := (SrchFlags and 16) <> 0;
       CoreO.Max := 400; CoreO.Popular := SrchPopular;
       SearchBible(Bib, Term, CoreO, CoreR);
     finally
@@ -2823,8 +2835,9 @@ begin
     if SrchScope = 3 then HitInfo := Bib^.GetBookName(CurBook);
     if SrchScope = 10 then HitInfo := Bib^.GetBookName(CurBook) + ' ' + IntToStr(CurChap);
     if (SrchFlags and 1) <> 0 then HitInfo := HitInfo + ', match case';
-    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', whole words';
+    if (SrchFlags and 2) <> 0 then HitInfo := HitInfo + ', exact words';
     if (SrchFlags and 8) <> 0 then HitInfo := HitInfo + ', word starts';
+    if (SrchFlags and 16) <> 0 then HitInfo := HitInfo + ', inside words';
     if (SrchFlags and 4) <> 0 then HitInfo := HitInfo + ', regular expression';
     HitInfo := Trim(HitInfo);
     if Copy(HitInfo, 1, 1) = ',' then HitInfo := Trim(Copy(HitInfo, 2, Length(HitInfo)));
@@ -2989,7 +3002,7 @@ begin
   Result := False;
   O := DefaultSearchOpts;
   O.Scope := SrchScope; O.Book := CurBook; O.Chap := CurChap;
-  O.CaseSens := (SrchFlags and 1) <> 0; O.Whole := (SrchFlags and 2) <> 0; O.Starts := (SrchFlags and 8) <> 0;
+  O.CaseSens := (SrchFlags and 1) <> 0; O.Whole := (SrchFlags and 2) <> 0; O.Starts := (SrchFlags and 8) <> 0; O.Inside := (SrchFlags and 16) <> 0;
   O.Max := 3000; O.Popular := False; O.Topics := False;
   Paths := LoadPaths;
   SetLength(Arr, 0);
@@ -3086,7 +3099,7 @@ var
   Old: array of THit;
 begin
   HitTopic := ''; HitTopicN := 0;
-  if ((SrchFlags and 15) <> 0) or IsNearTerm(Term) then Exit;                      { regular expression or exact words asked for: no subject }
+  if ((SrchFlags and 31) <> 0) or IsNearTerm(Term) then Exit;                      { regular expression or exact words asked for: no subject }
   if not TopicMatch(Term, False, TName, TV) then
     begin
     if (Length(Hits) > 0) and not Partial then Exit;
@@ -3550,7 +3563,7 @@ end;
 const
   cmOpen = 1; cmPaths = 2; cmCopySel = 3; cmCopyChap = 4; cmQuit = 5; cmTheme = 6; cmBigger = 7; cmSmaller = 8;
   cmFont = 9; cmStrongs = 14; cmCopyNums = 15; cmGoto = 16; cmKeys = 10; cmAbout = 11; cmFind = 12; cmSelAll = 13; cmXrefs = 17; cmDownload = 18; cmPin = 19; cmFallback = 43; cmVerseLines = 44; cmParAdd = 47; cmPlans = 51; cmVotd = 54; cmSync = 56; cmVotdStart = 55; cmBack = 52; cmForward = 53; cmInter = 49; cmInterTr = 50; cmParClear = 48; cmStrongColor = 45; cmStrongNums = 46;
-  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
+  cmDict = 40; cmModules = 41; cmAids = 42; cmScope0 = 30; cmScopeG = 60; cmCase = 34; cmWords = 35; cmRegex = 36; cmStarts = 37; cmInside = 58; cmPopular = 38; cmAll = 39;     { cmScope0 + 0..3: whole Bible, OT, NT, this book }
 
 procedure TMainForm.BuildMenus;
 var
@@ -3644,12 +3657,15 @@ begin
        for i := 4 to ScopeLast do
          AddR(i = TermScope, ScopeCaps[i], cmScopeG + i - 4);
        Add('', '', 0);
+       AddC((SrchFlags and 16) <> 0, 'Inside words (ant: plant, servant)', cmInside);
+       AddC((SrchFlags and 8) <> 0, 'Word starts (ant: ants, antlers)', cmStarts);
+       AddC((SrchFlags and 2) <> 0, 'Exact word, no other forms', cmWords);
+       Add('', '', 0);
        AddC((SrchFlags and 1) <> 0, 'Match case', cmCase);
-       AddC((SrchFlags and 8) <> 0, 'Word starts (own: own, owner)', cmStarts);
+       AddC((SrchFlags and 4) <> 0, 'Regular expression', cmRegex);
+       Add('', '', 0);
        AddC(SrchPopular, 'Well known verses first', cmPopular);
        AddC(SrchAll, 'Search all Bibles', cmAll);
-       AddC((SrchFlags and 2) <> 0, 'Whole words', cmWords);
-       AddC((SrchFlags and 4) <> 0, 'Regular expression', cmRegex);
        end;
     3: begin
        Add('Module folders…', '', cmPaths);
@@ -3761,11 +3777,12 @@ begin
         end;
       end;
     cmFind: begin SearchEd.SetFocus; SearchEd.SelectAll; end;
-    cmScope0..cmScope0 + 3, cmScopeG..cmScopeG + ScopeLast - 4, cmCase, cmWords, cmRegex, cmStarts, cmPopular, cmAll:
+    cmScope0..cmScope0 + 3, cmScopeG..cmScopeG + ScopeLast - 4, cmCase, cmWords, cmRegex, cmStarts, cmInside, cmPopular, cmAll:
       begin
       if Cmd = cmCase then SrchFlags := SrchFlags xor 1
-      else if Cmd = cmWords then begin SrchFlags := SrchFlags xor 2; SrchFlags := SrchFlags and not 8; end
-      else if Cmd = cmStarts then begin SrchFlags := SrchFlags xor 8; SrchFlags := SrchFlags and not 2; end
+      else if Cmd = cmWords then SrchFlags := SearchMode_(SrchFlags, 2)
+      else if Cmd = cmStarts then SrchFlags := SearchMode_(SrchFlags, 8)
+      else if Cmd = cmInside then SrchFlags := SearchMode_(SrchFlags, 16)
       else if Cmd = cmRegex then SrchFlags := SrchFlags xor 4
       else if Cmd = cmAll then begin SrchAll := not SrchAll; PutSetting('gui.search.all', IfThen(SrchAll, '1', '0')); end
       else if Cmd = cmPopular then begin SrchPopular := not SrchPopular; PutSetting('gui.search.popular', IfThen(SrchPopular, '1', '0')); end

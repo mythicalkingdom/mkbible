@@ -2,7 +2,7 @@ unit mkbibsearch;
 {$mode objfpc}{$H+}
 { Searching a Bible module for what the user typed, the way every reader of MKBible does it (see mkbibfind for the rules of
   words and phrases):  several words mean all of them in the verse, in any order; when no verse has them all, the verses with
-  some of them; Starts / Whole / Case narrow what a word matches; a regular expression is one expression.
+  some of them; Starts / Whole (exact) / Inside / Case say what a word matches (none: the whole word and its forms); a regular expression is one expression.
   The hits come in Bible order, at most Max of them (Truncated says there were more).  With a Via module (the King James, for
   people who think in its words) the verses are found in that module and their text is the one of B. }
 
@@ -17,6 +17,7 @@ type
     Chap: Integer;            { the chapter of scope 10 }
     BookTo, ChapTo: Integer;  { the last book of scope 3 (a range of books), the last chapter of scope 10 (a range of chapters); 0 = just Book / Chap }
     CaseSens, Whole, Starts, Regex: Boolean;
+    Inside: Boolean;       { without Whole and Starts: the letters inside other words count too (ant finds plant); else a word and its forms }
     Max: Integer;             { most hits returned }
     Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
     Any: Boolean;             { a verse with any of the words is a hit (not only the ones with all of them) }
@@ -98,7 +99,7 @@ end;
 function DefaultSearchOpts: TSearchOpts;
 begin
   Result.Scope := 0; Result.Book := 1; Result.Chap := 1; Result.BookTo := 0; Result.ChapTo := 0;
-  Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False;
+  Result.CaseSens := False; Result.Whole := False; Result.Starts := False; Result.Regex := False; Result.Inside := False;
   Result.Max := 50;
   Result.Popular := False;
   Result.Any := False;
@@ -670,9 +671,10 @@ var
   Alts0: TFindItems;
   Rest0: String;
 begin
+  FindInside := O.Inside;
   Scan(B, B, Term, O, R);
   R.TopicName := ''; R.TopicCount := 0;
-  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.CaseSens or (R.Err <> '') or IsNearTerm(Term) or ExpandFindTerm(Term, Alts0) or ExtractInFilters(Term, Rest0, Alts0) then Exit;      { exact words asked for: no subject }
+  if (not O.Topics) or O.Regex or O.Whole or O.Starts or O.Inside or O.CaseSens or (R.Err <> '') or IsNearTerm(Term) or ExpandFindTerm(Term, Alts0) or ExtractInFilters(Term, Rest0, Alts0) then Exit;      { exact words asked for: no subject }
   if StrongsTerm(Term, Dummy) or ReferenceTerm(B, Term, Rf) then Exit;
   if not TopicMatch(Term, False, Name, TV) then
   begin
@@ -718,6 +720,7 @@ var P: TSearchOpts;
 begin
   P := O;
   P.Regex := False;
+  FindInside := O.Inside;
   Scan(B, Via, Term, P, R);
   if R.AnyWord then begin SetLength(R.Hits, 0); R.AnyWord := False; R.Truncated := False; end;   { only verses with all the words }
 end;

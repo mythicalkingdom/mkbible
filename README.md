@@ -114,7 +114,8 @@ MKBible Web. Type what you remember; add the signs below when you want to be exa
 
 | You type | You get | Like in a web search |
 |---|---|---|
-| `love` | verses with *love* and its other forms (*loved*, *loving*, *loveth*); parts of words match (*lov* finds *beloved*) | a plain word |
+| `love` | verses with *love* as a whole word and in its other forms (*loves*, *loved*, *loving*, *loveth*), not inside other words (*beloved*, *glove*); `ant` finds *ant* and *ants*, not *plant* or *servant* | a plain word |
+| `love` with the **Inside words** chip, `lov*` | the letters anywhere in a word (*beloved*, *clove*), or words that begin so | partial match |
 | `faith works` | verses with **both** words, in any order (if none has both, the verses with some of them, marked as such) | words together mean AND |
 | `"love one another"` | exactly that phrase; a single word in quotes is exactly that word (not *loved*) | `"quotes"` |
 | `faith -works` | verses with *faith* and without *works* (quote it, `-"works"`, to leave out only that exact word) | `-word` |
@@ -219,7 +220,7 @@ time you open it. Everything stays on your device; the app goes online only when
   (the system fonts, Charis SIL and Atkinson Hyperlegible).
 * **Tabs:** several texts open at once; open any verse in another version in a new tab.
 * **Study:** tap a word for its Strong's entry; browse and search dictionaries and Sword commentaries; search the whole
-  Bible, a testament or one book, with match case, word starts, whole words and regular expressions, and step through the highlighted hits.
+  Bible, a testament or one book, with the options inside words, word starts, exact word, match case and regular expressions, and step through the highlighted hits.
 * **Your notes:** bookmark verses, highlight them in five colours, add notes. They belong to the verse, so they show in
   every version, and they export and import as a text file the desktop version reads too.
 * **Modules:** download Bibles, commentaries and dictionaries from the CrossWire and eBible.org repositories, add a

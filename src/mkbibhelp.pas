@@ -49,7 +49,7 @@ type
   THelperOver = record
     Module, Ref, Numbers, Layout, RefPos: String;
     Query, Pick, Scope: String;   { search: the words, which hits to take (1,3 or all), all / ot / nt }
-    Starts, Words, CaseOn, BibleOrder, All: Boolean;
+    Starts, Words, Inside, CaseOn, BibleOrder, All: Boolean;
     Max: Integer;
     Number, Parts: String;        { Strong's: the number (G26) and the parts: any of pron, origin, usage, or none }
   end;
@@ -100,7 +100,7 @@ type
   TFindPick = record
     Module, RefText, Query: String;
     Scope: Integer;                 { 0 the whole Bible, 1 Old Testament, 2 New Testament, 4 Law ... (mkbibsearch) }
-    CaseSens, Whole, Starts, Popular, All: Boolean;      { Popular: the well known verses first; All: look in every installed Bible }
+    CaseSens, Whole, Starts, Inside, Popular, All: Boolean;      { Inside: the letters inside other words count; Whole: exactly the word; none: whole words and their forms. Popular: the well known verses first; All: look in every installed Bible }
     Opts: THelperOpts;
     Edit: Boolean;
   end;
@@ -129,7 +129,7 @@ procedure SaveHelperSetting(const Key, Value: String);
 { the verses of a module that have the words (the fallback Bible and spelling suggestions when it has none); False when
   the search cannot be done (R.Err says why) }
 function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts, Popular: Boolean;
-  Max: Integer; out R: THelpFind; All: Boolean = False): Boolean;
+  Max: Integer; out R: THelpFind; All: Boolean = False; Inside: Boolean = False): Boolean;
 { the verses a reference such as "Matthew 5:3-6; Psalm 23:1" stands for (at most 300) }
 function VersesOfRef(const Mods: THelpMods; const ModName, RefText: String; out V: THelpVerses): Boolean;
 { "Matthew 5:3-6; Psalm 23:1" from verses in Bible order (neighbours become a range) }
@@ -917,7 +917,7 @@ begin
 end;
 
 function FindVerses(const Mods: THelpMods; const ModName, Term: String; Scope: Integer; CaseSens, Whole, Starts, Popular: Boolean;
-  Max: Integer; out R: THelpFind; All: Boolean = False): Boolean;
+  Max: Integer; out R: THelpFind; All: Boolean = False; Inside: Boolean = False): Boolean;
 var
   Mi, Fi, i, N: Integer;
   B, Via: AbsBibPtr;
@@ -966,7 +966,7 @@ begin
         end;
       end;
       O := DefaultSearchOpts;
-      O.Scope := Scope; O.CaseSens := CaseSens; O.Whole := Whole; O.Starts := Starts; O.Popular := Popular; O.Topics := True;
+      O.Scope := Scope; O.CaseSens := CaseSens; O.Whole := Whole; O.Starts := Starts; O.Inside := Inside; O.Popular := Popular; O.Topics := True;
       O.Max := Max;
       if All and not StrongsTerm(Term, FbName) then
       begin
@@ -1153,6 +1153,7 @@ begin
     Pick.CaseSens := LoadHelperSetting('find.case', 'no') = 'yes';
     Pick.Whole := LoadHelperSetting('find.words', 'no') = 'yes';
     Pick.Starts := LoadHelperSetting('find.starts', 'no') = 'yes';
+    Pick.Inside := LoadHelperSetting('find.inside', 'no') = 'yes';
     Pick.Popular := LoadHelperSetting('find.popular', 'yes') = 'yes';
     Pick.All := LoadHelperSetting('find.all', 'no') = 'yes';
     if Pick.Edit then
@@ -1174,6 +1175,7 @@ begin
         Pick.CaseSens := Srch.Get('case', False);
         Pick.Whole := Srch.Get('words', False);
         Pick.Starts := Srch.Get('starts', False);
+        Pick.Inside := Srch.Get('inside', False);
         Pick.Popular := Srch.Get('popular', True);
         Pick.All := Srch.Get('all', False);
       end;
@@ -1182,6 +1184,7 @@ begin
     if Over.Query <> '' then Pick.Query := Over.Query;
     if Over.Scope <> '' then Pick.Scope := ScopeNumber(Over.Scope);
     if Over.Starts then Pick.Starts := True;
+    if Over.Inside then Pick.Inside := True;
     if Over.BibleOrder then Pick.Popular := False;
     if Over.All then Pick.All := True;
     if Over.Words then Pick.Whole := True;
@@ -1218,7 +1221,7 @@ begin
         Answer := ErrorAnswer('No words to look for. Select some words in the document first (for example charity).');
         Exit;
       end;
-      if not FindVerses(Mods, Pick.Module, Pick.Query, Pick.Scope, Pick.CaseSens, Pick.Whole, Pick.Starts, Pick.Popular, MaxFindHits, R, Pick.All) then
+      if not FindVerses(Mods, Pick.Module, Pick.Query, Pick.Scope, Pick.CaseSens, Pick.Whole, Pick.Starts, Pick.Popular, MaxFindHits, R, Pick.All, Pick.Inside) then
       begin
         Answer := ErrorAnswer(R.Err);
         Exit;
@@ -1277,6 +1280,7 @@ begin
       S2.Add('query', Pick.Query);
       S2.Add('scope', Pick.Scope);
       S2.Add('starts', Pick.Starts);
+      S2.Add('inside', Pick.Inside);
       S2.Add('popular', Pick.Popular);
       S2.Add('all', Pick.All);
       S2.Add('words', Pick.Whole);
@@ -1293,6 +1297,7 @@ begin
         SaveHelperSetting('find.case', IfThen(Pick.CaseSens, 'yes', 'no'));
         SaveHelperSetting('find.words', IfThen(Pick.Whole, 'yes', 'no'));
         SaveHelperSetting('find.starts', IfThen(Pick.Starts, 'yes', 'no'));
+        SaveHelperSetting('find.inside', IfThen(Pick.Inside, 'yes', 'no'));
         SaveHelperSetting('find.popular', IfThen(Pick.Popular, 'yes', 'no'));
         SaveHelperSetting('find.all', IfThen(Pick.All, 'yes', 'no'));
       end;
@@ -1323,7 +1328,7 @@ begin
   Max := Over.Max;
   if Max < 1 then Max := MaxFindHits;
   if Max > 300 then Max := 300;
-  if not FindVerses(Mods, Name, Term, ScopeNumber(Over.Scope), Over.CaseOn, Over.Words, Over.Starts, not Over.BibleOrder, Max, R, Over.All) then
+  if not FindVerses(Mods, Name, Term, ScopeNumber(Over.Scope), Over.CaseOn, Over.Words, Over.Starts, not Over.BibleOrder, Max, R, Over.All, Over.Inside) then
   begin
     Result := ErrorAnswer(R.Err);
     Exit;

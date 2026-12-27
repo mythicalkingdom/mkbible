@@ -65,6 +65,11 @@ function FindCount(const S: String; const Items: TFindItems; CaseSens, Whole: Bo
   ("the LORD is my shepherd" finds "The LORD is my shepherd", "created the heaven and the earth" finds "created the heavens and
   the earth").  At least two words that matter must be there, and three out of four of them. }
 var FuzzyPhrases: Boolean = False;
+{ How a word without quotes or wildcard is matched when none of Whole (exactly the word) and Starts is asked for.  False, the
+  default, is as web search does it: the whole word and its other forms (love finds loves, loved, loving, loveth; ant finds ant, ants,
+  not plant or servant).  True matches the letters inside other words as well (ant finds plant, servant, covenant).  A search sets it
+  from its options; a program that marks the words of a hit must have it the way the search had it. }
+var FindInside: Boolean = False;
 
 { A quick look at the stored text of a verse (with its markup) before it is made into plain text, which is the slow part of
   a search: False when none of the words (or their forms) can be in the verse.  True when unsure (phrases, signs, accents). }
@@ -729,7 +734,7 @@ begin
 end;
 
 function Occurs(const S, Item0: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
-var F: TWordForms; i: Integer; Item: String;
+var F: TWordForms; i: Integer; Item: String; Word: Boolean;
 begin
   if (Item0 <> '') and (Pos('*', Item0) > 0) and (Length(ItemText(Item0)) > 1) then Exit(WildOccurs(S, ItemText(Item0), CaseSens));
   if (Item0 <> '') and (Item0[1] = ExactMark) then
@@ -741,17 +746,18 @@ begin
     Exit;
   end;
   Item := Item0;
-  Result := OccursOne(S, Item, CaseSens, Whole, Starts);
+  Word := (not Whole) and (not Starts) and (not FindInside);       { the default: whole words, and their forms }
+  Result := OccursOne(S, Item, CaseSens, Whole or Word, Starts);
   if (not Result) and FuzzyPhrases and (Pos(' ', Item) > 0) and FuzzyPhraseHit(S, Item) then Exit(True);
   if Result or Whole then Exit;
   F := FormsOf(Item, Whole);
   { a short form (ran, men) only as a whole word: it is inside too many other words }
   for i := 1 to High(F) do
-    if OccursOne(S, F[i], CaseSens, Length(F[i]) < 4, Starts and (Length(F[i]) >= 4)) then Exit(True);
+    if OccursOne(S, F[i], CaseSens, Word or (Length(F[i]) < 4), Starts and (Length(F[i]) >= 4)) then Exit(True);
 end;
 
 function ItemSpans(const S, Item0: String; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
-var F: TWordForms; i: Integer; Item: String;
+var F: TWordForms; i: Integer; Item: String; Word: Boolean;
 begin
   if (Item0 <> '') and (Pos('*', Item0) > 0) and (Length(ItemText(Item0)) > 1) then Exit(WildSpans(S, ItemText(Item0), CaseSens, Spans));
   if (Item0 <> '') and (Item0[1] = ExactMark) then
@@ -762,12 +768,13 @@ begin
     Exit;
   end;
   Item := Item0;
-  Result := ItemSpansOne(S, Item, CaseSens, Whole, Spans, Starts);
+  Word := (not Whole) and (not Starts) and (not FindInside);
+  Result := ItemSpansOne(S, Item, CaseSens, Whole or Word, Spans, Starts);
   if (not Result) and FuzzyPhrases and (Pos(' ', Item) > 0) and FuzzyMatch(S, Item, Spans, True) then Exit(True);
   if Whole then Exit;
   F := FormsOf(Item, Whole);
   for i := 1 to High(F) do
-    if ItemSpansOne(S, F[i], CaseSens, Length(F[i]) < 4, Spans, Starts and (Length(F[i]) >= 4)) then Result := True;
+    if ItemSpansOne(S, F[i], CaseSens, Word or (Length(F[i]) < 4), Spans, Starts and (Length(F[i]) >= 4)) then Result := True;
 end;
 
 function PlainWord(const W: String): Boolean;

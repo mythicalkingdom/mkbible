@@ -896,6 +896,7 @@ begin
       O.CaseSens := Params.Values['case'] = '1';
       O.Whole := Params.Values['words'] = '1';
       O.Starts := (Params.Values['starts'] = '1') and not O.Whole;
+      O.Inside := (Params.Values['inside'] = '1') and not O.Whole and not O.Starts;
       O.Popular := Params.Values['popular'] = '1';
       O.Topics := Params.Values['topic'] = '1';
       if (Book > 0) and (StrToIntDef(Params.Values['chapter'], 0) > 0) then begin O.Scope := 10; O.Book := Book; O.Chap := StrToIntDef(Params.Values['chapter'], 0); end

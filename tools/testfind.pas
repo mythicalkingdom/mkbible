@@ -150,7 +150,10 @@ begin
   Check('starts: any case', FindCount('Own it', It, False, False, True) = 1);
   Check('starts: match case', (FindCount('Own it', It, True, False, True) = 0) and (FindCount('own it', It, True, False, True) = 1));
   Check('starts: whole words are stricter', (FindCount('the owner', It, False, True, True) = 0) and (FindCount('his own', It, False, True, True) = 1));
-  Check('anywhere still finds down', FindCount('go down', It, False, False, False) = 1);
+  FindInside := True;
+  Check('inside: finds down in "go down"', FindCount('go down', It, False, False, False) = 1);
+  FindInside := False;
+  Check('default: a whole word, not inside down', FindCount('go down', It, False, False, False) = 0);
   FindMarks('the owner owns down', It, False, False, Sp, True);
   Check('starts: marks only the word starts', (Length(Sp) = 2) and (Sp[0].P = 5) and (Sp[0].L = 3) and (Sp[1].P = 11));
   SplitFindTerm('own thing', It);
@@ -210,7 +213,10 @@ begin
   Check('forms: no junk base for loving (lov)', not Has('loving', 'lov') and not Has('loving', 'lovs'));
   Check('find: loving finds a verse with love', FindCount('God so loved the world', Split2('loving'), False, False) = 1);
   Check('find: ran finds a verse with run', FindCount('they run and are not weary', Split2('ran'), False, False) = 1);
-  Check('find: ran does not find "grand"', FindCount('a grand house', Split2('ran'), False, False) = 1);
+  Check('find: ran does not find "grand" (the default is whole words)', FindCount('a grand house', Split2('ran'), False, False) = 0);
+  FindInside := True;
+  Check('find: ran finds "grand" when inside words are asked for', FindCount('a grand house', Split2('ran'), False, False) = 1);
+  FindInside := False;
   Check('find: whole words are exactly the word', FindCount('God so loved the world', Split2('loving'), False, True) = 0);
   Check('find: the short form run is a whole word only', FindCount('a prune tree', Split2('ran'), False, False) = 0);
   Check('find: has finds hath', FindCount('he hath spoken', Split2('has'), False, False) = 1);
@@ -256,7 +262,18 @@ begin
   { in quotes: exactly this (like Google) }
   FuzzyPhrases := False;
   Check('quoted word: only the word', OccQ('Greater love hath no man', '"love"', False, False) and not OccQ('He loved them', '"love"', False, False) and not OccQ('the beloved', '"love"', False, False));
-  Check('unquoted word: other forms and parts of words', OccQ('He loved them', 'love', False, False) and OccQ('the beloved', 'love', False, False));
+  Check('unquoted word: other forms, not parts of words', OccQ('He loved them', 'love', False, False) and not OccQ('the beloved', 'love', False, False));
+  FindInside := True;
+  Check('unquoted word, inside words asked for: other forms and parts of words', OccQ('He loved them', 'love', False, False) and OccQ('the beloved', 'love', False, False));
+  FindInside := False;
+  { the default is as web search: the whole word and its forms }
+  Check('web: ant finds ant and ants', OccQ('the ant is wise', 'ant', False, False) and OccQ('go to the ants', 'ant', False, False));
+  Check('web: ant does not find plant, pleasant, servant', not OccQ('a plant', 'ant', False, False) and not OccQ('pleasant to the eyes', 'ant', False, False) and not OccQ('the servant', 'ant', False, False));
+  Check('web: love finds loves, loved, loving, loveth', OccQ('he loves', 'love', False, False) and OccQ('he loved', 'love', False, False) and OccQ('loving kindness', 'love', False, False) and OccQ('he that loveth', 'love', False, False));
+  Check('web: love does not find beloved', not OccQ('my beloved', 'love', False, False));
+  Check('web: run finds running and ran, not drunken', OccQ('he was running', 'run', False, False) and OccQ('he ran', 'run', False, False) and not OccQ('drunken men', 'run', False, False));
+  Check('web: exact means only the word typed', OccQ('he loved', 'love', False, True) = False and OccQ('he love it', 'love', False, True));
+  FindInside := False;
   Check('quoted word: case does not matter', OccQ('LOVE never fails', '"love"', False, False) and not OccQ('LOVE never fails', '"love"', True, False));
   Check('quoted phrase: whole words', OccQ('Thus saith the LORD, is love', '"is love"', False, False) and not OccQ('this love', '"is love"', False, False));
   Check('quoted phrase with a comma at its end', OccQ('Whoever loves, and trusts', '"loves,"', False, False));

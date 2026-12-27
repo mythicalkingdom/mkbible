@@ -878,7 +878,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
     }
     var scope by remember { mutableIntStateOf(prefs.getInt("searchScope", 0)) }      // 0 whole Bible, 1 OT, 2 NT, 3 this book
     var popular by remember { mutableStateOf(prefs.getBoolean("searchPopular", true)) }   // the well known verses first
-    var flags by remember { mutableIntStateOf(0) }          // Case / Words / Regex start off for every search
+    var flags by remember { mutableIntStateOf(0) }          // all options off (whole words and their forms) for every search
     var error by remember { mutableStateOf<String?>(null) }
     var fetched by remember { mutableStateOf<List<Hit>?>(null) }   // what the engine found, with the options in fetchedWith
     var fetchedWith by remember { mutableIntStateOf(0) }
@@ -900,10 +900,11 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
     var fuzzy by remember { mutableStateOf(false) }          // the phrase in quotes was matched loosely: the list is not narrowed here
     var allTotal by remember { mutableIntStateOf(0) }
     fun allOn() = allBibles && flags and SEARCH_REGEX == 0
-    // The engine is asked for the wide list (any case, parts of words); Case and Words then only mark which of those verses
-    // still match, so turning them on or off changes the list at once.  Regex changes the meaning of the text: a new search.
+    // The engine is asked with the options on screen.  When an option is changed so that the search gets narrower (Inside to Starts
+    // to the default to Exact, Case on), the verses already found are cut here at once, if the engine did not stop at its limit.
+    // Regex changes the meaning of the text: a new search.
     fun usable(): Boolean = fetched != null && (!isCompoundTerm(searched) || fetchedWith == flags) && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() &&
-        (fetchedWith == flags || (!allOn() && !fuzzy && !truncated && (fetchedWith and flags.inv() and SEARCH_NARROW) == 0))
+        (fetchedWith == flags || (!allOn() && !fuzzy && !truncated && narrowsTo(fetchedWith, flags)))
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run++ }
     LaunchedEffect(run) {
         if (run > 0 && query.isNotBlank()) {
@@ -926,7 +927,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                     val q = if (flags and SEARCH_REGEX != 0) query else query.trim()
                     searched = q
                     val sc = scopeCode(scope, curBook, curChap)
-                    var used = flags and SEARCH_REGEX
+                    val used = flags
                     // all the Bibles: the verses found in any of them, once each, with the Bibles that have the words
                     val wantAll = allOn() && strongsNumber(q) == null
                     fetchedAll = allOn()
@@ -962,8 +963,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                             return@withContext
                         }
                     }
-                    var r = bible.search(q, sc, used, SEARCH_MAX)
-                    if (r.size >= SEARCH_MAX && (flags and SEARCH_NARROW) != 0) { used = flags; r = bible.search(q, sc, used, SEARCH_MAX) }
+                    val r = bible.search(q, sc, used, SEARCH_MAX)
                     partial = bible.lastSearchPartial
                     fuzzy = bible.lastSearchFuzzy
                     if (fuzzy) searched = q.replace("\"", " ")
@@ -996,7 +996,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
         val f1 = if (f0 != null && popular && !partial && error == null) rankHits(f0) else f0
         val f = if (f1 != null && f1.any { it.src.isNotEmpty() }) f1.sortedByDescending { it.src.size } else f1      // all Bibles: found in most of them first
         if (f == null) null
-        else if (fetchedWith == flags || error != null || (flags and SEARCH_NARROW) == 0) f
+        else if (fetchedWith == flags || error != null) f
         else {
             val res = searchMatchers(searched, flags)
             if (res.isEmpty()) f
@@ -1004,8 +1004,8 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
             else f.filter { h -> res.all { it.containsMatchIn(h.text) } }
         }
     }
-    val kjvHits: List<Hit> = remember(kjvRaw, flags, popular) {
-        val res = if ((flags and SEARCH_NARROW) != 0) searchMatchers(searched, flags) else emptyList()
+    val kjvHits: List<Hit> = remember(kjvRaw, flags, fetchedWith, popular) {
+        val res = if (fetchedWith != flags) searchMatchers(searched, flags) else emptyList()
         val l = kjvRaw.filter { (t, _) -> res.isEmpty() || res.all { it.containsMatchIn(t) } }.map { it.second }
         if (popular) rankHits(l) else l
     }
@@ -1038,12 +1038,13 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                         else OutlinedButton({ pickScope(i) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(s, maxLines = 1) }
                     }
                 }
-                // Starts and Words exclude each other (Words is the stricter); Case is last: most people do not know what case a translation uses
+                // All off is a web-like search: the whole word and its forms (ant: ant, ants; love: loved, loveth).  Inside words, Starts and
+                // Exact exclude each other; Case is last: most people do not know what case a translation uses
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp).horizontalScroll(rememberScrollState())) {
-                    listOf("Starts" to SEARCH_START, "Words" to SEARCH_WORDS, "Regex" to SEARCH_REGEX, "Case" to SEARCH_CASE).forEach { (n, bit) ->
+                    listOf("Inside words" to SEARCH_INSIDE, "Starts" to SEARCH_START, "Exact" to SEARCH_WORDS, "Regex" to SEARCH_REGEX, "Case" to SEARCH_CASE).forEach { (n, bit) ->
                         androidx.compose.material3.FilterChip(flags and bit != 0, {
-                            flags = (flags xor bit).let { f ->
-                                if (f and bit == 0) f else when (bit) { SEARCH_START -> f and SEARCH_WORDS.inv(); SEARCH_WORDS -> f and SEARCH_START.inv(); else -> f } }
+                            val mode = SEARCH_INSIDE or SEARCH_START or SEARCH_WORDS
+                            flags = if (flags and bit != 0) flags and bit.inv() else if (bit and mode != 0) (flags and mode.inv()) or bit else flags or bit
                         }, { Text(n, maxLines = 1) })
                     }
                     androidx.compose.material3.FilterChip(allBibles, { allBibles = !allBibles; prefs.edit().putBoolean("searchAll", allBibles).apply() }, { Text("All Bibles", maxLines = 1) })
@@ -1069,9 +1070,11 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                         TextButton({ showKjv = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                             Text("${kjvHits.size} verses of the ${kjv.name} have all the words: show them in ${bible.name}", fontSize = 14.sp) }
                     val wide = fetched
-                    if (!viaKjv && wide != null && (fetchedWith and SEARCH_NARROW) == 0 && (flags and SEARCH_NARROW) != 0 && wide.size > h.size) {
-                        val off = listOfNotNull("Starts".takeIf { flags and SEARCH_START != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 }).joinToString(" and ")
-                        Text("${wide.size - h.size} more verses with $off off", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!viaKjv && wide != null && fetchedWith != flags && wide.size > h.size) {
+                        val was = listOfNotNull(
+                            when (modeRank(fetchedWith)) { 3 -> "Inside words"; 2 -> "Starts"; 1 -> "whole words"; else -> null }.takeIf { modeRank(fetchedWith) > modeRank(flags) },
+                            "Case off".takeIf { (fetchedWith and SEARCH_CASE) == 0 && (flags and SEARCH_CASE) != 0 }).joinToString(" and ")
+                        Text("${wide.size - h.size} more verses with $was", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!viaKjv && topicN == 0 && didYouMean.isNotEmpty() && (h.isEmpty() || partial)) {
                         Text("Did you mean", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1088,12 +1091,13 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (h.isEmpty() && query.isNotBlank()) {
                         val tips = buildList {
-                            val on = listOfNotNull("Starts".takeIf { flags and SEARCH_START != 0 }, "Words".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 })
+                            val on = listOfNotNull("Exact".takeIf { flags and SEARCH_WORDS != 0 }, "Case".takeIf { flags and SEARCH_CASE != 0 })
                             if (flags and SEARCH_REGEX != 0) add("Check the pattern: a bracket or backslash that is not closed matches nothing.")
                             else {
-                                if (on.isNotEmpty()) add("Turn off ${on.joinToString(" and ")}: they only allow the exact words.")
+                                if (on.isNotEmpty()) add("Turn off ${on.joinToString(" and ")}: they only allow the words as typed.")
+                                if (flags and (SEARCH_INSIDE or SEARCH_START) == 0) add("A word is found as a whole word and in its other forms: Inside words also finds it inside other words (merc: mercy), or type merc*.")
                                 if (scope != 0 || inFilters(query).isNotEmpty()) add("Search the whole Bible: only part of it is searched now.")
-                                add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try a shorter part of the word (merc finds mercy).")
+                                add(if (query.trim().contains(' ')) "Try fewer or different words: a verse has to have all of them." else "Try a shorter word, or a part of it with a star: merc* finds mercy and merciful.")
                                 add("The words may differ in this Bible: try another one, or a subject (anxiety), a Strong's number (G26) or a place (John 3:16).")
                             }
                         }

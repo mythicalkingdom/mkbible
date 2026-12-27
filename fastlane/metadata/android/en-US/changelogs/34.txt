@@ -1,0 +1,1 @@
+Search is more like a web search: a word is found as a whole word and in its other forms (ant: ant, ants; love: loved, loveth), not inside other words. New chips: Inside words (the old way, ant finds plant), Starts and Exact. Also in the desktop reader, web and text reader.

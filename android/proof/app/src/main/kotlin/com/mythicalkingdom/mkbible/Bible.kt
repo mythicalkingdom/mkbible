@@ -44,7 +44,7 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
 
     @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap, commentary)
 
-    /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_START, SEARCH_REGEX.  A bad regular expression throws. */
+    /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_START, SEARCH_INSIDE, SEARCH_REGEX.  A bad regular expression throws. */
     /** True when the last [search] found no verse with all the words and lists the verses with some of them. */
     @Volatile var lastSearchPartial = false
     /** True when the last [search] had a phrase in quotes that no verse has as typed: these have its words close together, in order. */
@@ -237,7 +237,17 @@ const val SEARCH_CASE = 1
 const val SEARCH_WORDS = 2
 const val SEARCH_REGEX = 4
 const val SEARCH_START = 8                  // words that start with the text: own finds own, owns, owner, not down
-const val SEARCH_NARROW = SEARCH_CASE or SEARCH_WORDS or SEARCH_START   // the options that only narrow a list found without them
+const val SEARCH_INSIDE = 16                // the letters inside other words count: ant finds plant, servant (without Inside, Starts and Words: the whole word and its forms)
+const val SEARCH_NARROW = SEARCH_CASE or SEARCH_WORDS or SEARCH_START or SEARCH_INSIDE   // the options that are not the default search
+
+/** how wide a search is: Inside finds the most, then Starts, then the default (whole words and their forms), then Words (exactly the word) */
+fun modeRank(f: Int) = when { f and SEARCH_INSIDE != 0 -> 3; f and SEARCH_START != 0 -> 2; f and SEARCH_WORDS != 0 -> 0; else -> 1 }
+
+/** whether the verses found with `from` include every verse of a search with `to`, so that `to` can be cut from them here */
+fun narrowsTo(from: Int, to: Int): Boolean =
+    from == to || ((from and SEARCH_REGEX) == (to and SEARCH_REGEX) &&
+        (if (from and SEARCH_REGEX != 0) (from and (SEARCH_WORDS or SEARCH_START or SEARCH_INSIDE)) == (to and (SEARCH_WORDS or SEARCH_START or SEARCH_INSIDE)) else modeRank(from) >= modeRank(to)) &&
+        ((from and SEARCH_CASE) == 0 || (to and SEARCH_CASE) != 0))
 private val searchLock = Any()
 
 /** The atoms of a search text: runs without blanks or brackets (a quoted part may have them), and each bracket (the same as mkbibfind.pas NextAtom). */
@@ -364,8 +374,13 @@ fun itemPattern(item: String, flags: Int): String {
         return (if (t.first().isLetterOrDigit()) "\\b" else "") + Regex.escape(t) + (if (t.last().isLetterOrDigit()) "\\b" else "")
     }
     val esc = Regex.escape(item)
-    if (flags and SEARCH_WORDS != 0 || ' ' in item) return esc
+    // the default (none of Words, Starts, Inside): the whole word, and its other forms as whole words
+    val word = flags and (SEARCH_WORDS or SEARCH_START or SEARCH_INSIDE) == 0
+    fun wb(t: String, p: String) = (if (t.first().isLetterOrDigit()) "\\b" else "") + p + (if (t.last().isLetterOrDigit()) "\\b" else "")
+    if (flags and SEARCH_WORDS != 0) return esc
+    if (' ' in item) return if (word) wb(item, esc) else esc
     val forms = formCache.getOrPut(item) { Native.forms(item).lines().firstOrNull()?.split('\t')?.drop(1)?.filter { it.isNotBlank() } ?: emptyList() }
+    if (word) return wb(item, "(?:" + esc + forms.joinToString("") { "|" + Regex.escape(it) } + ")")
     if (forms.isEmpty()) return esc
     return "(?:" + esc + forms.joinToString("") { "|" + if (it.length < 4) "\\b" + Regex.escape(it) + "\\b" else Regex.escape(it) } + ")"
 }
