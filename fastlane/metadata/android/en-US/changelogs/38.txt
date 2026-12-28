@@ -1,0 +1,1 @@
+New: an x in the search box clears the search text (desktop and Android). Handouts name the Bible by its short name, e.g. WEBU. Also from 0.4.32: cross references of a verse from the Treasury of Scripture Knowledge, and PDF or Markdown handouts of your bookmarks, highlights and notes.

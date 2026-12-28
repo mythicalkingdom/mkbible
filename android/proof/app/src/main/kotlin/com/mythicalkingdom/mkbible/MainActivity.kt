@@ -1123,6 +1123,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
             Column(Modifier.systemBarsPadding().imePadding().padding(16.dp)) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Search") },
                     singleLine = true,
+                    trailingIcon = { if (query.isNotEmpty()) TextButton({ query = ""; focus.requestFocus() }) { Text("✕") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         if (within && fetched != null && query.isNotBlank() && flags and SEARCH_REGEX == 0 && hits?.isNotEmpty() == true) refined = refined + query.trim()

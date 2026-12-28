@@ -100,6 +100,7 @@ type
     DownX, DownY: Integer;
     SearchBox: TPanel;
     SearchEd: TEdit;
+    SearchClear: TLabel;
     TitleLbl: TLabel;
     Pop: TPopupMenu;
     Mods: TModEntries;
@@ -200,6 +201,7 @@ type
     procedure ShowRecent;
     procedure RecentClick(Sender: TObject);
     procedure SearchChange(Sender: TObject);
+    procedure SearchClearClick(Sender: TObject);
     procedure SearchBoxDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure StrongsSearch(const Term, Num: String);
     procedure StrongFind(const Num: String);
@@ -621,6 +623,17 @@ begin
   SearchEd.OnEnter := @SearchEnter;
   SearchEd.OnChange := @SearchChange;
   SearchBox.OnMouseDown := @SearchBoxDown;
+  SearchClear := TLabel.Create(Self);
+  SearchClear.Parent := SearchBox;
+  SearchClear.AutoSize := False;
+  SearchClear.Alignment := taCenter;
+  SearchClear.Layout := tlCenter;
+  SearchClear.Caption := '×';
+  SearchClear.Cursor := crHandPoint;
+  SearchClear.Hint := 'Clear the search text';
+  SearchClear.ShowHint := True;
+  SearchClear.Visible := False;
+  SearchClear.OnClick := @SearchClearClick;
   SearchEd.OnExit := @SearchExit;
   SearchEd.OnKeyDown := @SearchKey;
   Pop := TPopupMenu.Create(Self);
@@ -647,6 +660,8 @@ begin
   Top_.Color := Theme.Bg;
   SearchBox.Color := Theme.Panel;
   SearchEd.Color := Theme.Panel;
+  SearchClear.Font.Color := Theme.Muted;
+  SearchClear.Font.Size := 13;
   if Hinting then begin SearchEd.Text := SearchHint; SearchEd.Font.Color := Theme.Muted; end else SearchEd.Font.Color := Theme.Text;
   SearchEd.Font.Name := SansName;
   SearchEd.Font.Size := 11;
@@ -681,7 +696,8 @@ begin
   X := X - S_(4) - BtnSmaller.Width; BtnSmaller.SetBounds(X, Y, BtnSmaller.Width, H);
   X := X - S_(8) - BtnCopy.Width; BtnCopy.SetBounds(X, Y, BtnCopy.Width, H);
   X := X - S_(12) - SearchBox.Width; SearchBox.SetBounds(X, Y, SearchBox.Width, H);
-  SearchEd.SetBounds(S_(14), (H - SearchEd.Height) div 2, SearchBox.Width - S_(28), SearchEd.Height);
+  SearchEd.SetBounds(S_(14), (H - SearchEd.Height) div 2, SearchBox.Width - S_(28) - S_(18), SearchEd.Height);
+  SearchClear.SetBounds(SearchBox.Width - S_(30), 0, S_(28), H);
   LayoutRuns;
   Redraw;
 end;
@@ -2399,6 +2415,16 @@ end;
 procedure TMainForm.SearchChange(Sender: TObject);
 begin
   if (not Hinting) and (SearchEd.Text <> '') then CloseFlatPopups;
+  SearchClear.Visible := (not Hinting) and (SearchEd.Text <> '');
+end;
+
+{ the x in the search box: empty the text and stay in the box to type again }
+procedure TMainForm.SearchClearClick(Sender: TObject);
+begin
+  if Hinting then Exit;
+  SearchEd.Text := '';
+  if SearchEd.CanFocus then SearchEd.SetFocus;
+  ShowRecent;
 end;
 
 procedure TMainForm.SearchBoxDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
