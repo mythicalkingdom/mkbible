@@ -17,6 +17,7 @@ type
     Title: String;            { the heading; '' = Bookmarks and notes }
     WithText: Boolean;        { the words of each verse, from the Bible, under its reference }
     Letter: Boolean;          { PDF: US Letter paper, else A4 }
+    Source: String;           { the name of the Bible to put in the heading; '' = the module's own short name }
   end;
 
 function DefaultExportOpts: TExportOpts;
@@ -54,6 +55,12 @@ begin
   Result.Title := '';
   Result.WithText := True;
   Result.Letter := False;
+  Result.Source := '';
+end;
+
+function SourceName(B: AbsBibPtr; const O: TExportOpts): String;
+begin
+  if O.Source <> '' then Result := O.Source else Result := B^.GetName;
 end;
 
 function LetterPaperHere: Boolean;
@@ -152,7 +159,7 @@ var
 begin
   L := Entries(B, L0, O.WithText);
   Result := '# ' + HeadingOf(O) + LineEnding + LineEnding +
-    '*' + Plural(Length(L), 'verse', 'verses') + ', ' + B^.GetName + ', ' + FormatDateTime('yyyy-mm-dd', Now) + '*' + LineEnding;
+    '*' + Plural(Length(L), 'verse', 'verses') + ', ' + SourceName(B, O) + ', ' + FormatDateTime('yyyy-mm-dd', Now) + '*' + LineEnding;
   Last := #1;
   for i := 0 to High(L) do
   begin
@@ -510,7 +517,7 @@ begin
   L := Entries(B, L0, O.WithText);
   W := TPdfWriter.Create(HeadingOf(O), O.Letter);
   try
-    W.Heading(HeadingOf(O), Plural(Length(L), 'verse', 'verses') + '  ·  ' + B^.GetName + '  ·  ' + FormatDateTime('yyyy-mm-dd', Now));
+    W.Heading(HeadingOf(O), Plural(Length(L), 'verse', 'verses') + '  ·  ' + SourceName(B, O) + '  ·  ' + FormatDateTime('yyyy-mm-dd', Now));
     Last := #1;
     for i := 0 to High(L) do
     begin

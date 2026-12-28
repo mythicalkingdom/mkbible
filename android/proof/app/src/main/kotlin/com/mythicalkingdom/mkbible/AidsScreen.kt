@@ -179,7 +179,7 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
                 dir.listFiles()?.forEach { it.delete() }
                 val name = title.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "-").ifBlank { "mkbible-notes" } + if (pdf) ".pdf" else ".md"
                 val f = File(dir, name)
-                val err = try { Native.handout(bible.handle, data, title.trim(), withText, pdf, letter, f.absolutePath) } catch (e: Throwable) { "!" + e.message }
+                val err = try { Native.handout(bible.handle, data, title.trim(), bible.name, withText, pdf, letter, f.absolutePath) } catch (e: Throwable) { "!" + e.message }
                 handoutOpen = false
                 if (err.startsWith("!")) message = "The handout could not be made: ${err.drop(1)}" else handoutFile = f to pdf
             }) { Text("Make it") } },

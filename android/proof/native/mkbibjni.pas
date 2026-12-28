@@ -357,7 +357,7 @@ end;
 { the handout of the notes (mkbibexport): Data has a line for each verse, osis TAB chapter TAB verse TAB bookmark (0/1) TAB colour TAB tags TAB note
   (\\ for a backslash, \t for a tab, \n for a line break), in the order to print; the file is written to OutPath, PDF or Markdown.
   The answer is empty, or ! and what went wrong. }
-function HandoutJ(Env: PJNIEnv; Cls: jclass; H: jlong; Data, Title: jstring; WithText, AsPdf, Letter: jboolean; OutPath: jstring): jstring; cdecl;
+function HandoutJ(Env: PJNIEnv; Cls: jclass; H: jlong; Data, Title, Source: jstring; WithText, AsPdf, Letter: jboolean; OutPath: jstring): jstring; cdecl;
 var
   L: TAidList;
   Lines: TStringList;
@@ -408,7 +408,7 @@ begin
       Lines.Free;
     end;
     O := DefaultExportOpts;
-    O.Title := JStr(Env, Title); O.WithText := WithText <> 0; O.Letter := Letter <> 0;
+    O.Title := JStr(Env, Title); O.Source := JStr(Env, Source); O.WithText := WithText <> 0; O.Letter := Letter <> 0;
     Path := JStr(Env, OutPath);
     if AsPdf <> 0 then
     begin
