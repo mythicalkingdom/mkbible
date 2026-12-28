@@ -62,6 +62,7 @@ check: build/mkbiblet
 	tools/regress.sh
 	tools/test-find.sh
 	tools/test-core.sh
+	tools/test-rank.sh --min-top3 85
 
 # Windows, cross-compiled on Linux (see tools/cross-win64.sh): the programs (win) and the installer built under wine (installer)
 win:

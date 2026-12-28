@@ -21,7 +21,7 @@ type
     Max: Integer;             { most hits returned }
     Topics: Boolean;          { when the words are a subject (anxiety): the verses about it first (mkbibtopics) }
     Any: Boolean;             { a verse with any of the words is a hit (not only the ones with all of them) }
-    Popular: Boolean;         { the well known verses first (mkbibpopular), then shorter verses: all the hits are found, then ordered, then cut at Max }
+    Popular: Boolean;         { the best matches first (see RankHitsBy; Bible order when off): all the hits are found, then ordered, then cut at Max }
   end;
 
   TSearchHit = record
@@ -78,6 +78,11 @@ function ReferenceTerm(B: AbsBibPtr; const Term: String; out R: BibRef): Boolean
 { the hits in the order of popularity (well known verses first, in the order of the list; then the others, shorter first, then
   in Bible order); verses that were found with some of the words only are not ordered like this }
 procedure RankHits(var Hits: TSearchHits);
+{ the best match first: Hits ordered for the words of Term, as a search with O.Popular does it.  Tiers: the words as typed (one word as
+  typed, or the words next to each other in order), the words close together (within 5), the other verses with all of them; inside a
+  tier the well known verses first (mkbibpopular), then the verses in which the words are most of the text (shorter verses and more
+  of the words); then Bible order. }
+procedure RankHitsBy(var Hits: TSearchHits; const Term: String; const O: TSearchOpts);
 
 { the verses of B that have Term }
 procedure SearchBible(B: AbsBibPtr; const Term: String; const O: TSearchOpts; out R: TSearchResult);
@@ -388,14 +393,15 @@ begin
   end;
 end;
 
-procedure RankHits(var Hits: TSearchHits);
+procedure RankCore(var Hits: TSearchHits; const Tier, Dens: array of Integer);
 var
-  Key1, Key2, Idx, Tmp: array of Integer;
+  Key0, Key1, Key2, Idx, Tmp: array of Integer;
   N, i, W, Lo, Mid, Hi, a, b, k: Integer;
   Out: TSearchHits;
 
   function Before(x, y: Integer): Boolean;     { is hit x before hit y }
   begin
+    if Key0[x] <> Key0[y] then Exit(Key0[x] < Key0[y]);
     if Key1[x] <> Key1[y] then Exit(Key1[x] < Key1[y]);
     if Key2[x] <> Key2[y] then Exit(Key2[x] < Key2[y]);
     Result := x < y;
@@ -404,11 +410,17 @@ var
 begin
   N := Length(Hits);
   if N < 2 then Exit;
-  SetLength(Key1, N); SetLength(Key2, N); SetLength(Idx, N); SetLength(Tmp, N);
+  SetLength(Key0, N); SetLength(Key1, N); SetLength(Key2, N); SetLength(Idx, N); SetLength(Tmp, N);
   for i := 0 to N - 1 do
   begin
+    if Length(Tier) = N then Key0[i] := Tier[i] else Key0[i] := 0;
     Key1[i] := PopularRank(Hits[i].B, Hits[i].C, Hits[i].V);
-    if Key1[i] = 0 then begin Key1[i] := MaxInt; Key2[i] := Length(Hits[i].Txt); end else Key2[i] := 0;
+    if Key1[i] = 0 then
+    begin
+      Key1[i] := MaxInt;
+      if Length(Dens) = N then Key2[i] := -Dens[i] else Key2[i] := Length(Hits[i].Txt);
+    end
+    else Key2[i] := 0;
     Idx[i] := i;
   end;
   W := 1;                                          { bottom up merge sort }
@@ -432,6 +444,77 @@ begin
   SetLength(Out, N);
   for i := 0 to N - 1 do Out[i] := Hits[Idx[i]];
   Hits := Out;
+end;
+
+procedure RankHits(var Hits: TSearchHits);
+var None: array of Integer;
+begin
+  SetLength(None, 0);
+  RankCore(Hits, None, None);
+end;
+
+{ the tier (0 best) and the density of one verse for one alternative (words and phrases, no OR) of a search }
+procedure ScoreOne(const S: String; const It: TFindItems; const O: TSearchOpts; out Tier, Dens: Integer);
+var
+  i, n, Words: Integer;
+  AllExact: Boolean;
+  Phrase: String;
+  Spans: TFindSpans;
+begin
+  n := Length(It);
+  Tier := 2; Dens := 0;
+  if n = 0 then Exit;
+  AllExact := True;
+  for i := 0 to n - 1 do
+    if not Occurs(S, It[i], O.CaseSens, True, False) then begin AllExact := False; Break; end;
+  if n = 1 then
+  begin
+    if AllExact then Tier := 0 else Tier := 1;
+  end
+  else
+  begin
+    Phrase := ExactMark;
+    for i := 0 to n - 1 do begin if i > 0 then Phrase := Phrase + ' '; Phrase := Phrase + ItemText(It[i]); end;
+    if AllExact and Occurs(S, Phrase, O.CaseSens, True, False) then Tier := 0
+    else if NearMatch(S, It, 5, O.CaseSens, O.Whole, O.Starts) then Tier := 1
+    else Tier := 2;
+  end;
+  Words := 1;
+  for i := 1 to Length(S) do if S[i] = ' ' then Inc(Words);
+  if FindMarks(S, It, O.CaseSens, O.Whole, Spans, O.Starts) then Dens := Length(Spans) * 1000 div Words;
+end;
+
+procedure RankHitsBy(var Hits: TSearchHits; const Term: String; const O: TSearchOpts);
+var
+  Rest: String;
+  Specs, Alts, It: TFindItems;
+  Tier, Dens: array of Integer;
+  i, j, t, d: Integer;
+  SaveNear: Integer;
+  SaveEx: TFindItems;
+  Ok: Boolean;
+begin
+  if Length(Hits) < 2 then Exit;
+  if O.Regex then begin RankHits(Hits); Exit; end;
+  SaveNear := NearDist; SaveEx := ExcludeItems;
+  try
+    if not ExtractInFilters(Term, Rest, Specs) then Rest := Term;
+    if not ExpandFindTerm(Rest, Alts) then begin SetLength(Alts, 1); Alts[0] := Rest; end;
+    SetLength(Tier, Length(Hits)); SetLength(Dens, Length(Hits));
+    for i := 0 to High(Hits) do begin Tier[i] := 3; Dens[i] := 0; end;
+    for j := 0 to High(Alts) do
+    begin
+      SplitFindTerm(Alts[j], It);
+      for i := 0 to High(Hits) do
+      begin
+        ScoreOne(Hits[i].Txt, It, O, t, d);
+        if (t < Tier[i]) or ((t = Tier[i]) and (d > Dens[i])) then begin Tier[i] := t; Dens[i] := d; end;
+      end;
+    end;
+  finally
+    NearDist := SaveNear; ExcludeItems := SaveEx;
+  end;
+  RankCore(Hits, Tier, Dens);
 end;
 
 var Items_: String;
@@ -615,7 +698,7 @@ begin
     else
     begin
       ScanAlts(B, Src, Alts, P, R);
-      if O.Popular and (Length(R.Hits) > 1) then RankHits(R.Hits);
+      if O.Popular and (Length(R.Hits) > 1) then RankHitsBy(R.Hits, Term, O);
       if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
     end;
     Exit;
@@ -639,7 +722,7 @@ begin
     SetLength(Alts, 1); Alts[0] := Term;
     if P.Max < 1 then P.Max := 50;
     ScanAlts(B, Src, Alts, P, R);
-    if O.Popular and (Length(R.Hits) > 1) then RankHits(R.Hits);
+    if O.Popular and (Length(R.Hits) > 1) then RankHitsBy(R.Hits, Term, O);
     if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
     Exit;
   end;
@@ -655,7 +738,7 @@ begin
     end;
     if (Length(R2.Hits) > 0) and not R2.AnyWord then begin R := R2; R.Fuzzy := True; end;
   end;
-  if O.Popular and not R.AnyWord and (Length(R.Hits) > 1) then RankHits(R.Hits);
+  if O.Popular and not R.AnyWord and (Length(R.Hits) > 1) then RankHitsBy(R.Hits, Term, O);
   if O.Popular and (Length(R.Hits) > Want) then begin SetLength(R.Hits, Want); R.Truncated := True; end;
 end;
 

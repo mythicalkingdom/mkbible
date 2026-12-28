@@ -237,6 +237,7 @@ const val SEARCH_CASE = 1
 const val SEARCH_WORDS = 2
 const val SEARCH_REGEX = 4
 const val SEARCH_START = 8                  // words that start with the text: own finds own, owns, owner, not down
+const val SEARCH_BEST = 32                  // the engine puts the best matches first (tiers, density, the well known verses); not an option of the search, so not in SEARCH_NARROW
 const val SEARCH_INSIDE = 16                // the letters inside other words count: ant finds plant, servant (without Inside, Starts and Words: the whole word and its forms)
 const val SEARCH_NARROW = SEARCH_CASE or SEARCH_WORDS or SEARCH_START or SEARCH_INSIDE   // the options that are not the default search
 

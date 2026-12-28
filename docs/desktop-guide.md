@@ -134,7 +134,7 @@ MKBible searches the way Google does. You do not have to learn anything for ordi
 
 | Chip | What it does |
 |---|---|
-| **Well known first** | the best known verses come first, then the shortest. Turn it off for Bible order |
+| **Best match first** | the verses that have your words as typed (a phrase, next to each other) come first, then those that have them close together, then the rest; inside each group the well known verses, then the ones where the words are most of the verse. On by default; turn it off for Bible order |
 | **All Bibles** | searches every installed Bible at once; each verse lists the Bibles that have the words, and the text shown is the one you have open |
 | **Within results** | the next search looks only in the verses already found, so you can narrow a search step by step |
 | **Inside words** | the letters may be inside other words too (*ant* finds plant, pleasant, servant). With the chips off, a word is found as a *whole word* and in its *other forms*: *ant* finds ant and ants; *love* finds love, loves, loved, loving and loveth, but not beloved |

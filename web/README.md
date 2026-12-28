@@ -72,7 +72,7 @@ Limits (in the configuration) keep a request cheap: `max_verses` per answer (a l
 | `q` | words, `"quoted phrases"` (up to eight), `-left out`, `lov*`, `NEAR` (see above) |
 | `mode` | `all` (default), `any` (at least one of the words) or `regex` (`q` is a regular expression; only when `search_regex = 1`) |
 | `words`, `starts`, `inside`, `case` | `words=1` exactly the word typed (no other forms), `starts=1` words that begin with the typed word, `inside=1` the letters may be inside other words too (`ant` finds plant), `case=1` match the case; none of the first three: the whole word and its forms |
-| `popular`, `topic` | `popular=1` puts the well known verses first (then shorter verses); `topic=1` for a subject like `anxiety` puts the verses about it first (`topic` in the answer) |
+| `order`, `topic` | the best matches come first (the words as typed, then close together, then the rest; the well known and the shorter verses first inside each); `order=bible` gives Bible order (`popular=0` does too); `topic=1` for a subject like `anxiety` puts the verses about it first (`topic` in the answer) |
 | `scope`, `book`, `booknr` | `scope=ot` or `nt`; or `book=john` for one book, or `booknr=43` (1 Genesis ... 66 Revelation, the same in every module); default the whole Bible |
 | `limit`, `offset` | a page of hits: `limit` (default 25, at most `max_results`) and where to start; `total` in the answer is the number of all hits |
 | `format` | `json` (default; each hit has `ref`, `book`, `bookNr`, `chapter`, `verse`, `text` and `html` with the hits in `<mark class="mkb-mark">`), `html` (`<p class="mkb-hit">` per verse in a `mkb-results` element) or `text` |

@@ -882,6 +882,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
     var error by remember { mutableStateOf<String?>(null) }
     var fetched by remember { mutableStateOf<List<Hit>?>(null) }   // what the engine found, with the options in fetchedWith
     var fetchedWith by remember { mutableIntStateOf(0) }
+    var fetchedBest by remember { mutableStateOf(true) }   // the engine put the best matches first (SEARCH_BEST)
     var truncated by remember { mutableStateOf(false) }     // the engine stopped at its limit, so a narrower list cannot be cut from it
     var partial by remember { mutableStateOf(false) }       // no verse has all the words: these have some of them
     var topicName by remember { mutableStateOf<String?>(null) }      // the search is a subject (Anxiety): topicHits are the verses about it
@@ -903,7 +904,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
     // The engine is asked with the options on screen.  When an option is changed so that the search gets narrower (Inside to Starts
     // to the default to Exact, Case on), the verses already found are cut here at once, if the engine did not stop at its limit.
     // Regex changes the meaning of the text: a new search.
-    fun usable(): Boolean = fetched != null && (!isCompoundTerm(searched) || fetchedWith == flags) && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() &&
+    fun usable(): Boolean = fetched != null && (!isCompoundTerm(searched) || fetchedWith == flags) && (fetchedWith and SEARCH_REGEX) == (flags and SEARCH_REGEX) && fetchedAll == allOn() && fetchedBest == (popular && flags and SEARCH_REGEX == 0) &&
         (fetchedWith == flags || (!allOn() && !fuzzy && !truncated && narrowsTo(fetchedWith, flags)))
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run++ }
     LaunchedEffect(run) {
@@ -934,15 +935,16 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                     if (wantAll) {
                         val src = LinkedHashMap<Triple<Int, Int, Int>, MutableList<String>>()
                         val txt = HashMap<Triple<Int, Int, Int>, String>()
+                        val pos = HashMap<Triple<Int, Int, Int>, Int>()
                         val list = listOf(curName to bible) + otherBibles()
                         allTotal = list.size
                         val ob = if (scope == 3 || scope == 10) bible.books.getOrNull(curBook - 1)?.osis else null
                         for ((nm, b) in list) {
                             val kb = if (b === bible) curBook else if (ob != null) b.books.indexOfFirst { it.osis == ob } + 1 else 0
                             if ((scope == 3 || scope == 10) && kb == 0) continue
-                            val br = try { b.search(q, scopeCode(scope, kb, curChap), flags, SEARCH_MAX) } catch (e: Exception) { emptyList() }
+                            val br = try { b.search(q, scopeCode(scope, kb, curChap), if (popular) flags or SEARCH_BEST else flags, SEARCH_MAX) } catch (e: Exception) { emptyList() }
                             if (b.lastSearchPartial) continue
-                            for (k in br) {
+                            for ((pi, k) in br.withIndex()) {
                                 val bk = if (b === bible) k.book else bible.books.indexOfFirst { it.osis == b.books.getOrNull(k.book - 1)?.osis } + 1
                                 if (bk == 0) continue
                                 val key = Triple(bk, k.chapter, k.verse)
@@ -952,6 +954,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                                     txt[key] = t
                                 }
                                 src.getOrPut(key) { mutableListOf() }.add(nm)
+                                pos[key] = minOf(pos[key] ?: Int.MAX_VALUE, pi)          // the place in the best order of the Bible that ranks it best
                             }
                         }
                         if (src.isNotEmpty()) {
@@ -959,11 +962,13 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                             fuzzy = false
                             truncated = false
                             fetchedWith = flags
-                            fetched = src.map { (k, v) -> Hit(k.first, k.second, k.third, txt[k]!!, v) }
+                            fetchedBest = popular
+                            fetched = src.map { (k, v) -> Hit(k.first, k.second, k.third, txt[k]!!, v) }.let { l -> if (popular) l.sortedBy { pos[Triple(it.book, it.chapter, it.verse)] ?: Int.MAX_VALUE } else l }
                             return@withContext
                         }
                     }
-                    val r = bible.search(q, sc, used, SEARCH_MAX)
+                    fetchedBest = popular && flags and SEARCH_REGEX == 0
+                    val r = bible.search(q, sc, if (fetchedBest) used or SEARCH_BEST else used, SEARCH_MAX)
                     partial = bible.lastSearchPartial
                     fuzzy = bible.lastSearchFuzzy
                     if (fuzzy) searched = q.replace("\"", " ")
@@ -990,10 +995,10 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
             } catch (e: IllegalArgumentException) { error = "Not a valid expression: ${e.message}"; fetched = emptyList(); fetchedWith = flags; truncated = false }
         }
     }
-    LaunchedEffect(flags, allBibles) { if (run > 0 && query.isNotBlank() && fetched != null && !usable()) run++ }
+    LaunchedEffect(flags, allBibles, popular) { if (run > 0 && query.isNotBlank() && fetched != null && !usable()) run++ }
     val hits: List<Hit>? = remember(fetched, fetchedWith, flags, partial, error, popular, allBibles) {
         val f0 = fetched
-        val f1 = if (f0 != null && popular && !partial && error == null) rankHits(f0) else f0
+        val f1 = f0            // already in the order asked for: the engine ranks (SEARCH_BEST)
         val f = if (f1 != null && f1.any { it.src.isNotEmpty() }) f1.sortedByDescending { it.src.size } else f1      // all Bibles: found in most of them first
         if (f == null) null
         else if (fetchedWith == flags || error != null) f
@@ -1062,7 +1067,7 @@ fun SearchScreen(bible: Bible, kjv: Bible?, curBook: Int, curChap: Int, prefs: S
                         Text("${h.size}${if (!viaKjv && truncated && fetchedWith == flags && h.size >= SEARCH_MAX) "+" else ""} verses", Modifier.weight(1f))
                         if (h.size > 1 && !(partial && !viaKjv))
                             TextButton({ popular = !popular; prefs.edit().putBoolean("searchPopular", popular).apply() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                                Text(if (popular) "Well known first ✓" else "Bible order", fontSize = 14.sp) }
+                                Text(if (popular) "Best match first ✓" else "Bible order", fontSize = 14.sp) }
                     }
                     if (viaKjv && kjv != null) Text("${bible.name} has no verse with ${if (partial) "all of " else ""}these words, but the ${kjv.name} does: these verses of the ${kjv.name} are shown here in ${bible.name}.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

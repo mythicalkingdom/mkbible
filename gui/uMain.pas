@@ -123,7 +123,7 @@ type
     HitSuggest: TSuggestions;     { "did you mean": other searches, shown above the hits when nothing (or not everything) was found }
     Vocab: TVocab;                { the words of the open module, for HitSuggest }
     VocabSpec: String;
-    SrchPopular: Boolean;           { well known verses first }
+    SrchPopular: Boolean;           { the best matches first (tiers, density, the well known verses), else Bible order }
     SrchAll: Boolean;               { search all the Bibles that are installed, not only the open one }
     HitAllN: Integer;               { how many Bibles the last search of all of them looked in }
     HitTopic: String;               { the search was a subject (Anxiety): the first HitTopicN hits are about it }
@@ -954,7 +954,7 @@ begin
   Bitmap.FontStyle := [];
   SetLength(ChipRects, 0); SetLength(ChipIds, 0);
   X := S_(10);
-  Chip(30, 'Well known first', SrchPopular);
+  Chip(30, 'Best match first', SrchPopular);
   Chip(31, 'All Bibles', SrchAll);
   Chip(32, 'Within results', SrchWithin);
   X := X + S_(8);
@@ -2807,7 +2807,7 @@ begin
       Hits[J].B := CoreR.Hits[J].B; Hits[J].C := CoreR.Hits[J].C; Hits[J].V := CoreR.Hits[J].V; Hits[J].Txt := CoreR.Hits[J].Txt; Hits[J].Src := '';
       end;
     HitFuzzy := False;
-    if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'well known verses first', 'Bible order');
+    if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'best matches first', 'Bible order');
     SetLength(HitSuggest, 0);
     if Length(Hits) = 0 then MakeSuggestions(Term);
     ShowHits;
@@ -2917,7 +2917,7 @@ begin
     FuzzyPhrases := SrchFuzzy;
     if HitFuzzy and (Length(Hits) > 0) then HitInfo := HitInfo + ', the words of the phrase in order';
     RankHitList;
-    if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'well known verses first', 'Bible order');
+    if Length(Hits) > 1 then HitInfo := HitInfo + IfThen(HitInfo <> '', ', ', '') + IfThen(SrchPopular, 'best matches first', 'Bible order');
     AddTopicHits(Term, B1, B2, Multi and (Length(Hits) = 0) and (Length(AnyHits) > 0));
     if HitTopic <> '' then SetLength(AnyHits, 0);
     { no verse has all the words: the verses with any of them, those with most of the words first }
@@ -2954,7 +2954,7 @@ begin
   if Pane.CanFocus then Pane.SetFocus;
 end;
 
-{ how many hits are collected: with the well known verses first, all of them (up to a few thousand) are found, ordered, and then cut to 400 }
+{ how many hits are collected: with the best matches first, all of them (up to a few thousand) are found, ordered, and then cut to 400 }
 function TMainForm.HitCap: Integer;
 begin
   if SrchPopular then Result := 4000 else Result := 400;
@@ -3662,7 +3662,7 @@ begin
        AddC((SrchFlags and 1) <> 0, 'Match case', cmCase);
        AddC((SrchFlags and 4) <> 0, 'Regular expression', cmRegex);
        Add('', '', 0);
-       AddC(SrchPopular, 'Well known verses first', cmPopular);
+       AddC(SrchPopular, 'Best match first', cmPopular);
        AddC(SrchAll, 'Search all Bibles', cmAll);
        end;
     3: begin

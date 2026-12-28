@@ -138,7 +138,7 @@ MKBible Web. Type what you remember; add the signs below when you want to be exa
 * Use capital letters for `OR`, `AND` and `NEAR` (*or* and *near* are words of the Bible); in quotes they are plain words.
 * The scope chips (Bible, OT, NT, This book, Law, History, Wisdom, Prophets, Gospels, Letters, This chapter) **write the
   `in:` into the search box** when you click them, so you learn the words as you use the buttons. What you type wins.
-* More chips: *Well known first* (the best known verses first, then the shortest; switch off for Bible order), *All Bibles* (every installed
+* More chips: *Best match first* (the verses with your words as typed first, then the words close together, then the rest; the well known verses and the shorter verses first inside each group; on by default, switch off for Bible order), *All Bibles* (every installed
   Bible at once, each verse listing the Bibles that have it), *Within results* (the next search looks only in the verses already found, to narrow step by step), *Starts*
   (*own* finds own, owns, owner, not *down*), *Words* (exactly the word), *Case* and *Regex* (a regular expression).
 * No hit? MKBible says why and suggests: a close spelling (*Moses* for *Mosses*), a wider scope, the Starts option, or the

@@ -75,6 +75,12 @@ var FindInside: Boolean = False;
   a search: False when none of the words (or their forms) can be in the verse.  True when unsure (phrases, signs, accents). }
 function RawMayMatch(const Raw: String; const Items: TFindItems; Whole: Boolean): Boolean;
 
+{ does the word or phrase Item occur in S (as FindCount counts one item) }
+function Occurs(const S, Item0: String; CaseSens, Whole: Boolean; Starts: Boolean = False): Boolean;
+
+{ are all the Items in S, each within Dist words of the one before it (any order); the ranking of a search uses it }
+function NearMatch(const S: String; const Items: TFindItems; Dist: Integer; CaseSens, Whole, Starts: Boolean): Boolean;
+
 { the places of every item in S (in order of position, overlaps merged); False when there is none }
 function FindMarks(const S: String; const Items: TFindItems; CaseSens, Whole: Boolean; var Spans: TFindSpans; Starts: Boolean = False): Boolean;
 

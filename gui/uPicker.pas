@@ -651,7 +651,7 @@ begin
   ChStart := MkCheck(Self, 'Word starts', 155, 190, 120, P.Starts, Th);
   ChWhole := MkCheck(Self, 'Exact', 280, 190, 80, P.Whole, Th);
   ChCase := MkCheck(Self, 'Match case', 365, 190, 120, P.CaseSens, Th);
-  ChPop := MkCheck(Self, 'Well known first', 495, 190, 150, P.Popular, Th);
+  ChPop := MkCheck(Self, 'Best match first', 495, 190, 150, P.Popular, Th);
   ChPop.OnChange := @ModeChange;
   ChAll := MkCheck(Self, 'All Bibles', 580, 154, 110, P.All, Th);
   ChAll.OnChange := @ModeChange;

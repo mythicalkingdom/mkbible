@@ -897,7 +897,7 @@ begin
       O.Whole := Params.Values['words'] = '1';
       O.Starts := (Params.Values['starts'] = '1') and not O.Whole;
       O.Inside := (Params.Values['inside'] = '1') and not O.Whole and not O.Starts;
-      O.Popular := Params.Values['popular'] = '1';
+      O.Popular := (Params.Values['order'] <> 'bible') and (Params.Values['popular'] <> '0');     { the best matches first, unless order=bible }
       O.Topics := Params.Values['topic'] = '1';
       if (Book > 0) and (StrToIntDef(Params.Values['chapter'], 0) > 0) then begin O.Scope := 10; O.Book := Book; O.Chap := StrToIntDef(Params.Values['chapter'], 0); end
       else if Book > 0 then begin O.Scope := 3; O.Book := Book; end
