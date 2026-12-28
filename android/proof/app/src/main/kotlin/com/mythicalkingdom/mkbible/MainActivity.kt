@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -172,6 +173,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     var votdOpen by remember { mutableStateOf((context as? android.app.Activity)?.intent?.getBooleanExtra("votd", false) == true) }
     var tagFor by remember { mutableIntStateOf(0) }                                   // the verse whose tags are being edited, 0 = none
     var commentFor by remember { mutableStateOf<Pair<ModInfo, Int>?>(null) }      // a commentary and the verse it is read for
+    var xrefVerse by remember { mutableIntStateOf(0) }          // the verse whose cross references are shown, 0 = none
     var compareVerse by remember { mutableIntStateOf(0) }       // the verse shown in every version, 0 = none
     val planState = remember { PlanState(prefs) }
     val syncStore = remember { SyncStore(context, prefs) }
@@ -635,6 +637,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         Toast.makeText(context, "Verse copied", Toast.LENGTH_SHORT).show(); verseMenu = 0
                     }) { Text("Copy verse") }
                     TextButton({ compareVerse = v; verseMenu = 0 }) { Text("Compare in all versions\u2026") }
+                    TextButton({ xrefVerse = v; verseMenu = 0 }) { Text("Cross references\u2026") }
                     if (comms.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Commentary on this verse:", Modifier.padding(top = 8.dp), fontSize = 14.sp)
@@ -742,6 +745,105 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                     }
                 }
             })
+    }
+    if (xrefVerse > 0) {
+        val v = xrefVerse
+        val tsk = comms.firstOrNull { it.name.equals("TSK", true) }
+        val groups = remember(v, book, chap, tsk) { tsk?.let { bibleFor(it.name)?.xrefs(b.osis, chap, v) } ?: emptyList() }
+        // each place with its words in the open Bible; one the Bible does not have is left out
+        class Row(val ref: XRef, val bk: Int, val label: String, val text: String)
+        val rows = remember(groups, bible) {
+            groups.map { g ->
+                g.phrase to g.refs.mapNotNull { r ->
+                    val k = bible.books.indexOfFirst { it.osis == r.osis } + 1
+                    if (k == 0 || r.chapter > bible.books[k - 1].chapters) return@mapNotNull null
+                    var t = ""
+                    var last = r.v1
+                    for (x in r.v1..minOf(r.v2, r.v1 + 11)) {
+                        val s = bible.verseText(k, r.chapter, x).trimStart('\u00B6', ' ').trim()
+                        if (s.isEmpty()) break
+                        t += (if (t.isEmpty()) "" else " ") + (if (r.v2 > r.v1 && r.v2 < 999) "$x " else "") + s
+                        last = x
+                    }
+                    if (t.isEmpty()) return@mapNotNull null
+                    val bn = bible.books[k - 1].name
+                    Row(r, k, if (r.v1 == 1 && r.v2 >= 999) "$bn ${r.chapter}" else if (last > r.v1) "$bn ${r.chapter}:${r.v1}\u2013$last" else "$bn ${r.chapter}:${r.v1}", t)
+                }
+            }.filter { it.second.isNotEmpty() }
+        }
+        var tagging by remember { mutableStateOf(false) }
+        val picked = remember { mutableStateListOf<Row>() }
+        if (tsk == null) {
+            androidx.compose.material3.AlertDialog(onDismissRequest = { xrefVerse = 0 },
+                title = { Text("Cross references", fontSize = 18.sp) },
+                text = { Text("The cross references come from the Treasury of Scripture Knowledge (module TSK, public domain, about 3 MB: five hundred thousand places).\n\nIt is not installed yet. Download it under Manage modules.", fontSize = 15.sp) },
+                confirmButton = { TextButton({ xrefVerse = 0; downloading = true }) { Text("Manage modules") } },
+                dismissButton = { TextButton({ xrefVerse = 0 }) { Text("Not now") } })
+        } else if (rows.isEmpty()) {
+            androidx.compose.material3.AlertDialog(onDismissRequest = { xrefVerse = 0 },
+                title = { Text("${b.name} $chap:$v", fontSize = 18.sp) },
+                text = { Text("The Treasury has no cross references for this verse.", fontSize = 15.sp) },
+                confirmButton = { TextButton({ xrefVerse = 0 }) { Text("Close") } })
+        } else if (tagging) {
+            var text by remember { mutableStateOf("") }
+            val known = remember { aids.tagCounts() }
+            androidx.compose.material3.AlertDialog(onDismissRequest = { tagging = false },
+                title = { Text("Tag ${picked.size} places", fontSize = 18.sp) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Tags, separated by commas") }, singleLine = true)
+                        Text("They are added to the tags the verses have. Bookmarks and notes lists them.", Modifier.padding(top = 8.dp), fontSize = 13.sp)
+                        if (known.isNotEmpty()) {
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for ((t, n) in known) androidx.compose.material3.AssistChip({ text = cleanTags("$text, $t") }, { Text("#$t ($n)", fontSize = 13.sp) })
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({
+                    var n = 0
+                    for (r in picked) for (x in r.ref.v1..minOf(r.ref.v2, r.ref.v1 + 11)) {
+                        if (bible.verseText(r.bk, r.ref.chapter, x).isBlank()) break
+                        aids.setTags(r.ref.osis, r.ref.chapter, x, cleanTags((aids.get(r.ref.osis, r.ref.chapter, x)?.tags ?: "") + ", " + text)); n++
+                    }
+                    Toast.makeText(context, "Tagged $n verses", Toast.LENGTH_SHORT).show()
+                    tagging = false; picked.clear()
+                }) { Text("Tag") } },
+                dismissButton = { TextButton({ tagging = false }) { Text("Cancel") } })
+        } else {
+            androidx.compose.material3.AlertDialog(onDismissRequest = { xrefVerse = 0 },
+                confirmButton = { TextButton({ xrefVerse = 0 }) { Text("Close") } },
+                dismissButton = { Row {
+                    TextButton({ tagging = true }, enabled = picked.isNotEmpty()) { Text("Tag (${picked.size})") }
+                    TextButton({
+                        clipboard.setText(AnnotatedString(picked.joinToString("\n") { it.label + " " + it.text }))
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    }, enabled = picked.isNotEmpty()) { Text("Copy") }
+                } },
+                title = { Text("Cross references\n${b.name} $chap:$v", fontSize = 17.sp) },
+                text = {
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 430.dp)) {
+                        for ((phrase, list) in rows) {
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("\u25B8 ${phrase.ifEmpty { "More" }} (${list.size})", Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                                    if (phrase.isNotEmpty()) TextButton({ xrefVerse = 0; searchStart = phrase; searching = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Search", fontSize = 13.sp) }
+                                }
+                            }
+                            items(list) { r ->
+                                Row(Modifier.fillMaxWidth().clickable { xrefVerse = 0; go(r.bk, r.ref.chapter, r.ref.v1) }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                                    androidx.compose.material3.Checkbox(r in picked, { if (it) picked.add(r) else picked.remove(r) })
+                                    Column(Modifier.weight(1f)) {
+                                        Text(r.label, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                                        Text(r.text, fontSize = 14.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                })
+        }
     }
     if (compareVerse > 0) {
         val v = compareVerse

@@ -19,6 +19,8 @@ object Native {
     external fun dictEntry(h: Long, key: String): String
     external fun dictOrth(h: Long, key: String): String
     external fun studyWord(h: Long, num: String): String
+    external fun handout(h: Long, data: String, title: String, withText: Boolean, pdf: Boolean, letter: Boolean, outPath: String): String   // '' or '!' and the error
+    external fun xrefs(h: Long, osis: String, chap: Int, verse: Int): String     // the cross references of a verse in the Treasury (TSK): G words / R osis chapter v1 v2
     external fun popularRef(i: Int): String          // the i-th popular verse ('Ps.23.1-6'); -1: how many there are
     external fun dictCount(h: Long): Int
     external fun dictKeyAt(h: Long, i: Int): String

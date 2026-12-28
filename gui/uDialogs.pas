@@ -5,7 +5,7 @@ unit uDialogs;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme, uFlat, MKBibAbs;
+  Classes, SysUtils, StrUtils, Types, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Math, LCLType, BCButton, uTheme, uFlat, MKBibAbs, mkbibxref;
 
 function PathsDialog(Owner: TForm; const Th: TTheme; var Paths: TStringArray): Boolean;
 function FontDialog(Owner: TForm; const Th: TTheme; var FontName: String; var FontSize: Integer; const SampleText: String): Boolean;
@@ -52,6 +52,9 @@ type
 procedure RefsPopup(Owner: TForm; const Th: TTheme; const Title: String; const Links: array of TRefLink; Pt: TPoint;
   OnOpen: TRefOpenEvent);
   { cross references: each one shows its verse text and two links, to go there in this tab or to open it in a new tab }
+procedure XrefDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; const Title, Source: String; const Groups: TXGroups; OnGo: TRefOpenEvent; OnFind: TStrongFindEvent);
+  { the places that say something about a verse, in groups under the words of the verse they are about: read them, go to one, tag them,
+    copy them, search for the words of a group }
 procedure AidsDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRefOpenEvent);
   { all bookmarks, highlights and notes: go to one, remove it, export and import them }
 procedure CompareDialog(Owner: TForm; const Th: TTheme; const Title: String; const Names, Texts: array of String);
@@ -63,7 +66,7 @@ procedure PlansDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; OnGo: TRef
 
 implementation
 
-uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibplans, mkbibsync, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst, Clipbrd;
+uses mkbibtext, mkbiblerepo, mkbiblecfg, mkbiblescan, mkbibaids, mkbibexport, mkbibplans, mkbibsync, MKBibMod, MKBibAny, MKBibDic, MKDicAny, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, CheckLst, Clipbrd;
 
 type
   TDlg = class(TForm)
@@ -94,6 +97,8 @@ type
     AiTagNames: TTagNames;
     AidBib: AbsBibPtr;
     AidGo: TRefOpenEvent;
+    XrData: TXGroups;
+    XrRowG, XrRowR: array of Integer;      { the group and the place (-1: a heading) of each row of the list }
     ModMemo: TMemo;
     ModEntries: TModEntries;
     ModKinds: array of Integer;       { 0 Bible, 1 commentary, 2 dictionary }
@@ -176,6 +181,14 @@ type
     procedure AiGo(Sender: TObject);
     procedure AiRemove(Sender: TObject);
     procedure AiExport(Sender: TObject);
+    procedure AiHandout(Sender: TObject);
+    procedure XrFill;
+    procedure XrPick(Sender: TObject);
+    procedure XrGoClick(Sender: TObject);
+    procedure XrTagClick(Sender: TObject);
+    procedure XrCopyClick(Sender: TObject);
+    procedure XrFindClick(Sender: TObject);
+    procedure XrAllClick(Sender: TObject);
     procedure AiImport(Sender: TObject);
     procedure MoPick(Sender: TObject);    procedure MoRemove(Sender: TObject);
     procedure MoFill(const Select: String);
@@ -1662,6 +1675,123 @@ begin
   end;
 end;
 
+{ what the handout of the notes is: its heading, with or without the words of the verses, PDF or Markdown, the paper }
+function HandoutDialog(Owner: TForm; const Th: TTheme; var Title: String; var WithText, AsPdf, Letter: Boolean): Boolean;
+var
+  D: TDlg;
+  E: TEdit;
+  Ck: TCheckBox;
+  Fmt, Paper: TComboBox;
+
+  function Combo(X, Y, W: Integer; const A, B: String; Index: Integer): TComboBox;
+  begin
+    Result := TComboBox.Create(D);
+    Result.Parent := D;
+    Result.SetBounds(S_(X), S_(Y), S_(W), S_(30));
+    Result.Style := csDropDownList;
+    Result.Items.Add(A);
+    Result.Items.Add(B);
+    Result.ItemIndex := Index;
+  end;
+
+begin
+  D := NewDlg(Owner, Th, 'Handout', 520, 290);
+  try
+    MakeLabel(D, 'Make a handout of the verses in the list', 20, 16, 13, True, Th.Text);
+    MakeLabel(D, 'Heading', 20, 54, 10, False, Th.Muted);
+    E := TEdit.Create(D);
+    E.Parent := D;
+    E.SetBounds(S_(20), S_(76), S_(480), S_(30));
+    E.Color := Th.Panel;
+    E.Font.Color := Th.Text;
+    E.Text := Title;
+    Ck := TCheckBox.Create(D);
+    Ck.Parent := D;
+    Ck.Caption := 'The words of each verse (from the Bible that is open)';
+    Ck.SetBounds(S_(20), S_(118), S_(480), S_(24));
+    Ck.Checked := WithText;
+    Ck.Font.Color := Th.Text;
+    MakeLabel(D, 'File', 20, 156, 10, False, Th.Muted);
+    Fmt := Combo(20, 178, 280, 'PDF, to print or hand out', 'Markdown, for a notes program', IfThen(AsPdf, 0, 1));
+    MakeLabel(D, 'Paper (PDF)', 320, 156, 10, False, Th.Muted);
+    Paper := Combo(320, 178, 180, 'A4', 'US Letter', IfThen(Letter, 1, 0));
+    MakeBtn(D, 'Save…', 276, 236, 110, True, nil, mrOK);
+    MakeBtn(D, 'Cancel', 396, 236, 104, False, nil, mrCancel);
+    D.ActiveControl := E;
+    Result := D.ShowModal = mrOK;
+    if Result then
+    begin
+      Title := Trim(E.Text);
+      WithText := Ck.Checked;
+      AsPdf := Fmt.ItemIndex = 0;
+      Letter := Paper.ItemIndex = 1;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TDlg.AiHandout(Sender: TObject);
+var
+  Sd: TSaveDialog;
+  Idx: array of Integer;
+  O: TExportOpts;
+  Title, Base, Path, Md: String;
+  WithText, AsPdf, Letter, Done: Boolean;
+  i: Integer;
+  L: TStringList;
+begin
+  if Length(AidIdx) = 0 then begin InfoDialog(Self, Th, 'Handout', 'There are no verses in the list. Change the filter to show the ones you want.'); Exit; end;
+  SetLength(Idx, Length(AidIdx));
+  for i := 0 to High(AidIdx) do Idx[i] := AidIdx[i];
+  Title := 'Bookmarks and notes';
+  if (AiFilterBox <> nil) and (AiFilterBox.ItemIndex > 0) then Title := Title + ': ' + AiFilterBox.Text;
+  if (AiSearch <> nil) and (Trim(AiSearch.Text) <> '') then Title := Title + ' (' + Trim(AiSearch.Text) + ')';
+  WithText := GetSetting('export.text', 'yes') = 'yes';
+  AsPdf := GetSetting('export.format', 'pdf') = 'pdf';
+  if GetSetting('export.paper', '') = '' then Letter := LetterPaperHere else Letter := GetSetting('export.paper', '') = 'letter';
+  if not HandoutDialog(Self, Th, Title, WithText, AsPdf, Letter) then Exit;
+  PutSetting('export.text', IfThen(WithText, 'yes', 'no'));
+  PutSetting('export.format', IfThen(AsPdf, 'pdf', 'md'));
+  PutSetting('export.paper', IfThen(Letter, 'letter', 'a4'));
+  O := DefaultExportOpts;
+  O.Title := Title; O.WithText := WithText; O.Letter := Letter;
+  Base := Trim(Title);
+  for i := 1 to Length(Base) do if Base[i] in ['/', '\', ':', '*', '?', '"', '<', '>', '|'] then Base[i] := '-';
+  if Base = '' then Base := 'mkbible-notes';
+  Sd := TSaveDialog.Create(Self);
+  try
+    Sd.Title := 'Save the handout';
+    if AsPdf then begin Sd.Filter := 'PDF|*.pdf'; Sd.DefaultExt := 'pdf'; Sd.FileName := Base + '.pdf'; end
+    else begin Sd.Filter := 'Markdown|*.md'; Sd.DefaultExt := 'md'; Sd.FileName := Base + '.md'; end;
+    Sd.Options := Sd.Options + [ofOverwritePrompt];
+    if not Sd.Execute then Exit;
+    Path := Sd.FileName;
+  finally
+    Sd.Free;
+  end;
+  Done := False;
+  try
+    if AsPdf then Done := AidsPdf(AidBib, Idx, O, Path)
+    else
+      begin
+      Md := AidsMarkdown(AidBib, Idx, O);
+      L := TStringList.Create;
+      try
+        L.Text := Md;
+        L.SaveToFile(Path);
+        Done := True;
+      finally
+        L.Free;
+      end;
+      end;
+  except
+    Done := False;
+  end;
+  if not Done then begin InfoDialog(Self, Th, 'Handout', 'The file could not be saved: ' + Path); Exit; end;
+  if ConfirmDialog(Self, Th, 'Handout', 'Saved ' + IntToStr(Length(Idx)) + ' verses to' + LineEnding + Path, 'Open it', 'Close') then OpenDocument(Path);
+end;
+
 procedure TDlg.AiImport(Sender: TObject);
 var
   Od: TOpenDialog;
@@ -1730,13 +1860,245 @@ begin
     D.NoteMemo.Color := Th.Panel;
     D.NoteMemo.Font.Color := Th.Text;
     D.NoteMemo.Font.Size := 11;
-    MakeBtn(D, 'Go to', 20, 504, 100, True, @D.AiGo, 0);
-    MakeBtn(D, 'Tags…', 130, 504, 90, False, @D.AiTagsEdit, 0);
-    MakeBtn(D, 'Remove…', 230, 504, 110, False, @D.AiRemove, 0);
-    MakeBtn(D, 'Export…', 350, 504, 110, False, @D.AiExport, 0);
-    MakeBtn(D, 'Import…', 470, 504, 110, False, @D.AiImport, 0);
+    MakeBtn(D, 'Go to', 20, 504, 90, True, @D.AiGo, 0);
+    MakeBtn(D, 'Tags…', 120, 504, 80, False, @D.AiTagsEdit, 0);
+    MakeBtn(D, 'Remove…', 210, 504, 100, False, @D.AiRemove, 0);
+    MakeBtn(D, 'Handout…', 320, 504, 110, False, @D.AiHandout, 0).Hint := 'A PDF or Markdown file of the verses in the list, with their notes, to print or hand out';
+    MakeBtn(D, 'Export…', 440, 504, 90, False, @D.AiExport, 0).Hint := 'All bookmarks and notes in a file, to keep or to move to another device';
+    MakeBtn(D, 'Import…', 540, 504, 90, False, @D.AiImport, 0);
     MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
     D.AiFill;
+    D.ShowModal;
+  finally
+    D.Free;
+  end;
+end;
+
+{ ---------------------------------------------------------------- cross references }
+
+{ how a place is written in the open Bible: 'John 3:16', 'John 3:16-18', 'Psalms 23'; B = 0 when the Bible has no such place }
+function XrLabel(Bib: AbsBibPtr; const R: TXRef; out B, V2: Integer): String;
+var Nv: Integer;
+begin
+  B := BookIndexOf(Bib, R.Osis);
+  V2 := 0;
+  Result := R.Osis + ' ' + IntToStr(R.Chapter) + ':' + IntToStr(R.V1);
+  if B >= 9999 then begin B := 0; Exit; end;
+  if (R.Chapter > Bib^.GetChapterCount(B)) then begin B := 0; Exit; end;
+  Nv := Bib^.GetVerseCount(B, R.Chapter);
+  if (R.V1 > Nv) then begin B := 0; Exit; end;
+  V2 := R.V2;
+  if V2 > Nv then V2 := Nv;
+  if V2 < R.V1 then V2 := R.V1;
+  Result := Bib^.GetBookName(B) + ' ' + IntToStr(R.Chapter);
+  if (R.V1 = 1) and (R.V2 >= 999) then Exit;                               { a whole chapter }
+  Result := Result + ':' + IntToStr(R.V1);
+  if V2 > R.V1 then Result := Result + '–' + IntToStr(V2);
+end;
+
+{ the words of the verses R.V1..V2 (at most Most of them) }
+function XrVerses(Bib: AbsBibPtr; B, C, V1, V2, Most: Integer; Numbers: Boolean = True): String;
+var V: Integer; T: String;
+begin
+  Result := '';
+  for V := V1 to V2 do
+  begin
+    if V - V1 >= Most then begin Result := Result + ' …'; Break; end;
+    if not Bib^.SetRef(B, C, V) then Continue;
+    T := Trim(Bib^.GetVerseText);
+    if Copy(T, 1, 2) = #$C2#$B6 then T := Trim(Copy(T, 3, MaxInt));
+    if T = '' then Continue;
+    if Result <> '' then Result := Result + ' ';
+    if Numbers and (V2 > V1) then Result := Result + IntToStr(V) + ' ';
+    Result := Result + T;
+  end;
+end;
+
+procedure TDlg.XrFill;
+var
+  g, r, B, V2: Integer;
+  Lbl, T: String;
+begin
+  SetLength(XrRowG, 0); SetLength(XrRowR, 0);
+  ModList.Items.BeginUpdate;
+  try
+    ModList.Items.Clear;
+    for g := 0 to High(XrData) do
+    begin
+      if XrData[g].Phrase <> '' then
+      begin
+        ModList.Items.Add('▸ ' + XrData[g].Phrase + '  (' + IntToStr(Length(XrData[g].Refs)) + ')');
+        SetLength(XrRowG, Length(XrRowG) + 1); SetLength(XrRowR, Length(XrRowR) + 1);
+        XrRowG[High(XrRowG)] := g; XrRowR[High(XrRowR)] := -1;
+      end;
+      for r := 0 to High(XrData[g].Refs) do
+      begin
+        Lbl := XrLabel(AidBib, XrData[g].Refs[r], B, V2);
+        if B = 0 then Continue;                                            { the open Bible has no such verse: left out }
+        T := XrVerses(AidBib, B, XrData[g].Refs[r].Chapter, XrData[g].Refs[r].V1, V2, 1, False);
+        if Length(T) > 70 then T := Copy(T, 1, 70) + '…';
+        ModList.Items.Add('    ' + Lbl + '   ' + T);
+        SetLength(XrRowG, Length(XrRowG) + 1); SetLength(XrRowR, Length(XrRowR) + 1);
+        XrRowG[High(XrRowG)] := g; XrRowR[High(XrRowR)] := r;
+      end;
+    end;
+  finally
+    ModList.Items.EndUpdate;
+  end;
+end;
+
+procedure TDlg.XrPick(Sender: TObject);
+var
+  i, B, V2: Integer;
+  Txt, Lbl: String;
+  R: TXRef;
+begin
+  Txt := '';
+  for i := 0 to ModList.Items.Count - 1 do
+    if ModList.Selected[i] and (i <= High(XrRowR)) then
+    begin
+      if XrRowR[i] < 0 then Continue;
+      R := XrData[XrRowG[i]].Refs[XrRowR[i]];
+      Lbl := XrLabel(AidBib, R, B, V2);
+      if B = 0 then Continue;
+      if Txt <> '' then Txt := Txt + LineEnding + LineEnding;
+      Txt := Txt + Lbl + LineEnding + XrVerses(AidBib, B, R.Chapter, R.V1, V2, 12);
+    end;
+  if Txt = '' then Txt := 'Select one or more places (Ctrl+click, Shift+click) to read them here.';
+  NoteMemo.Text := Txt;
+end;
+
+procedure TDlg.XrAllClick(Sender: TObject);
+var i: Integer;
+begin
+  ModList.Items.BeginUpdate;
+  try
+    for i := 0 to ModList.Items.Count - 1 do ModList.Selected[i] := (i <= High(XrRowR)) and (XrRowR[i] >= 0);
+  finally
+    ModList.Items.EndUpdate;
+  end;
+  XrPick(nil);
+end;
+
+procedure TDlg.XrGoClick(Sender: TObject);
+var i, B, V2: Integer; R: TXRef;
+begin
+  for i := 0 to ModList.Items.Count - 1 do
+    if ModList.Selected[i] and (i <= High(XrRowR)) and (XrRowR[i] >= 0) then
+    begin
+      R := XrData[XrRowG[i]].Refs[XrRowR[i]];
+      XrLabel(AidBib, R, B, V2);
+      if B = 0 then Continue;
+      ModalResult := mrOK;
+      if Assigned(AidGo) then AidGo(B, R.Chapter, R.V1, False);
+      Exit;
+    end;
+end;
+
+procedure TDlg.XrTagClick(Sender: TObject);
+var
+  i, B, V2, V, N: Integer;
+  R: TXRef;
+  T, Old, Tags: String;
+begin
+  N := 0;
+  for i := 0 to ModList.Items.Count - 1 do
+    if ModList.Selected[i] and (i <= High(XrRowR)) and (XrRowR[i] >= 0) then Inc(N);
+  if N = 0 then begin InfoDialog(Self, Th, 'Tags', 'Select the places to tag first (Ctrl+click or Shift+click for several, or All).'); Exit; end;
+  T := '';
+  if not TagsDialog(Self, Th, 'Tag ' + IntToStr(N) + ' selected places (added to the tags they have)', T) then Exit;
+  Tags := Trim(T);
+  if Tags = '' then Exit;
+  N := 0;
+  for i := 0 to ModList.Items.Count - 1 do
+    if ModList.Selected[i] and (i <= High(XrRowR)) and (XrRowR[i] >= 0) then
+    begin
+      R := XrData[XrRowG[i]].Refs[XrRowR[i]];
+      XrLabel(AidBib, R, B, V2);
+      if B = 0 then Continue;
+      for V := R.V1 to Min(V2, R.V1 + 11) do
+      begin
+        Old := AidTags(R.Osis, R.Chapter, V);
+        if Old <> '' then AidSetTags(R.Osis, R.Chapter, V, Old + ', ' + Tags) else AidSetTags(R.Osis, R.Chapter, V, Tags);
+        Inc(N);
+      end;
+    end;
+  InfoDialog(Self, Th, 'Tags', 'Tagged ' + IntToStr(N) + ' verses with "' + Tags + '". View, Bookmarks and notes... lists them, and Handout... makes a document of them.');
+end;
+
+procedure TDlg.XrCopyClick(Sender: TObject);
+var
+  i, B, V2: Integer;
+  Txt, Lbl: String;
+  R: TXRef;
+begin
+  Txt := '';
+  for i := 0 to ModList.Items.Count - 1 do
+    if ModList.Selected[i] and (i <= High(XrRowR)) and (XrRowR[i] >= 0) then
+    begin
+      R := XrData[XrRowG[i]].Refs[XrRowR[i]];
+      Lbl := XrLabel(AidBib, R, B, V2);
+      if B = 0 then Continue;
+      if Txt <> '' then Txt := Txt + LineEnding;
+      Txt := Txt + Lbl + ' ' + XrVerses(AidBib, B, R.Chapter, R.V1, V2, 12);
+    end;
+  if Txt = '' then begin InfoDialog(Self, Th, 'Copy', 'Select the places to copy first (or All).'); Exit; end;
+  Clipboard.AsText := Txt;
+end;
+
+procedure TDlg.XrFindClick(Sender: TObject);
+var i, g: Integer;
+begin
+  g := -1;
+  i := ModList.ItemIndex;
+  if (i >= 0) and (i <= High(XrRowG)) then g := XrRowG[i];
+  if (g < 0) or (XrData[g].Phrase = '') then begin InfoDialog(Self, Th, 'Search', 'Select a group of places (or one place in it): its words are searched for.'); Exit; end;
+  ModalResult := mrOK;
+  if Assigned(FindEv) then FindEv(XrData[g].Phrase);
+end;
+
+procedure XrefDialog(Owner: TForm; const Th: TTheme; Bib: AbsBibPtr; const Title, Source: String; const Groups: TXGroups; OnGo: TRefOpenEvent; OnFind: TStrongFindEvent);
+var
+  D: TDlg;
+begin
+  if Bib = nil then Exit;
+  D := NewDlg(Owner, Th, 'Cross references', 780, 560);
+  try
+    D.AidBib := Bib;
+    D.AidGo := OnGo;
+    D.FindEv := OnFind;
+    D.XrData := Groups;
+    MakeLabel(D, 'Cross references: ' + Title, 20, 16, 13, True, Th.Text);
+    MakeLabel(D, IntToStr(XrefCount(Groups)) + ' places, in groups under the words of the verse they are about.  Source: ' + Source, 20, 40, 10, False, Th.Muted);
+    D.ModList := TListBox.Create(D);
+    D.ModList.Parent := D;
+    D.ModList.SetBounds(S_(20), S_(68), S_(420), S_(380));
+    D.ModList.Color := Th.Panel;
+    D.ModList.Font.Color := Th.Text;
+    D.ModList.BorderStyle := bsNone;
+    D.ModList.MultiSelect := True;
+    D.ModList.ExtendedSelect := True;
+    D.ModList.OnSelectionChange := nil;
+    D.ModList.OnClick := @D.XrPick;
+    D.ModList.OnDblClick := @D.XrGoClick;
+    D.NoteMemo := TMemo.Create(D);
+    D.NoteMemo.Parent := D;
+    D.NoteMemo.SetBounds(S_(452), S_(68), S_(308), S_(380));
+    D.NoteMemo.ReadOnly := True;
+    D.NoteMemo.WordWrap := True;
+    D.NoteMemo.ScrollBars := ssVertical;
+    D.NoteMemo.BorderStyle := bsNone;
+    D.NoteMemo.Color := Th.Panel;
+    D.NoteMemo.Font.Color := Th.Text;
+    D.NoteMemo.Font.Size := 11;
+    MakeBtn(D, 'Go to', 20, 504, 90, True, @D.XrGoClick, 0);
+    MakeBtn(D, 'All', 120, 504, 60, False, @D.XrAllClick, 0).Hint := 'Select every place';
+    MakeBtn(D, 'Tag…', 190, 504, 80, False, @D.XrTagClick, 0).Hint := 'Add a tag to the selected places, to find them again or to make a handout of them';
+    MakeBtn(D, 'Copy', 280, 504, 80, False, @D.XrCopyClick, 0).Hint := 'Copy the selected places with their words';
+    MakeBtn(D, 'Search these words', 370, 504, 170, False, @D.XrFindClick, 0).Hint := 'Search the Bible for the words of the selected group';
+    MakeBtn(D, 'Close', 656, 504, 104, False, nil, mrCancel);
+    D.XrFill;
+    D.XrPick(nil);
     D.ShowModal;
   finally
     D.Free;

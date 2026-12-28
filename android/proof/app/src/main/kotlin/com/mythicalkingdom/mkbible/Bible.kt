@@ -23,6 +23,10 @@ class ChapterView(val text: AnnotatedString, val notes: List<NoteItem>, val vers
 class Hit(val book: Int, val chapter: Int, val verse: Int, val text: String, val src: List<String> = emptyList())   // src: a search of all Bibles: the Bibles that have the words in this verse
 
 /** One opened module. Calls into the native library are serialized, the module object is not thread safe. */
+/** A place the Treasury of Scripture Knowledge gives for a verse (v2 = 999: a whole chapter) and the words of the verse it is about. */
+class XRef(val osis: String, val chapter: Int, val v1: Int, val v2: Int)
+class XGroup(val phrase: String, val refs: List<XRef>)
+
 class Bible(val handle: Long, label: String = "", val commentary: Boolean = false) {
     val books: List<Book>
     val name: String
@@ -43,6 +47,21 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
     }
 
     @Synchronized fun chapter(book: Int, chap: Int): String = Native.chapter(handle, book, chap, commentary)
+
+    /** The cross references of a verse, when this is the Treasury of Scripture Knowledge (a commentary); empty otherwise. */
+    @Synchronized fun xrefs(osis: String, chap: Int, verse: Int): List<XGroup> {
+        val out = ArrayList<XGroup>()
+        var phrase = ""
+        var refs = ArrayList<XRef>()
+        fun flush() { if (refs.isNotEmpty()) out.add(XGroup(phrase, refs)); refs = ArrayList() }
+        for (l in Native.xrefs(handle, osis, chap, verse).lines()) {
+            val f = l.split('\t')
+            if (f[0] == "G") { flush(); phrase = f.getOrElse(1) { "" } }
+            else if (f[0] == "R" && f.size >= 5) refs.add(XRef(f[1], f[2].toIntOrNull() ?: continue, f[3].toIntOrNull() ?: continue, f[4].toIntOrNull() ?: continue))
+        }
+        flush()
+        return out
+    }
 
     /** scope: 0 all, 1 OT, 2 NT, 100 + n book n.  flags: SEARCH_CASE, SEARCH_WORDS, SEARCH_START, SEARCH_INSIDE, SEARCH_REGEX.  A bad regular expression throws. */
     /** True when the last [search] found no verse with all the words and lists the verses with some of them. */

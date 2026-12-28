@@ -1,1 +1,0 @@
-Search puts the best matches first: your words as typed (a phrase, next to each other) before words close together, then the rest; well known and shorter verses first inside each group. Switch to Bible order any time. Also in the desktop reader and the web search.

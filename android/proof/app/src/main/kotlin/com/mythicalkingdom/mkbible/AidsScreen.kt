@@ -19,6 +19,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import android.content.Intent
+import java.io.File
+import java.util.Locale
 
 /** All the bookmarks, highlights and notes, in the order of the Bible: tap one to go there; export and import them as a text file. */
 @Composable
@@ -32,6 +36,9 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
     var message by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Aid?>(null) }
     val tick = aids.version
+    var handoutOpen by remember { mutableStateOf(false) }
+    var handoutFile by remember { mutableStateOf<Pair<File, Boolean>?>(null) }      // the file made, and whether it is a PDF
+    val prefs = remember { context.getSharedPreferences("mkbible", android.content.Context.MODE_PRIVATE) }
     val order = remember(bible) { bible.books.associate { it.osis to it.number } }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -39,6 +46,13 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
             context.contentResolver.openOutputStream(uri)?.use { it.write(aids.exportText().toByteArray(Charsets.UTF_8)) }
             "Exported ${aids.all().size} verses"
         } catch (e: Exception) { "Export failed: ${e.message}" }
+    }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val f = handoutFile?.first
+        if (uri != null && f != null) message = try {
+            context.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            "Saved"
+        } catch (e: Exception) { "Saving failed: ${e.message}" }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) message = try {
@@ -113,6 +127,7 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
                     OutlinedButton({ exporter.launch("mkbible-notes.txt") }, Modifier.weight(1f), enabled = aids.all().isNotEmpty()) { Text("Export…") }
                     OutlinedButton({ importer.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Import…") }
                 }
+                OutlinedButton({ handoutOpen = true }, Modifier.fillMaxWidth(), enabled = list.isNotEmpty()) { Text("Handout (PDF or Markdown)…") }
                 TextButton(onClose) { Text("Close") }
             }
         }
@@ -131,6 +146,62 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
             },
             text = { Text("Remove the bookmark, highlight, note and tags on ${bible.books.firstOrNull { it.osis == a.osis }?.name ?: a.osis} ${a.chapter}:${a.verse}?" +
                 if (syncOn) "\n\nSyncing is on: remove it on all your devices, or only on this one (the others keep it)." else "") })
+    }
+    if (handoutOpen) {
+        var title by remember { mutableStateOf("Bookmarks and notes" + (tagFilter?.let { ": #$it" } ?: "")) }
+        var withText by remember { mutableStateOf(prefs.getBoolean("handoutText", true)) }
+        var pdf by remember { mutableStateOf(prefs.getBoolean("handoutPdf", true)) }
+        var letter by remember { mutableStateOf(prefs.getBoolean("handoutLetter", Locale.getDefault().country in listOf("US", "CA", "MX"))) }
+        AlertDialog(onDismissRequest = { handoutOpen = false },
+            title = { Text("Handout of ${list.size} verses", fontSize = 18.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("The verses in the list, with their notes and tags, in the order of the Bible. Limit the list first (a tag, a colour, a word).", fontSize = 13.sp)
+                    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Heading") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Checkbox(withText, { withText = it }); Text("The words of each verse (${bible.name})", fontSize = 14.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(pdf, { pdf = true }, { Text("PDF") })
+                        FilterChip(!pdf, { pdf = false }, { Text("Markdown") })
+                    }
+                    if (pdf) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        FilterChip(!letter, { letter = false }, { Text("A4") })
+                        FilterChip(letter, { letter = true }, { Text("US Letter") })
+                    }
+                }
+            },
+            confirmButton = { TextButton({
+                prefs.edit().putBoolean("handoutText", withText).putBoolean("handoutPdf", pdf).putBoolean("handoutLetter", letter).apply()
+                fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "").replace("\n", "\\n")
+                val data = list.joinToString("\n") { "${it.osis}\t${it.chapter}\t${it.verse}\t${if (it.bookmark > 0) 1 else 0}\t${it.color}\t${esc(it.tags)}\t${esc(it.noteText)}" }
+                val dir = File(context.cacheDir, "handouts").also { it.mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }
+                val name = title.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "-").ifBlank { "mkbible-notes" } + if (pdf) ".pdf" else ".md"
+                val f = File(dir, name)
+                val err = try { Native.handout(bible.handle, data, title.trim(), withText, pdf, letter, f.absolutePath) } catch (e: Throwable) { "!" + e.message }
+                handoutOpen = false
+                if (err.startsWith("!")) message = "The handout could not be made: ${err.drop(1)}" else handoutFile = f to pdf
+            }) { Text("Make it") } },
+            dismissButton = { TextButton({ handoutOpen = false }) { Text("Cancel") } })
+    }
+    handoutFile?.let { (f, isPdf) ->
+        AlertDialog(onDismissRequest = { handoutFile = null },
+            title = { Text("Handout ready", fontSize = 18.sp) },
+            text = { Text(f.name + "  (${f.length() / 1024 + 1} KB)", fontSize = 15.sp) },
+            confirmButton = { TextButton({
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = if (isPdf) "application/pdf" else "text/markdown"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Share the handout"))
+            }) { Text("Share…") } },
+            dismissButton = { Row {
+                TextButton({ saver.launch(f.name) }) { Text("Save…") }
+                TextButton({ handoutFile = null }) { Text("Close") }
+            } })
     }
     message?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })

@@ -187,6 +187,23 @@ Right-click a verse: **Open it in another version...** opens it in a new tab in 
 **\*** marks a footnote and **†** a cross reference. A click opens a pop-up with the note or the verses it points to; click
 a reference there to go to it (Ctrl+click for a new tab). **View, Hide cross references** (Ctrl+R) removes the † marks if you find them distracting.
 
+### All the cross references of a verse
+
+![The cross references of a verse](images/xref.png)
+
+Right-click a verse, **Cross references...** lists every place the *Treasury of Scripture Knowledge* gives for it: about 380 000 places in all, in
+groups under the words of the verse they are about (for John 3:16: *God*, *gave*, *that whosoever*...), each with its words from the Bible you have
+open. Select places (Ctrl+click, Shift+click, or *All*) to read them on the right, then
+
+* **Go to** (or double-click) opens the first one,
+* **Tag...** adds a tag of your own to the selected places, so that they are listed under it in *Bookmarks and notes* and can go in a handout,
+* **Copy** puts the places and their words on the clipboard,
+* **Search these words** searches the Bible for the words of the selected group, which is a quick way to more verses on the same subject.
+
+The Treasury is the module **TSK** (public domain, about 3 MB): if it is not installed, *Cross references...* offers to open *Manage modules* to
+download it. It works with every Bible, since the places are given by book, chapter and verse. The † marks in the text are a different thing:
+the cross references that a Bible's own notes have.
+
 ### Strong's numbers
 
 ![A Strong's pop-up](images/strongs-popup.png)
@@ -249,6 +266,29 @@ one tag (with the number of verses each has); the box on the right searches the 
 ![Bookmarks, highlights and notes](images/aids.png)
 
 *Export...* and *Import...* save or merge a plain text file that the Android app reads too.
+
+### A handout of your notes
+
+*Handout...* turns **the verses in the list** into a document: a PDF to print or hand out, or a Markdown file for a notes program. What the list shows is
+what goes in, so limit it first: the verses with the tag *lesson-3*, the green highlights, the notes that mention *grace*. Then *Handout...* asks for
+
+* a **heading** (it starts as *Bookmarks and notes* plus the filter you set),
+* whether to include **the words of each verse** (from the Bible that is open),
+* **PDF** or **Markdown**, and for a PDF **A4** or **US Letter** (US Letter is the first choice on a US or Canadian system).
+
+![The handout dialog](images/handout.png)
+
+The verses come in the order of the Bible, under a heading for each book. Each has its reference, a coloured mark for a highlight and a line saying
+*bookmark* or the colour, the words of the verse, your note and your tags. A PDF has page numbers and keeps each verse on one page; it is written in
+the standard Times and Helvetica fonts, so it needs no font on the machine that prints it (letters outside Western European languages, such as Greek
+in a note, print as ?). *Open it* shows the file when it is saved.
+
+![A page of a handout](images/handout-pdf.png)
+
+The Android app makes the same handouts: **Bookmarks and notes**, **Handout (PDF or Markdown)...**, then *Share...* (mail, messages, a printer, a drive) or *Save...*.
+
+A Markdown file has `#` headings for the title, the books and the verses, the verse as a `>` quotation, `**Note:**` before your note, and
+`Tags: #love #hope`.
 
 ## 8. Reading plans
 

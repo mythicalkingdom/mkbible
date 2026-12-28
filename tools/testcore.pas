@@ -3,7 +3,7 @@ program testcore;
 { Tests of the logic behind the newer reader features: search scopes, reading plans, reading aids and their merging between
   devices, the verse of the day.  tools/test-core.sh builds and runs it with a throw-away HOME; the argument is the path of a
   Bible module (ASV) for the tests that need one (they are skipped without it). }
-uses SysUtils, Classes, DateUtils, MKBibMod, MKBibAbs, MKBibAny, mkbibsearch, mkbibplans, mkbibaids, mkbibvotd, mkbiblecfg;
+uses SysUtils, Classes, DateUtils, StrUtils, MKBibMod, MKBibAbs, MKBibAny, mkbibsearch, mkbibplans, mkbibaids, mkbibvotd, mkbiblecfg, mkbibexport, mkbibxref;
 
 var Fails: Integer = 0;
 
@@ -321,6 +321,128 @@ begin
   N := 0;
 end;
 
+{ ---------------------------------------------------------------- notes as Markdown and PDF }
+function CountOf(const Sub, S: String): Integer;
+var P: Integer;
+begin
+  Result := 0;
+  P := Pos(Sub, S);
+  while P > 0 do begin Inc(Result); P := PosEx(Sub, S, P + 1); end;
+end;
+
+procedure TestExport(B: AbsBibPtr);
+var
+  Idx: array of Integer;
+  O: TExportOpts;
+  Md, Pdf, Path: String;
+  i, K: Integer;
+  F: TFileStream;
+  Made: array of String;
+begin
+  AidsLoad;
+  AidSetNote('Gen', 1, 1, 'Caf' + #$C3#$A9 + ': in the beginning' + #10 + 'second line');
+  AidSetColor('Gen', 1, 1, 1);
+  if not AidIsBookmarked('John', 3, 16) then AidToggleBookmark('John', 3, 16);
+  AidSetColor('John', 3, 16, 0);
+  AidSetNote('John', 3, 16, 'The best known verse');
+  AidSetTags('John', 3, 16, 'love, salvation');
+  { in the order of the Bible, as the dialog gives them }
+  SetLength(Idx, 2);
+  Idx[0] := AidsFind('Gen', 1, 1);
+  Idx[1] := AidsFind('John', 3, 16);
+  O := DefaultExportOpts;
+  O.Title := 'Lesson 3';
+  Md := AidsMarkdown(B, Idx, O);
+  Check('markdown: title and count', (Copy(Md, 1, 11) = '# Lesson 3' + LineEnding) and (Pos('2 verses', Md) > 0), Copy(Md, 1, 60));
+  Check('markdown: a heading for each book, in the order given', (Pos('## Genesis', Md) > 0) and (Pos('## Genesis', Md) < Pos('## John', Md)));
+  Check('markdown: reference, verse as a quotation, note and tags', (Pos('### John 3:16', Md) > 0) and (Pos('> For God so loved', Md) > 0) and
+    (Pos('**Note:** The best known verse', Md) > 0) and (Pos('Tags: #love #salvation', Md) > 0));
+  Check('markdown: bookmark and highlight named', (Pos('*Bookmark*', Md) > 0) and (Pos('*highlight (yellow)*', Md) > 0), Md);
+  Check('markdown: second line of a note kept', Pos('second line', Md) > Pos('**Note:** Caf', Md));
+  O.WithText := False;
+  Check('markdown: no verse text when not asked for', Pos('> ', AidsMarkdown(B, Idx, O)) = 0);
+  { PDF }
+  O.WithText := True;
+  Path := GetTempDir + 'mkbtest-notes.pdf';
+  Check('pdf: written', AidsPdf(B, Idx, O, Path));
+  F := TFileStream.Create(Path, fmOpenRead);
+  try
+    SetLength(Pdf, F.Size);
+    F.ReadBuffer(Pdf[1], F.Size);
+  finally
+    F.Free;
+  end;
+  Check('pdf: a PDF file', (Copy(Pdf, 1, 5) = '%PDF-') and (Pos('%%EOF', Copy(Pdf, Length(Pdf) - 12, 13)) > 0), IntToStr(Length(Pdf)));
+  Check('pdf: one page for two verses', CountOf('/Type /Page' + #13, Pdf) + CountOf('/Type /Page' + #10, Pdf) = 1, IntToStr(CountOf('/Type /Page', Pdf)));
+  { many verses: more than one page }
+  SetLength(Made, 0);
+  K := 0;
+  for i := 1 to 120 do
+    if B^.GetVerseCount(19, 119) >= i then
+    begin
+      AidSetNote('Ps', 119, i, 'A note on verse ' + IntToStr(i) + ' that is long enough to need a second line on the page, with a few more words to be sure of it');
+      SetLength(Made, Length(Made) + 1);
+      Made[High(Made)] := IntToStr(i);
+    end;
+  SetLength(Idx, 0);
+  for i := 0 to High(Made) do
+  begin
+    SetLength(Idx, Length(Idx) + 1);
+    Idx[High(Idx)] := AidsFind('Ps', 119, StrToInt(Made[i]));
+  end;
+  Check('pdf: many verses written', AidsPdf(B, Idx, O, Path));
+  F := TFileStream.Create(Path, fmOpenRead);
+  try
+    SetLength(Pdf, F.Size);
+    F.ReadBuffer(Pdf[1], F.Size);
+  finally
+    F.Free;
+  end;
+  Check('pdf: more than one page', CountOf('/Type /Page' + #13, Pdf) + CountOf('/Type /Page' + #10, Pdf) > 2, IntToStr(CountOf('/Type /Page', Pdf)));
+  Check('pdf: not written into a folder that is not there', not AidsPdf(B, Idx, O, GetTempDir + 'no-such-folder-mkb/x.pdf'));
+  DeleteFile(Path);
+  for i := 0 to High(Made) do AidRemoveAt(AidsFind('Ps', 119, StrToInt(Made[i])), False);
+  AidRemoveAt(AidsFind('Gen', 1, 1), False);
+  AidRemoveAt(AidsFind('John', 3, 16), False);
+end;
+
+{ ---------------------------------------------------------------- cross references of the Treasury }
+procedure TestXref;
+var
+  G: TXGroups;
+  i: Integer;
+  Raw: String;
+
+  function Has(const Osis: String; Ch, V1, V2: Integer): Boolean;
+  var a, b: Integer;
+  begin
+    Result := False;
+    for a := 0 to High(G) do
+      for b := 0 to High(G[a].Refs) do
+        if (G[a].Refs[b].Osis = Osis) and (G[a].Refs[b].Chapter = Ch) and (G[a].Refs[b].V1 = V1) and (G[a].Refs[b].V2 = V2) then Exit(True);
+  end;
+
+begin
+  Raw := '<br />God.<br /><scripRef>Lu 2:14; Ro 5:8; 2Co 5:19-21; Tit 3:4; 1Jo 4:9,10,19</scripRef><br />gave.<br />' +
+    '<scripRef>1:14,18; Ge 22:12; Mr 12:6; Ro 5:10; 8:32</scripRef><br />that whosoever.<br /><scripRef>15; Mt 9:13; 1Ti 1:15,16</scripRef>';
+  ParseXrefEntry(Raw, 'John', 3, G);
+  Check('treasury: three groups of words', (Length(G) = 3) and (G[0].Phrase = 'God') and (G[1].Phrase = 'gave') and (G[2].Phrase = 'that whosoever'), IntToStr(Length(G)));
+  Check('treasury: book, chapter and verses', Has('Luke', 2, 14, 14) and Has('2Cor', 5, 19, 21) and Has('1John', 4, 9, 9) and Has('1John', 4, 10, 10) and Has('1John', 4, 19, 19));
+  Check('treasury: a list that starts with a chapter is in the book of the verse', Has('John', 1, 14, 14) and Has('John', 1, 18, 18));
+  Check('treasury: a chapter after another place keeps the book', Has('Rom', 8, 32, 32) and Has('Gen', 22, 12, 12));
+  Check('treasury: a bare number is a verse of the chapter of the verse', Has('John', 3, 15, 15));
+  Check('treasury: counts the places', XrefCount(G) = 17, IntToStr(XrefCount(G)));
+  ParseXrefEntry('<br />x.<br /><scripRef>Jude 14; Ps 23; 1Ch 16:26; Ne 9:6; *marg: Ro 1:1; Isa 40:28</scripRef><br /><scripRef>39:2, Jer 25:22; Php 4:4</scripRef>', 'Ps', 5, G);
+  Check('treasury: a one chapter book takes verses', Has('Jude', 1, 14, 14));
+  Check('treasury: a whole chapter', Has('Ps', 23, 1, 999));
+  Check('treasury: notes marked * are not places', not Has('Rom', 1, 1, 1));
+  Check('treasury: a comma between places', Has('Ps', 39, 2, 2) and Has('Jer', 25, 22, 22) and Has('Phil', 4, 4, 4));
+  ParseXrefEntry('<br /><scripRef passage="Ge 1:3">3</scripRef> the light;<br />beginning.<br /><scripRef>Pr 8:22-24; Joh 1:1-3</scripRef>', 'Gen', 1, G);
+  Check('treasury: the outline of a chapter is not a place', (Length(G) = 1) and Has('Prov', 8, 22, 24) and Has('John', 1, 1, 3) and not Has('Gen', 1, 3, 3));
+  Check('treasury: books', (TskBookOsis('Joh') = 'John') and (TskBookOsis('Jud') = 'Judg') and (TskBookOsis('Jude') = 'Jude') and (TskBookOsis('Re') = 'Rev') and (TskBookOsis('Zz') = ''));
+  i := 0;
+end;
+
 var
   Bib: AbsBibPtr;
   Path: String;
@@ -337,6 +459,8 @@ begin
   else WriteLn('note: no Bible module given, the tests that need one are skipped');
   if Bib <> nil then begin TestSearch(Bib); TestPlans(Bib); end;
   TestAids;
+  TestXref;
+  if Bib <> nil then TestExport(Bib);
   TestVotd(Bib);
   WriteLn;
   WriteLn(Fails, ' failed');

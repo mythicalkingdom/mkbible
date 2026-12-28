@@ -21,7 +21,7 @@ library mkbibjni;
     dictSearch(h, text, scope 0 keys / 1 text / 2 both, max): per hit entry number TAB key }
 {$mode objfpc}{$H+}
 uses
-  SysUtils, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache, mkbibinter, mkbibword;
+  SysUtils, Classes, Math, RegExpr, jni, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibpopular, mkbibforms, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibxref, mkbibexport, mkbibaids;
 
 function JStr(Env: PJNIEnv; S: jstring): String;
 var P: PChar;
@@ -354,6 +354,100 @@ begin
 end;
 
 { the use of a Strong's number in a Bible and how it is translated (see StudyText in mkbibword) }
+{ the handout of the notes (mkbibexport): Data has a line for each verse, osis TAB chapter TAB verse TAB bookmark (0/1) TAB colour TAB tags TAB note
+  (\\ for a backslash, \t for a tab, \n for a line break), in the order to print; the file is written to OutPath, PDF or Markdown.
+  The answer is empty, or ! and what went wrong. }
+function HandoutJ(Env: PJNIEnv; Cls: jclass; H: jlong; Data, Title: jstring; WithText, AsPdf, Letter: jboolean; OutPath: jstring): jstring; cdecl;
+var
+  L: TAidList;
+  Lines: TStringList;
+  F: TStringArray;
+  i, n: Integer;
+  O: TExportOpts;
+  B: AbsBibPtr;
+  Path, Md: String;
+  Fs: TFileStream;
+
+  function Un(const S: String): String;
+  var k: Integer;
+  begin
+    Result := '';
+    k := 1;
+    while k <= Length(S) do
+    begin
+      if (S[k] = '\\') and (k < Length(S)) then
+      begin
+        Inc(k);
+        case S[k] of 't': Result := Result + #9; 'n': Result := Result + #10; else Result := Result + S[k]; end;
+      end
+      else Result := Result + S[k];
+      Inc(k);
+    end;
+  end;
+
+begin
+  Result := Ret(Env, '');
+  try
+    B := AbsBibPtr(PtrUInt(H));
+    Lines := TStringList.Create;
+    try
+      Lines.Text := JStr(Env, Data);
+      SetLength(L, 0);
+      for i := 0 to Lines.Count - 1 do
+      begin
+        F := Lines[i].Split([#9]);
+        if Length(F) < 7 then Continue;
+        n := Length(L);
+        SetLength(L, n + 1);
+        FillChar(L[n], SizeOf(L[n]), 0);
+        L[n].Osis := F[0]; L[n].Chapter := StrToIntDef(F[1], 0); L[n].Verse := StrToIntDef(F[2], 0);
+        L[n].Bookmark := StrToIntDef(F[3], 0); L[n].Color := StrToIntDef(F[4], 0);
+        L[n].Tags := Un(F[5]); L[n].NoteText := Un(F[6]);
+      end;
+    finally
+      Lines.Free;
+    end;
+    O := DefaultExportOpts;
+    O.Title := JStr(Env, Title); O.WithText := WithText <> 0; O.Letter := Letter <> 0;
+    Path := JStr(Env, OutPath);
+    if AsPdf <> 0 then
+    begin
+      if not AidListPdf(B, L, O, Path) then Result := Ret(Env, '!The file could not be written');
+    end
+    else
+    begin
+      Md := AidListMarkdown(B, L, O);
+      Fs := TFileStream.Create(Path, fmCreate);
+      try
+        if Md <> '' then Fs.WriteBuffer(Md[1], Length(Md));
+      finally
+        Fs.Free;
+      end;
+    end;
+  except
+    on E: Exception do Result := Ret(Env, '!' + Clean(E.Message));
+  end;
+end;
+
+{ the cross references of a verse in a Treasury of Scripture Knowledge module: G TAB words, then R TAB osis TAB chapter TAB first verse TAB last verse }
+function XrefsJ(Env: PJNIEnv; Cls: jclass; H: jlong; Osis: jstring; Chap, Verse: jint): jstring; cdecl;
+var G: TXGroups; i, k: Integer; Out: String;
+begin
+  Result := Ret(Env, '');
+  try
+    Out := '';
+    if XrefsOfVerse(AbsBibPtr(PtrUInt(H)), JStr(Env, Osis), Chap, Verse, G) then
+      for i := 0 to High(G) do
+      begin
+        Out := Out + 'G' + #9 + Clean(G[i].Phrase) + #10;
+        for k := 0 to High(G[i].Refs) do
+          Out := Out + 'R' + #9 + G[i].Refs[k].Osis + #9 + IntToStr(G[i].Refs[k].Chapter) + #9 + IntToStr(G[i].Refs[k].V1) + #9 + IntToStr(G[i].Refs[k].V2) + #10;
+      end;
+    Result := Ret(Env, Out);
+  except
+  end;
+end;
+
 function StudyWordJ(Env: PJNIEnv; Cls: jclass; H: jlong; Num: jstring): jstring; cdecl;
 begin
   Result := Ret(Env, '');
@@ -445,6 +539,8 @@ exports
   DictEntry name 'Java_com_mythicalkingdom_mkbible_Native_dictEntry',
   DictOrth name 'Java_com_mythicalkingdom_mkbible_Native_dictOrth',
   StudyWordJ name 'Java_com_mythicalkingdom_mkbible_Native_studyWord',
+  XrefsJ name 'Java_com_mythicalkingdom_mkbible_Native_xrefs',
+  HandoutJ name 'Java_com_mythicalkingdom_mkbible_Native_handout',
   PopularRefJ name 'Java_com_mythicalkingdom_mkbible_Native_popularRef',
   Open name 'Java_com_mythicalkingdom_mkbible_Native_open',
   Close name 'Java_com_mythicalkingdom_mkbible_Native_close',

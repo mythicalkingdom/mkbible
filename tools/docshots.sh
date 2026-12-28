@@ -10,7 +10,8 @@ rm -rf $W
 DISP=:98
 mkdir -p $OUT $W/pub/mods.d $W/pub/modules/texts/ztext $W/pub/modules/lexdict/zld $W/home/.config/mkbible
 for c in /usr/share/sword/mods.d/kjv.conf $HOME/.sword/mods.d/asv.conf $HOME/.sword/mods.d/engwebu2025eb.conf \
-         /usr/share/sword/mods.d/strongsgreek.conf /usr/share/sword/mods.d/strongshebrew.conf; do
+         /usr/share/sword/mods.d/strongsgreek.conf /usr/share/sword/mods.d/strongshebrew.conf $HOME/.cache/mkbible-docs/tsk/mods.d/tsk.conf; do
+  [ -f "$c" ] || continue
   dp=$(grep -i "^DataPath" $c | cut -d= -f2 | tr -d '\r'); dp=${dp%/}; dp=${dp#./}
   case $dp in modules/lexdict/*) dp=$(dirname $dp);; esac        # a dictionary's DataPath is a file prefix inside its folder
   cp $c $W/pub/mods.d/; mkdir -p "$W/pub/$(dirname $dp)"; rm -rf "$W/pub/$dp"; ln -sfn "$(dirname $(dirname $c))/$dp" "$W/pub/$dp"

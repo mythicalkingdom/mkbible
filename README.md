@@ -69,6 +69,9 @@ numbers, and light and dark themes. It opens the module formats directly, so the
 * **Reading plans:** View, Reading plans... (the same plans as the Android app): pick one, see what to read next, double-click a
   chapter to read it, tick the days off; it tells you when you are behind and can start again from today. On Android the plan can remind
   you every day at a time you choose (a notification with the day's reading; none when today's reading is done).
+* **Cross references:** right-click a verse, Cross references... lists the places the Treasury of Scripture Knowledge (module TSK, public domain) gives for it,
+  in groups under the words of the verse, with their text; go to one, tag a selection (for a lesson list or a handout), copy them or search the Bible for the words of a group.
+  On Android tap a verse number, Cross references.
 * **Compare verses:** right-click a verse, Compare this verse in all versions... shows it in every installed version, one under the other,
   and copies them all. On Android tap a verse number, Compare in all versions (tap a version's name to open the verse in it).
 * **Back and Forward:** each tab remembers the chapters you read. Desktop: Alt+Left and Alt+Right (also in the View menu); Android: the
@@ -88,7 +91,8 @@ numbers, and light and dark themes. It opens the module formats directly, so the
   for each verse the version changed last wins. Removing a verse from the list asks whether to remove it everywhere or only here.
 * **Reading aids:** right-click a verse to bookmark it (★), highlight it in one of five colours, or add a note (✎). The list of bookmarks and notes can be limited to one colour of highlight.
   They belong to the verse, not to a module, so they show in every version. View, Bookmarks and notes... lists them,
-  and exports or imports them as a text file that the Android app reads too.
+  and exports or imports them as a text file that the Android app reads too. *Handout...* makes a PDF (A4 or Letter) or a Markdown file of the verses in the list,
+  with their words, notes and tags, for a lesson or a small group: limit the list to a tag or a colour first. On Android the Bookmarks and notes screen has the same Handout, to share or save.
 * **Dictionaries and commentaries:** View, Dictionaries... browses the dictionaries and lexicons in your module folders
   (Sword, MySword and theWord formats, the Strong's ones too); a Sword commentary opens like a Bible.
 * **Select and copy:** drag across the text (or double-click a word) and press Ctrl+C. With nothing selected the whole

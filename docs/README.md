@@ -20,7 +20,9 @@
 | see a verse in all my versions | [Compare](desktop-guide.md#compare-a-verse-in-every-version) |
 | read two or three versions side by side | [Parallel versions](desktop-guide.md#parallel-versions) |
 | look up the Greek or Hebrew behind a word | [Strong's numbers](desktop-guide.md#strongs-numbers), [Word study](desktop-guide.md#word-study), [Interlinear](desktop-guide.md#interlinear) |
+| see the cross references of a verse, with their words, and collect them | [All the cross references of a verse](desktop-guide.md#all-the-cross-references-of-a-verse) |
 | bookmark, highlight in colour, write a note, tag a verse | [Your notes](desktop-guide.md#7-your-notes-bookmarks-highlights-notes-tags) |
+| print or hand out your notes and highlights (PDF, Markdown) | [A handout of your notes](desktop-guide.md#a-handout-of-your-notes) |
 | see all my highlights of one colour, or everything tagged *prayer* | [The list](desktop-guide.md#the-list) |
 | read the Bible in a year (and not fall behind) | [Reading plans](desktop-guide.md#8-reading-plans) |
 | get a verse each day | [Verse of the day](desktop-guide.md#9-verse-of-the-day) |

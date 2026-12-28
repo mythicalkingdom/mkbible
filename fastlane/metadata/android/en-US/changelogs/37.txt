@@ -1,0 +1,1 @@
+New: cross references of a verse from the Treasury of Scripture Knowledge (tap a verse number): grouped by the words they are about, with their text; go there, tag, copy or search the words. Handouts: make a PDF or Markdown file of your bookmarks, highlights and notes (limit the list by tag or colour first) and share or save it. Desktop reader too.

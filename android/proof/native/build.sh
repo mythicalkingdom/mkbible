@@ -26,6 +26,6 @@ else
 fi
 command -v "$FPC" >/dev/null 2>&1 || [ -x "$FPC" ] || { echo "FPC cross compiler not found: run native/build-toolchain.sh, or see android/README.md"; exit 1; }
 mkdir -p out-$T ../app/src/main/jniLibs/$ABI
-$FPC -Tandroid $PFLAG -Fu$U/rtl -Fu$U/jni -Fu$U/paszlib -Fu$U/bzip2 -Fu$U/fcl-base -Fu$U/regexpr -Fu$U/sqlite -Fu$U/rtl-objpas -Fu$U/rtl-extra -Fu$U/rtl-unicode -Fu$U/hash -Fu../../../src -Fi../../../src -FUout-$T -FEout-$T \
+$FPC -Tandroid $PFLAG -Fu$U/rtl -Fu$U/jni -Fu$U/paszlib -Fu$U/bzip2 -Fu$U/fcl-base -Fu$U/regexpr -Fu$U/sqlite -Fu$U/rtl-objpas -Fu$U/rtl-extra -Fu$U/rtl-unicode -Fu$U/hash -Fu$U/fcl-pdf -Fu$U/fcl-image -Fu$U/pasjpeg -Fu$U/libgd -Fu$U/fcl-xml -Fu../../../src -Fi../../../src -FUout-$T -FEout-$T \
   -O2 -XX -CX -Xs $LINK -Fl$NDK/$TR/29 -Fl$NDK/$TR -vew mkbibjni.pas
 cp out-$T/libmkbibjni.so ../app/src/main/jniLibs/$ABI/

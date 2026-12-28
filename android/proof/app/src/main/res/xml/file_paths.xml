@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- the handouts of the notes (PDF, Markdown) that are shared from the app -->
+    <cache-path name="handouts" path="handouts/" />
+</paths>

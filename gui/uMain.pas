@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, StrUtils, Graphics, Forms, Controls, StdCtrls, ExtCtrls, Menus, Clipbrd, LCLType, Math, Dialogs,
   BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, BCTypes,
   LazUTF8, Types, RegExpr, uTheme, uAboutDlg, uTabs, uFlat, uDialogs,
-  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
+  MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblecfg, mkbiblescan, mkbiblerepo, mkbibaids, mkbibxref, mkbibversion, mkbibfind, mkbibfuzzy, mkbibsearch, mkbibtopics, mkbibcache, mkbibinter, mkbibword, mkbibvotd, mkbibsync;
 
 type
   TTokKind = (tkWord, tkNum, tkHead, tkBreak, tkGap, tkNote, tkSNum);
@@ -275,6 +275,8 @@ type
     procedure MenuNewTabHere(Sender: TObject);
     procedure MenuOtherVersion(Sender: TObject);
     procedure MenuCompare(Sender: TObject);
+    procedure MenuXrefs(Sender: TObject);
+    procedure XrefFind(const Words: String);
     procedure MenuBookmark(Sender: TObject);
     procedure MenuHighlight(Sender: TObject);
     procedure MenuNote(Sender: TObject);
@@ -493,6 +495,7 @@ begin
         'sync': DoCommand(56);
         'study': StrongStudy('G2316');
         'compare': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuCompare(nil); end;
+        'xref': begin PendB := CurBook; PendC := CurChap; PendV := 16; MenuXrefs(nil); end;
         'note': begin PendB := CurBook; PendC := CurChap; PendV := 4; MenuNote(nil); end;
         'keys': DoCommand(10);
       end;
@@ -2096,6 +2099,10 @@ begin
   Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := 'Compare this verse in all versions…';
   Mi.OnClick := @MenuCompare;
+  PaneMenu.Items.Add(Mi);
+  Mi := TMenuItem.Create(PaneMenu);
+  Mi.Caption := 'Cross references…';
+  Mi.OnClick := @MenuXrefs;
   PaneMenu.Items.Add(Mi);
   Mi := TMenuItem.Create(PaneMenu);
   Mi.Caption := '-';
@@ -4128,6 +4135,53 @@ begin
   end;
 end;
 
+
+{ the places that say something about the verse, from the Treasury of Scripture Knowledge (the module TSK of the module folders) }
+procedure TMainForm.MenuXrefs(Sender: TObject);
+var
+  Paths: TStringArray;
+  Arr: TModEntries;
+  Com: AbsBibPtr;
+  G: TXGroups;
+  i: Integer;
+  Spec: String;
+  Found: Boolean;
+begin
+  if Bib = nil then Exit;
+  Paths := LoadPaths;
+  SetLength(Arr, 0);
+  for i := 0 to High(Paths) do ScanDir(Paths[i], Arr);
+  Spec := '';
+  for i := 0 to High(Arr) do
+    if UpperCase(ModuleBaseName(Arr[i].Spec)) = 'TSK' then begin Spec := Arr[i].Spec; Break; end;
+  if Spec = '' then
+    begin
+    if ConfirmDialog(Self, Theme, 'Cross references', 'The cross references come from the Treasury of Scripture Knowledge (module TSK, public domain, about 3 MB: five hundred thousand places).' + LineEnding + LineEnding + 'It is not installed yet. Open Manage modules to download it?', 'Open it', 'Not now') then DoCommand(cmModules);
+    Exit;
+    end;
+  Com := AcquireBib(Spec);
+  if Com = nil then Exit;
+  try
+    Found := XrefsOfVerse(Com, Bib^.GetBookOSIS(PendB), PendC, PendV, G);
+  finally
+    ReleaseBib(Com);
+  end;
+  if not Found then
+    begin
+    InfoDialog(Self, Theme, 'Cross references', 'The Treasury has no cross references for ' + Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV) + '.');
+    Exit;
+    end;
+  XrefDialog(Self, Theme, Bib, Bib^.GetBookName(PendB) + ' ' + IntToStr(PendC) + ':' + IntToStr(PendV), 'Treasury of Scripture Knowledge', G, @RefOpen, @XrefFind);
+end;
+
+{ the words of a group of cross references, searched for in the Bible }
+procedure TMainForm.XrefFind(const Words: String);
+begin
+  Hinting := False;
+  SearchEd.Font.Color := Theme.Text;
+  SearchEd.Text := Words;
+  RunSearch(Words);
+end;
 
 { ------------------------------------------------------------------ footnotes and cross references }
 
