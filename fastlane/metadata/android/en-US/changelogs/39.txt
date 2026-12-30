@@ -1,1 +1,0 @@
-New: E-ink screen mode in Settings (on by itself on Boox and similar readers): black on white, no animation, tap the page edges or press the volume or page keys to turn a page, highlights as greys. Also: an x clears the search box, cross references of a verse, PDF or Markdown handouts of your notes.

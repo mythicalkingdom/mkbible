@@ -141,7 +141,9 @@ end;
 procedure TestPlans(B: AbsBibPtr);
 var
   I, D, K, N, Total, T, Vs: Integer;
-  Days: TPlanDays;
+  Days, Days2: TPlanDays;
+  TestFile: String;
+  Same: Boolean;
   Seen: array of Boolean;
   Dup, Empty: Boolean;
   Start: array of Integer;
@@ -210,6 +212,27 @@ begin
       if N > Psalms then Psalms := N;
     end;
     Check('even plan: the longest day is at most 2.2 times the shortest', Psalms * 10 <= Gospels * 22, IntToStr(Gospels) + '..' + IntToStr(Psalms));
+    { the days kept in a cache file (the web program) come back the same; a file of another text is not used }
+    TestFile := GetTempDir + 'mkbplan' + IntToStr(GetProcessID) + '.txt';
+    DeleteFile(TestFile);
+    Check('plan cache: no file, not built, False', not PlanDaysCached(I, B, TestFile, False, Days2));
+    Check('plan cache: built and written', PlanDaysCached(I, B, TestFile, True, Days2) and FileExists(TestFile));
+    Check('plan cache: read back, same days', PlanDaysCached(I, B, TestFile, False, Days2) and (Length(Days2) = Length(Days)));
+    Same := Length(Days2) = Length(Days);
+    for D := 0 to High(Days) do
+      if Same then
+      begin
+        if Length(Days2[D]) <> Length(Days[D]) then Same := False
+        else for K := 0 to High(Days[D]) do
+          if (Days2[D][K].B <> Days[D][K].B) or (Days2[D][K].C <> Days[D][K].C) or (Days2[D][K].V1 <> Days[D][K].V1) or (Days2[D][K].V2 <> Days[D][K].V2) then Same := False;
+      end;
+    Check('plan cache: every day the same as made', Same);
+    with TStringList.Create do
+    try
+      LoadFromFile(TestFile); Strings[0] := Strings[0] + 'x'; SaveToFile(TestFile);
+    finally Free; end;
+    Check('plan cache: a file of another signature is not read', not PlanDaysCached(I, B, TestFile, False, Days2));
+    DeleteFile(TestFile);
   end;
   { progress, and what two devices do }
   I := Idx('Gospels in 30');

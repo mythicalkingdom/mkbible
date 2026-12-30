@@ -33,6 +33,7 @@ type
     SearchOn: Boolean;         { search = 1: the /search request is answered }
     SearchRegex: Boolean;      { search_regex = 1: mode=regex is allowed (a regular expression can be slow) }
     SearchSecs: Integer;       { search_secs: a search stops after this long and says so }
+    PlanCache: String;         { plan_cache: a folder for the days of the even-days plan (made once per module); '' = that plan is not offered }
     StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
     GreekDict, HebrewDict: String;       { names of the Strong's dictionaries (strongs_greek, strongs_hebrew) }
     GreekConf, HebrewConf: String;       { their conf files, '' when not installed }
@@ -46,6 +47,8 @@ type
 
 function LoadWebConfig(const FileName: String; out C: TWebConfig; out Err: String): Boolean;
 function CheckWebConfig(const C: TWebConfig; Report: TStrings): Boolean;
+{ makes the plan cache files of every served module (mkbible-web --build-plans) }
+function BuildPlanCaches(const C: TWebConfig; Report: TStrings): Boolean;
 procedure ParseQuery(const Q: String; Params: TStrings);
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 
@@ -206,6 +209,7 @@ begin
   C.SearchOn := True;
   C.SearchRegex := False;
   C.SearchSecs := 5;
+  C.PlanCache := '';
   C.StrongsUrl := '';
   C.GreekDict := ''; C.HebrewDict := ''; C.GreekConf := ''; C.HebrewConf := '';
   L := TStringList.Create;
@@ -245,6 +249,7 @@ begin
       else if K = 'search' then C.SearchOn := Pos(LowerCase(V), '1 yes true on') > 0
       else if K = 'search_regex' then C.SearchRegex := Pos(LowerCase(V), '1 yes true on') > 0
       else if K = 'search_secs' then C.SearchSecs := StrToIntDef(V, C.SearchSecs)
+      else if K = 'plan_cache' then C.PlanCache := V
       else if K = 'strongs_url' then C.StrongsUrl := V
       else if K = 'strongs_greek' then C.GreekDict := V
       else if K = 'strongs_hebrew' then C.HebrewDict := V
@@ -308,7 +313,20 @@ begin
   if C.HebrewDict <> '' then
     if C.HebrewConf = '' then begin Report.Add('MISSING  Strong''s Hebrew dictionary ' + C.HebrewDict); Result := False; end
     else Report.Add('ok       Strong''s Hebrew: ' + C.HebrewDict);
+  if C.PlanCache <> '' then
+    if not DirectoryExists(C.PlanCache) then begin Report.Add('MISSING  plan_cache folder ' + C.PlanCache); Result := False; end
+    else Report.Add('ok       plan_cache ' + C.PlanCache + ' (mkbible-web --build-plans fills it)');
   Report.Add('default module: ' + C.Default);
+end;
+
+{ the cache file of a plan for a module: letters and digits of the module's name only }
+function PlanCacheFile(const C: TWebConfig; Idx, P: Integer): String;
+var I: Integer; N: String;
+begin
+  N := '';
+  for I := 1 to Length(C.Mods[Idx].Name) do
+    if C.Mods[Idx].Name[I] in ['A'..'Z', 'a'..'z', '0'..'9'] then N := N + LowerCase(C.Mods[Idx].Name[I]);
+  Result := IncludeTrailingPathDelimiter(C.PlanCache) + 'plan-' + N + '-' + PlanId(P) + '.txt';
 end;
 
 { index of the served module a request name means, -1 if none (an unknown or not installed module) }
@@ -501,6 +519,32 @@ begin
   B := NewBibObj(C.Mods[Idx].Conf);
   if B^.OpenBible = bibOk then Result := B
   else FreeBibObj(B);
+end;
+
+function BuildPlanCaches(const C: TWebConfig; Report: TStrings): Boolean;
+var Idx, P: Integer; B: AbsBibPtr; Days: TPlanDays;
+begin
+  Result := True;
+  if C.PlanCache = '' then begin Report.Add('no plan_cache folder in the configuration'); Result := False; Exit; end;
+  if not DirectoryExists(C.PlanCache) then begin Report.Add('MISSING  plan_cache folder ' + C.PlanCache); Result := False; Exit; end;
+  for Idx := 0 to High(C.Mods) do
+  begin
+    if C.Mods[Idx].Conf = '' then Continue;
+    B := OpenServed(C, Idx);
+    if B = nil then begin Report.Add('CANNOT OPEN  ' + C.Mods[Idx].Name); Result := False; Continue; end;
+    try
+      for P := 0 to PlanCount - 1 do
+        if PlanIsEven(P) then
+        begin
+          if PlanDaysCached(P, B, PlanCacheFile(C, Idx, P), False, Days) then Report.Add('ok       ' + C.Mods[Idx].Name + ' ' + PlanId(P) + ' (up to date)')
+          else if PlanDaysCached(P, B, PlanCacheFile(C, Idx, P), True, Days) then Report.Add('made     ' + C.Mods[Idx].Name + ' ' + PlanId(P))
+          else begin Report.Add('CANNOT WRITE  ' + PlanCacheFile(C, Idx, P)); Result := False; end;
+        end;
+    finally
+      B^.CloseBible;
+      FreeBibObj(B);
+    end;
+  end;
 end;
 
 function ModuleIndex(const C: TWebConfig; Params: TStrings): Integer;
@@ -1021,7 +1065,8 @@ begin
 end;
 
 { /plans : the reading plans offered; /plan?id=gospels30&day=3[&v=kjv] : what to read on a day of a plan.  The plan that cuts days by
-  verses (it reads the whole Bible to find the places to stop) is not offered here. }
+  verses reads the whole Bible to find the places to stop (seconds), so it is made once per module and kept in the plan_cache folder
+  (mkbible-web --build-plans, or the first request); without that folder it is not offered here. }
 procedure DoPlans(const C: TWebConfig; out R: TWebReply);
 var I, N: Integer; S: String;
 begin
@@ -1029,7 +1074,7 @@ begin
   N := 0;
   for I := 0 to PlanCount - 1 do
   begin
-    if PlanIsEven(I) then Continue;
+    if PlanIsEven(I) and (C.PlanCache = '') then Continue;
     if N > 0 then S := S + ',';
     Inc(N);
     S := S + '{"id":' + JsonStr(PlanId(I)) + ',"name":' + JsonStr(PlanName(I)) + ',"description":' + JsonStr(PlanText(I)) +
@@ -1050,7 +1095,7 @@ begin
   if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
   Id := LowerCase(Params.Values['id']);
   P := -1;
-  for I := 0 to PlanCount - 1 do if (PlanId(I) = Id) and not PlanIsEven(I) then P := I;
+  for I := 0 to PlanCount - 1 do if (PlanId(I) = Id) and (not PlanIsEven(I) or (C.PlanCache <> '')) then P := I;
   if P < 0 then begin Fail(R, 404, 'unknown plan (see /plans)'); Exit; end;
   Day := StrToIntDef(Params.Values['day'], 0);
   if (Day < 1) or (Day > PlanLength(P)) then begin Fail(R, 400, 'day is 1 to ' + IntToStr(PlanLength(P))); Exit; end;
@@ -1060,7 +1105,15 @@ begin
   B := OpenServed(C, Idx);
   if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
   try
-    BuildPlan(P, B, Days);
+    if PlanIsEven(P) then
+    begin
+      if not PlanDaysCached(P, B, PlanCacheFile(C, Idx, P), True, Days) and (Length(Days) = 0) then
+      begin Fail(R, 500, 'cannot make the plan'); Exit; end;
+      { built but not written: the folder cannot be written, and every request would take seconds }
+      if not FileExists(PlanCacheFile(C, Idx, P)) then
+      begin Fail(R, 503, 'plan cache not ready: run mkbible-web --build-plans as a user that can write the plan_cache folder'); Exit; end;
+    end
+    else BuildPlan(P, B, Days);
     Lbl := DayLabel(B, Days[Day - 1]);
     if Fmt = 'text' then begin Reply(R, 200, 'text/plain; charset=utf-8', 'Day ' + IntToStr(Day) + ' of ' + IntToStr(PlanLength(P)) + ': ' + Lbl + #10); Exit; end;
     Refs := '';

@@ -20,6 +20,12 @@ function PlanId(I: Integer): String;
 function PlanIsEven(I: Integer): Boolean;      { cut by verses: reads every verse of the Bible to find the places to stop, which takes a moment }
 { the days of plan I made from the books of Bib (the even plan reads every verse of it, which takes a moment) }
 procedure BuildPlan(I: Integer; Bib: AbsBibPtr; out Days: TPlanDays);
+{ The days of plan I through a cache file (the web program: the even plan takes seconds to make).  A file that is there and was made from
+  the same text (see PlanSignature) is read; else, with Build, the days are made and written (False when the file cannot be written);
+  without Build a missing or old file gives False. }
+function PlanDaysCached(I: Integer; Bib: AbsBibPtr; const CacheFile: String; Build: Boolean; out Days: TPlanDays): Boolean;
+{ what the days of a plan depend on: the number of verses of every chapter of the module }
+function PlanSignature(Bib: AbsBibPtr): String;
 { 'Genesis 1-3, Matthew 1' }
 function DayLabel(Bib: AbsBibPtr; const D: TDayChaps): String;
 
@@ -200,6 +206,101 @@ begin
     end;
   finally
     Names.Free;
+  end;
+end;
+
+function PlanSignature(Bib: AbsBibPtr): String;
+var B, C: Integer; H: Cardinal; N: Int64; Ver: String;
+begin
+  H := 2166136261; N := 0;
+  for B := 1 to Bib^.GetBookCount do
+    for C := 1 to Bib^.GetChapterCount(B) do
+    begin
+      H := (H xor Cardinal(Bib^.GetVerseCount(B, C) + 1000 * B + 100000 * C)) * 16777619;
+      Inc(N, Bib^.GetVerseCount(B, C));
+    end;
+  { the module's own version and description too: the places the days end at come from its paragraph and heading marks, which a new
+    edition can change without a verse being added }
+  Ver := Bib^.GetVersion + '|' + Bib^.GetDescription;
+  for B := 1 to Length(Ver) do H := (H xor Ord(Ver[B])) * 16777619;
+  Result := IntToStr(Bib^.GetBookCount) + '-' + IntToStr(N) + '-' + IntToHex(H, 8);
+end;
+
+function PlanDaysCached(I: Integer; Bib: AbsBibPtr; const CacheFile: String; Build: Boolean; out Days: TPlanDays): Boolean;
+const Head = 'mkbible-plan 1 ';
+var
+  L, Parts, Tok: TStringList;
+  Sig, Id: String;
+  D, K: Integer;
+  F: TextFile;
+  Tmp: String;
+begin
+  Result := False;
+  SetLength(Days, 0);
+  Sig := PlanSignature(Bib);
+  Id := Plans[I].Id;
+  if FileExists(CacheFile) then
+  begin
+    L := TStringList.Create; Parts := TStringList.Create; Tok := TStringList.Create;
+    try
+      try
+        L.LoadFromFile(CacheFile);
+        if (L.Count = Plans[I].Days + 1) and (L[0] = Head + Id + ' ' + Sig) then
+        begin
+          SetLength(Days, Plans[I].Days);
+          Result := True;
+          for D := 0 to Plans[I].Days - 1 do
+          begin
+            SetLength(Days[D], 0);
+            if L[D + 1] = '' then Continue;
+            Parts.Clear; Parts.Delimiter := ';'; Parts.StrictDelimiter := True; Parts.DelimitedText := L[D + 1];
+            SetLength(Days[D], Parts.Count);
+            for K := 0 to Parts.Count - 1 do
+            begin
+              Tok.Clear; Tok.Delimiter := ','; Tok.StrictDelimiter := True; Tok.DelimitedText := Parts[K];
+              if Tok.Count <> 4 then begin Result := False; Break; end;
+              Days[D][K].B := StrToIntDef(Tok[0], 0); Days[D][K].C := StrToIntDef(Tok[1], 0);
+              Days[D][K].V1 := StrToIntDef(Tok[2], 0); Days[D][K].V2 := StrToIntDef(Tok[3], 0);
+              if (Days[D][K].B < 1) or (Days[D][K].C < 1) then begin Result := False; Break; end;
+            end;
+            if not Result then Break;
+          end;
+        end;
+      except
+        Result := False;
+      end;
+    finally
+      L.Free; Parts.Free; Tok.Free;
+    end;
+    if Result then Exit;
+    SetLength(Days, 0);
+  end;
+  if not Build then Exit;
+  BuildPlan(I, Bib, Days);
+  { written to a temporary file and renamed, so that a request never reads half a file }
+  Tmp := CacheFile + '.' + IntToStr(GetProcessID) + '.tmp';
+  try
+    AssignFile(F, Tmp);
+    Rewrite(F);
+    try
+      WriteLn(F, Head + Id + ' ' + Sig);
+      for D := 0 to High(Days) do
+      begin
+        for K := 0 to High(Days[D]) do
+        begin
+          if K > 0 then Write(F, ';');
+          Write(F, Days[D][K].B, ',', Days[D][K].C, ',', Days[D][K].V1, ',', Days[D][K].V2);
+        end;
+        WriteLn(F);
+      end;
+    finally
+      CloseFile(F);
+    end;
+    Result := RenameFile(Tmp, CacheFile);
+    if not Result then DeleteFile(Tmp);
+  except
+    Result := False;
+    DeleteFile(Tmp);
   end;
 end;
 

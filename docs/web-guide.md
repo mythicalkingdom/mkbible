@@ -152,6 +152,8 @@ version, `date=2026-12-24` for another day, `format=html|text|json`.
 **Reading plans:** `/plans` lists them (`bible365`, `bible365even`, `mixed365`, `bible730`, `nt90`, `gospels30`, `psalms30`, `proverbs31`). `/plan?id=bible365&day=5&v=KJV` gives day 5's readings, with the text. Link a "read today's chapters"
 page to it; you compute the day number from the date you started.
 
+`bible365even` (the whole Bible in days of about the same number of verses, each ending at a chapter, a heading or a paragraph) takes a few seconds to work out, so it is made once for each version and kept in a folder. Add `plan_cache = /var/cache/mkbible-web` to the configuration, create the folder so that the web server's user can write it (`mkdir -p` and `chown`), and run `mkbible-web --conf /etc/mkbible-web.conf --build-plans` after installing or replacing a version. Without `plan_cache` that plan is not offered. A version that is replaced is noticed (its version, description and chapter sizes are kept with the days) and the days are made again.
+
 **Compare:** `/compare?ref=John+3:16&v=KJV,ASV,WEBU` returns the passage in each version, for a "see it in other translations" link.
 
 ## 9. Strong's numbers and cross references
@@ -174,6 +176,7 @@ Add `data-xrefs="1"` and the cross reference marks (†) open a small list of **
     max_results = 50                     # most hits in one search answer
     search_secs = 5                      # a search stops after this long
     search = 1                           # 0 turns search off
+    plan_cache = /var/cache/mkbible-web  # a writable folder: offers the even-days plan (see section 8)
     cors = *                             # which other sites' pages may call this; empty = only your own
     cache = 86400                        # seconds browsers and proxies may keep an answer
     strongs_greek = StrongsGreek         # for /strongs and data-strongs

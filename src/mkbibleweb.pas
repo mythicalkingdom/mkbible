@@ -4,6 +4,7 @@ program mkbibleweb;
 
     mkbible-web.cgi?ref=John+3:16-18&v=KJV&format=html           (CGI: the query comes from the server)
     mkbible-web --conf FILE --query 'ref=John+3:16&v=KJV'        (command line: try a request)
+    mkbible-web --conf FILE --build-plans                        (make the plan cache files, see plan_cache)
     mkbible-web --conf FILE --check                              (check the configuration and the modules)
 
   The configuration file is --conf FILE, else $MKBIBLE_WEB_CONF, else mkbible-web.conf next to the program,
@@ -52,9 +53,9 @@ var
   Params, Report: TStringList;
   Reply: TWebReply;
   i, P: Integer;
-  CheckOnly, Cli: Boolean;
+  CheckOnly, Cli, Plans: Boolean;
 begin
-  ConfName := ''; Query := ''; CheckOnly := False; Cli := False; Endpoint := '';
+  ConfName := ''; Query := ''; CheckOnly := False; Cli := False; Plans := False; Endpoint := '';
   i := 1;
   while i <= ParamCount do
   begin
@@ -62,7 +63,8 @@ begin
     else if (ParamStr(i) = '--query') and (i < ParamCount) then begin Inc(i); Query := ParamStr(i); Cli := True; end
     else if (ParamStr(i) = '--endpoint') and (i < ParamCount) then begin Inc(i); Endpoint := ParamStr(i); end
     else if ParamStr(i) = '--check' then CheckOnly := True
-    else begin WriteLn('usage: mkbible-web [--conf FILE] (--check | --query "ref=John+3:16&v=KJV" [--endpoint modules|books|get_chapter])'); Halt(2); end;
+    else if ParamStr(i) = '--build-plans' then Plans := True
+    else begin WriteLn('usage: mkbible-web [--conf FILE] (--check | --build-plans | --query "ref=John+3:16&v=KJV" [--endpoint modules|books|get_chapter])'); Halt(2); end;
     Inc(i);
   end;
   ConfName := FindConfFile(ConfName);
@@ -71,6 +73,18 @@ begin
     if CheckOnly or Cli then begin WriteLn(ConfName, ': ', Err); Halt(1); end;
     Emit(500, 'application/json; charset=utf-8', '{"error":"server is not configured"}' + #10, Conf, False);
     Halt(0);
+  end;
+  if Plans then
+  begin
+    Report := TStringList.Create;
+    try
+      P := 0;
+      if not BuildPlanCaches(Conf, Report) then P := 1;
+      Write(Report.Text);
+    finally
+      Report.Free;
+    end;
+    Halt(P);
   end;
   if CheckOnly then
   begin
