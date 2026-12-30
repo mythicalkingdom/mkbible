@@ -26,7 +26,7 @@ import java.util.Locale
 
 /** All the bookmarks, highlights and notes, in the order of the Bible: tap one to go there; export and import them as a text file. */
 @Composable
-fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
+fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, eink: Boolean, syncOn: Boolean, onClose: () -> Unit, onGo: (Int, Int, Int) -> Unit) {
     val context = LocalContext.current
     var filter by remember { mutableIntStateOf(0) }            // 0 all, 1 bookmarks, 2 highlights, 3 notes
     var tagFilter by remember { mutableStateOf<String?>(null) }
@@ -88,7 +88,7 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
                     for (c in colorsUsed)
                         FilterChip(colorFilter == c, { colorFilter = if (colorFilter == c) 0 else c },
                             { Text(colorNames[c - 1], maxLines = 1, fontSize = 13.sp) },
-                            leadingIcon = { Box(Modifier.size(12.dp).clip(CircleShape).background(highlightColor(c, dark))) })
+                            leadingIcon = { Box(Modifier.size(12.dp).clip(CircleShape).background(highlightColor(c, dark, eink))) })
                 }
                 if (tagCounts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((t, n) in tagCounts)
@@ -105,11 +105,11 @@ fun AidsScreen(aids: AidsStore, bible: Bible, dark: Boolean, syncOn: Boolean, on
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("${bk?.name ?: a.osis} ${a.chapter}:${a.verse}", fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
                                     if (a.bookmark > 0) Text("★", fontSize = 14.sp)
-                                    if (a.color > 0) Box(Modifier.size(14.dp).clip(CircleShape).background(highlightColor(a.color, dark)))
+                                    if (a.color > 0) Box(Modifier.size(14.dp).clip(CircleShape).background(highlightColor(a.color, dark, eink)))
                                 }
                                 if (bk != null)
                                     Text(bible.verseText(bk.number, a.chapter, a.verse), fontSize = 14.sp, maxLines = 2,
-                                        modifier = if (a.color > 0) Modifier.background(highlightColor(a.color, dark)) else Modifier)
+                                        modifier = if (a.color > 0) Modifier.background(highlightColor(a.color, dark, eink)) else Modifier)
                                 if (a.noteText.isNotEmpty()) Text("✎ " + a.noteText, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
                                 if (a.tags.isNotEmpty()) Text(a.tagList.joinToString(" ") { "#$it" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp))
                             }

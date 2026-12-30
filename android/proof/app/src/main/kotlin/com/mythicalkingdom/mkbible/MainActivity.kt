@@ -61,6 +61,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -89,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,17 +110,39 @@ class MainActivity : ComponentActivity() {
         val store = ModuleStore(root)
         setContent {
             var look by remember { mutableStateOf(loadLook(prefs)) }
-            val dark = look.theme == 2 || (look.theme == 0 && isSystemInDarkTheme())
+            val dark = !look.eink && (look.theme == 2 || (look.theme == 0 && isSystemInDarkTheme()))
             val view = LocalView.current
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
             }
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Reader(store, prefs, look, dark) { look = it; saveLook(prefs, it) }
+            MaterialTheme(colorScheme = if (look.eink) EInkColors else if (dark) darkColorScheme() else lightColorScheme()) {
+                // on e-ink a press shows nothing until the action happens: no ripple
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalRippleConfiguration provides (if (look.eink) null else androidx.compose.material3.RippleConfiguration())) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Reader(store, prefs, look, dark) { look = it; saveLook(prefs, it) }
+                    }
                 }
             }
         }
+    }
+
+    /** Set by the reader while the e-ink mode is on and the text is what is shown: turns a page (true = forward). */
+    var pageKeys: ((Boolean) -> Unit)? = null
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val h = pageKeys
+        if (h != null) when (keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { if (event.repeatCount == 0) h(true); return true }
+            android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> { if (event.repeatCount == 0) h(false); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (pageKeys != null && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+                keyCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN || keyCode == android.view.KeyEvent.KEYCODE_PAGE_UP)) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun copyAssets(path: String, dest: File) {
@@ -210,6 +234,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
     // the verse at the top of the screen (0 = the very top): remembered per tab and between runs, survives a change of text size
     var topVerse by remember { mutableIntStateOf(tabs[active].scroll) }
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    var viewH by remember { mutableIntStateOf(0) }                    // the height of the page, for turning pages
     var picking by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchStart by remember { mutableStateOf("") }      // a search to run when the search screen opens (a Strong's number)
@@ -304,7 +329,9 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         saveTabs(prefs, snapshot, active)
         prefs.edit().putString("module", curModule).apply()
     }
-    LaunchedEffect(active, tabs.size) { if (tabs.size > 1) tabBarState.animateScrollToItem(active.coerceIn(0, tabs.size - 1)) }
+    LaunchedEffect(active, tabs.size) {
+        if (tabs.size > 1) { val at = active.coerceIn(0, tabs.size - 1); if (look.eink) tabBarState.scrollToItem(at) else tabBarState.animateScrollToItem(at) }
+    }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -350,7 +377,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         }
         val v = renderChapter(src, bible, showFoot, showXref, look, dark, strongOn,
             if (bible.commentary) emptyMap() else aids.chapter(b.osis, chap), if (look.original) { n -> lexicons.original(n) } else { _ -> "" })
-        if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags), v.notes, v.verseOffsets)
+        if (hitTerm.isBlank()) v else ChapterView(highlighted(v.text, hitTerm, if (dark) Color(0xFF6B5E00) else Color(0xFFFFF176), hitFlags, look.eink), v.notes, v.verseOffsets)
     }
     LaunchedEffect(book, chap) { scroll.scrollTo(0) }
     // a jump to a verse (or back to the top, -1): once this chapter's text has been laid out, scroll there
@@ -432,6 +459,40 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         if (chap > 1) chap--
         else if (book > 1) { book--; chap = bible.books[book - 1].chapters }
     }
+
+    // e-ink: a page at a time instead of a scroll.  One jump, no animation, the first line of the page is a whole line, and the last
+    // line of the page before is repeated at the top.  At the end of the chapter the next page is the next chapter.
+    val pageScope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun pageTurn(down: Boolean) {
+        pageScope.launch {
+            val lh = with(density) { (look.fontSize * look.lineFactor).sp.toPx() }
+            val pad = with(density) { 8.dp.toPx() }
+            val step = (viewH - lh).coerceAtLeast(lh)
+            val here = scroll.value
+            val l = layout
+            if (down) {
+                if (here >= scroll.maxValue) { next(); return@launch }
+                var t = (here + step).coerceAtMost(scroll.maxValue.toFloat())
+                if (l != null && t < scroll.maxValue) {
+                    val s = l.getLineTop(l.getLineForVerticalPosition(t - pad)) + pad
+                    if (s > here) t = s
+                }
+                scroll.scrollTo(Math.round(t))
+            } else {
+                if (here <= 0) { prev(); return@launch }
+                var t = (here - step).coerceAtLeast(0f)
+                if (l != null && t > 0f) t = (l.getLineTop(l.getLineForVerticalPosition(t - pad)) + pad).coerceIn(0f, here.toFloat())
+                scroll.scrollTo(Math.round(t))
+            }
+        }
+    }
+    fun edgeTap(x: Float, w: Float) { if (x < w * 0.3f) pageTurn(false) else if (x > w * 0.7f) pageTurn(true) }
+    // the volume keys and the page keys of the device turn the page too (the activity passes them on), unless another page is open
+    val covered = searching || aidsScreen || plansScreen || votdOpen || dictionaries || firstRun || downloading || modPicker || settings || about ||
+        syncOpen || parallelPick || openNote != null || openStrong != null || verseMenu != 0 || noteFor != 0 || tagFor != 0 || xrefVerse != 0 ||
+        compareVerse != 0 || commentFor != null || infoFor != null || viewMenu
+    SideEffect { (context as? MainActivity)?.pageKeys = if (look.eink && !covered) { down -> pageTurn(down) } else null }
 
     Scaffold(
         topBar = {
@@ -521,7 +582,13 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
         },
     ) { pad ->
         var drag = 0f
+        val fling = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
         Column(Modifier.padding(pad).fillMaxSize()
+            .onSizeChanged { viewH = it.height }
+            // e-ink: a tap near the left or right edge turns the page
+            .pointerInput(look.eink, book, chap, curModule) {
+                if (look.eink) detectTapGestures { pos -> edgeTap(pos.x, size.width.toFloat()) }
+            }
             // swipe right for the previous chapter, left for the next
             .pointerInput(book, chap, curModule) {
                 detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragCancel = { drag = 0f },
@@ -531,7 +598,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         drag = 0f
                     }) { _, d -> drag += d }
             }
-            .verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            .verticalScroll(scroll, flingBehavior = if (look.eink) NoFling else fling).padding(horizontal = 16.dp, vertical = 8.dp)) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalTextToolbar provides rememberCleaningToolbar(look.copyNums)) {
               androidx.compose.foundation.text.selection.SelectionContainer {
@@ -551,6 +618,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         else {
                             val w = view.text.getStringAnnotations("strong", off, (off + 1).coerceAtMost(view.text.length)).firstOrNull()
                             if (w != null) openStrong = w.item to view.text.text.substring(w.start, w.end).trim().trimStart { it.isDigit() || it == '\u2009' || it.isWhitespace() }
+                            else if (look.eink) edgeTap(pos.x, size.width.toFloat())
                         }
                     }
                 })
@@ -627,7 +695,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
                         for (c in 1..AIDS_COLORS) {
                             val on = (aid?.color ?: 0) == c
                             Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(highlightColor(c, dark))
+                                .background(highlightColor(c, dark, look.eink))
                                 .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
                                 .clickable { aids.setColor(b.osis, chap, v, if (on) 0 else c) })
                         }
@@ -889,7 +957,7 @@ fun Reader(store: ModuleStore, prefs: SharedPreferences, look: Look, dark: Boole
             })
     }
     if (plansScreen) PlansScreen(planState, bible, prefs, curModule, { plansScreen = false; runSync() }) { bk, ch, vs -> plansScreen = false; go(bk, ch, vs) }
-    if (aidsScreen) AidsScreen(aids, bible, dark, syncOn, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
+    if (aidsScreen) AidsScreen(aids, bible, dark, look.eink, syncOn, { aidsScreen = false }) { bk, ch, vs -> aidsScreen = false; go(bk, ch, vs) }
     if (importing) androidx.compose.material3.AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Importing the folder…") })
     if (dictionaries) DictionariesScreen(store, prefs, { dictionaries = false }) { lexicons.reset() }
     if (settings) SettingsDialog(look, dark, lexicons, mods, fallback, { fallback = it; prefs.edit().putString("searchFallback", it).apply() }, onLook) { settings = false }
@@ -1539,10 +1607,18 @@ fun SettingsDialog(look: Look, dark: Boolean, lex: Lexicons, mods: List<ModInfo>
                         }
                     }
                 }
-                Text("Theme", Modifier.padding(top = 12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("System" to 0, "Light" to 1, "Dark" to 2).forEach { (n, v) ->
-                        if (look.theme == v) Button({ }) { Text(n) } else OutlinedButton({ onLook(look.copy(theme = v)) }) { Text(n) }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("E-ink screen", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(look.eink, { onLook(look.copy(eink = it)) })
+                }
+                if (look.eink) Text("Black on white, no animation. Tap the left or right edge of the page, or press the volume or page keys, to turn a page.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!look.eink) {
+                    Text("Theme", Modifier.padding(top = 12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("System" to 0, "Light" to 1, "Dark" to 2).forEach { (n, v) ->
+                            if (look.theme == v) Button({ }) { Text(n) } else OutlinedButton({ onLook(look.copy(theme = v)) }) { Text(n) }
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1737,4 +1813,23 @@ fun HitBar(term: String, position: String, hasPrev: Boolean, hasNext: Boolean, o
         TextButton(onNext, enabled = hasNext, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Next \u203A") }
         TextButton(onClear, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("\u2715") }
     }
+}
+
+/** Black on white with a few greys: the colour scheme of the e-ink mode (nothing tinted, nothing that is only a shade of purple). */
+val EInkColors = lightColorScheme(
+    primary = Color.Black, onPrimary = Color.White, primaryContainer = Color(0xFFE6E6E6), onPrimaryContainer = Color.Black,
+    secondary = Color.Black, onSecondary = Color.White, secondaryContainer = Color(0xFFE6E6E6), onSecondaryContainer = Color.Black,
+    tertiary = Color.Black, onTertiary = Color.White, tertiaryContainer = Color(0xFFE6E6E6), onTertiaryContainer = Color.Black,
+    background = Color.White, onBackground = Color.Black, surface = Color.White, onSurface = Color.Black,
+    surfaceVariant = Color(0xFFEDEDED), onSurfaceVariant = Color(0xFF111111), surfaceTint = Color.White,
+    inverseSurface = Color.Black, inverseOnSurface = Color.White, inversePrimary = Color.White,
+    error = Color.Black, onError = Color.White, errorContainer = Color(0xFFE6E6E6), onErrorContainer = Color.Black,
+    outline = Color.Black, outlineVariant = Color(0xFF808080), scrim = Color.Black,
+    surfaceBright = Color.White, surfaceDim = Color(0xFFF2F2F2), surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFEDEDED),
+)
+
+/** No coasting after a swipe: on e-ink every frame of a fling is a redraw. */
+object NoFling : androidx.compose.foundation.gestures.FlingBehavior {
+    override suspend fun androidx.compose.foundation.gestures.ScrollScope.performFling(initialVelocity: Float): Float = initialVelocity
 }

@@ -38,7 +38,10 @@ const val AIDS_COLORS = 5
 val COLOR_NAMES = listOf("Yellow", "Green", "Blue", "Pink", "Orange")
 
 /** The highlight colours: 1 yellow, 2 green, 3 blue, 4 pink, 5 orange; paler or deeper to suit the theme. */
-fun highlightColor(i: Int, dark: Boolean): Color = if (dark) when (i) {
+fun highlightColor(i: Int, dark: Boolean, eink: Boolean = false): Color = if (eink) when (i) {
+    // greys that stay apart on a screen without colour, and light enough for black text
+    1 -> Color(0xFFEAEAEA); 2 -> Color(0xFFDADADA); 3 -> Color(0xFFCACACA); 4 -> Color(0xFFBABABA); else -> Color(0xFFA8A8A8)
+} else if (dark) when (i) {
     1 -> Color(0xFF6B5E00); 2 -> Color(0xFF2E5E34); 3 -> Color(0xFF2A4F7A); 4 -> Color(0xFF7A2E55); else -> Color(0xFF7A4A1E)
 } else when (i) {
     1 -> Color(0xFFFFF176); 2 -> Color(0xFFB9F6CA); 3 -> Color(0xFFBBDEFB); 4 -> Color(0xFFF8BBD0); else -> Color(0xFFFFCC80)

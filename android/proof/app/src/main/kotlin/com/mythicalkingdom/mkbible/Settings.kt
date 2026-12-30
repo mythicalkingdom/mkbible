@@ -15,7 +15,14 @@ data class Look(
     val strongColor: Boolean = false, // the words that carry a Strong's number are blue
     val strongNums: Boolean = false,  // the Strong's numbers are shown after their words
     val original: Boolean = false,    // the original (Greek, Hebrew) word is shown after each word that has a Strong's number
+    val eink: Boolean = false,        // an e-ink screen: black on white, no animation, pages turned by tapping the edges or the volume keys
 )
+
+/** Devices made for e-ink get the e-ink mode at the first start; everyone else turns it on in Settings. */
+fun looksLikeEink(): Boolean {
+    val s = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND + " " + android.os.Build.MODEL).lowercase()
+    return listOf("onyx", "boox", "supernote", "bigme", "meebook", "ireader", "hanvon", "likebook", "mobiscribe", "inkpalm").any { it in s }
+}
 
 fun loadLook(p: SharedPreferences) = Look(
     fontSize = p.getFloat("fontSize", 18f),
@@ -29,12 +36,13 @@ fun loadLook(p: SharedPreferences) = Look(
     strongColor = p.getBoolean("strongColor", false),
     strongNums = p.getBoolean("strongNums", false),
     original = p.getBoolean("original", false),
+    eink = if (p.contains("eink")) p.getBoolean("eink", false) else looksLikeEink(),
 )
 
 fun saveLook(p: SharedPreferences, l: Look) {
     p.edit().putFloat("fontSize", l.fontSize).putFloat("lineFactor", l.lineFactor).putInt("font", l.font)
         .putInt("theme", l.theme).putBoolean("redLetters", l.redLetters).putBoolean("navAtEnd", l.navAtEnd).putBoolean("copyNums", l.copyNums)
-        .putBoolean("verseLines", l.verseLines).putBoolean("strongColor", l.strongColor).putBoolean("strongNums", l.strongNums).putBoolean("original", l.original).apply()
+        .putBoolean("verseLines", l.verseLines).putBoolean("strongColor", l.strongColor).putBoolean("strongNums", l.strongNums).putBoolean("original", l.original).putBoolean("eink", l.eink).apply()
 }
 
 val FONT_NAMES = listOf("Serif (system)", "Sans (system)", "Charis SIL", "Atkinson Hyperlegible")

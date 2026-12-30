@@ -120,16 +120,17 @@ class Bible(val handle: Long, label: String = "", val commentary: Boolean = fals
 fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolean, look: Look, dark: Boolean, strongOn: Boolean = true,
                   marks: Map<Int, Aid> = emptyMap(), original: (String) -> String = { "" }): ChapterView {
     val base = look.fontSize
-    val jesusRed = if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E)
-    val numColor = if (dark) Color(0xFFC8B88A) else Color(0xFF6B5B3E)
-    val xrefColor = if (dark) Color(0xFF7FB8E6) else Color(0xFF2E6F9E)
-    val footColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
+    val ink = look.eink                     // no colours: black text, the words of Jesus in bold, Strong's words underlined
+    val jesusRed = if (ink) Color.Black else if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E)
+    val numColor = if (ink) Color.Black else if (dark) Color(0xFFC8B88A) else Color(0xFF6B5B3E)
+    val xrefColor = if (ink) Color.Black else if (dark) Color(0xFF7FB8E6) else Color(0xFF2E6F9E)
+    val footColor = if (ink) Color.Black else if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
     val notes = ArrayList<NoteItem>()
     val offsets = HashMap<Int, Int>()
     val ends = HashMap<Int, Int>()          // where the text of each verse stops (for the highlights)
-    val markColor = if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
-    val secColor = if (dark) Color(0xFFB8B2C8) else Color(0xFF55506A)
-    val strongBlue = if (dark) Color(0xFF87ACE1) else Color(0xFF446CAA)
+    val markColor = if (ink) Color.Black else if (dark) Color(0xFFE0B050) else Color(0xFF8A5A00)
+    val secColor = if (ink) Color(0xFF333333) else if (dark) Color(0xFFB8B2C8) else Color(0xFF55506A)
+    val strongBlue = if (ink) Color.Black else if (dark) Color(0xFF87ACE1) else Color(0xFF446CAA)
     val text = buildAnnotatedString {
         var italic = 0; var bold = 0; var jesus = 0; var head = 0
         var inNote = false; var noteX = false; var nb = StringBuilder(); var nrefs = ArrayList<RefLink>()
@@ -145,7 +146,8 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
         var afterSec = false
         fun style() = SpanStyle(
             fontStyle = if (italic > 0) FontStyle.Italic else null,
-            fontWeight = if (bold > 0 || head > 0) FontWeight.Bold else null,
+            fontWeight = if (bold > 0 || head > 0 || (ink && jesus > 0 && look.redLetters)) FontWeight.Bold else null,
+            textDecoration = if (ink && strong > 0 && look.strongColor) androidx.compose.ui.text.style.TextDecoration.Underline else null,
             color = if (sec) secColor else if (jesus > 0 && look.redLetters) jesusRed else if (strong > 0 && look.strongColor) strongBlue else Color.Unspecified,
             fontSize = (if (head > 0) base - 1f else if (sec) base - 1f else base).sp,
         )
@@ -245,7 +247,7 @@ fun renderChapter(src: String, bible: Bible, showFoot: Boolean, showXref: Boolea
         for ((v, a) in marks) {
             val st = offsets[v] ?: continue
             val en = ends[v] ?: continue
-            if (a.color > 0 && en > st) addStyle(SpanStyle(background = highlightColor(a.color, dark)), st, en)
+            if (a.color > 0 && en > st) addStyle(SpanStyle(background = highlightColor(a.color, dark, ink)), st, en)
         }
     }
     return ChapterView(text, notes, offsets)
@@ -433,13 +435,13 @@ fun searchMatchers(term: String, flags: Int): List<Regex> = if (strongsNumber(te
         if (flags and SEARCH_CASE != 0) Regex(p) else Regex(p, RegexOption.IGNORE_CASE) }
 } catch (e: Exception) { emptyList() }
 
-fun highlighted(text: AnnotatedString, term: String, color: Color, flags: Int = 0): AnnotatedString {
+fun highlighted(text: AnnotatedString, term: String, color: Color, flags: Int = 0, eink: Boolean = false): AnnotatedString {
     val t = if (flags and SEARCH_REGEX != 0) term else term.trim()
     if (t.isEmpty()) return text
     val re = searchRegex(t, flags) ?: return text
     return buildAnnotatedString {
         append(text)
-        for (m in re.findAll(text.text)) if (m.range.last >= m.range.first) addStyle(SpanStyle(background = color), m.range.first, m.range.last + 1)
+        for (m in re.findAll(text.text)) if (m.range.last >= m.range.first) addStyle(if (eink) SpanStyle(fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else SpanStyle(background = color), m.range.first, m.range.last + 1)
     }
 }
 

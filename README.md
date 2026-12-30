@@ -222,6 +222,9 @@ time you open it. Everything stays on your device; the app goes online only when
 * **Reading:** words of Jesus in red, footnotes and cross references, headings, paragraph and poetry layout. Swipe
   left or right, or use the Previous and Next buttons. Text size, line spacing, light or dark theme and fonts
   (the system fonts, Charis SIL and Atkinson Hyperlegible).
+* **E-ink screens:** Settings, *E-ink screen* (on by itself on Boox and similar readers) gives black on white without
+  colour, animation, ripple or coasting scrolls; tap the left or right edge of the page, or press the volume or page keys,
+  to turn a page. Highlights show as greys.
 * **Tabs:** several texts open at once; open any verse in another version in a new tab.
 * **Study:** tap a word for its Strong's entry; browse and search dictionaries and Sword commentaries; search the whole
   Bible, a testament or one book, with the options inside words, word starts, exact word, match case and regular expressions, and step through the highlighted hits.
