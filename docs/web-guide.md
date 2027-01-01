@@ -109,6 +109,8 @@ It looks at the browser and chooses between two styles: on an e-reader large but
 
 It offers every version your configuration serves. To choose, or to set the first version, edit the settings between `settings:begin` and `settings:end` near the top of the file; each is explained there. Keep a note of them: a newer `mobile.html` replaces the file.
 
+With `xrefs = TSK` in the configuration (section 10) the menu of a verse (tap its number) also has **Cross references**: the places are grouped by the words of the verse they are about, each with its text, and after a tap on one a bar at the top leads back to where you were. Without that setting the row is not shown.
+
 Good to know:
 
 * It needs JavaScript, but only old JavaScript, so that older e-readers can run it.
@@ -201,6 +203,11 @@ Add `data-xrefs="1"` and the cross reference marks (†) open a small list of **
     cache = 86400                        # seconds browsers and proxies may keep an answer
     strongs_greek = StrongsGreek         # for /strongs and data-strongs
     strongs_hebrew = StrongsHebrew
+    xrefs = TSK                          # cross references, for /xrefs and mobile.html (see below)
+
+`xrefs` needs the module TSK, the Treasury of Scripture Knowledge (public domain, about 3 MB). Install it before you add the line:
+
+    sudo mkbible-modules --root /var/lib/mkbible/mods install TSK
 
 Other places the configuration is looked for: next to the program as `mkbible-web.conf`, or where the `MKBIBLE_WEB_CONF` variable points.
 
@@ -223,6 +230,7 @@ Other places the configuration is looked for: next to the program as `mkbible-we
 | "module not found" | the name is not on a `module =` line, or the `path` has no `mods.d` and `modules` |
 | references in the page do nothing | `data-detect="1"` is missing, or `data-server` is not the program's address, or the page is on another site and `cors` does not allow it |
 | Strong's pop-ups say "not configured" | `strongs_greek` / `strongs_hebrew` lines and the installed dictionaries |
+| `mobile.html` shows no cross references | the `xrefs = TSK` line and the installed module (`--check` names it); a few verses have none |
 | search answers `"complete": false` | the search hit `search_secs`: raise it, or narrow the search with `scope=` |
 | a book name is not found | try the English name or the usual abbreviation: `1 Cor`, `Song of Songs`, `Ps` |
 

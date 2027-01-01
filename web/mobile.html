@@ -47,6 +47,8 @@ button:focus { outline:none; }
 #bVer { width:92px; } #bFind { width:104px; } #bSet { width:72px; }
 #bPrev, #bNext { width:36%; }
 #pg { -webkit-flex:1; flex:1; text-align:center; line-height:44px; font-size:17px; }
+#bk { display:none; border-bottom:2px solid #000; }
+#bkGo { -webkit-flex:1; flex:1; text-align:left; }
 #view { position:absolute; left:0; right:0; top:56px; overflow:hidden; }
 #text { position:relative; padding:0 14px; }
 #text .mkb-passage, #text .mkb-ref { display:block; }
@@ -119,6 +121,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
 
 <div id="app">
   <div class="bar" id="top"><button id="bRef">Loading</button><button id="bVer">KJV</button><button id="bFind">Search</button><button id="bSet">Aa</button></div>
+  <div class="bar" id="bk"><button id="bkGo"></button><button id="bkList">References</button><button id="bkX" aria-label="Stay here">&times;</button></div>
   <div id="view"><div id="text"></div></div>
   <div class="bar" id="bot"><button id="bPrev">&#9664; Previous</button><span id="pg"></span><button id="bNext">Next &#9654;</button></div>
 </div>
@@ -306,6 +309,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     /* long lines are hard to read: the text column, the bars and the panels are at most TW[...] ems of the text size wide, centred */
     var em = ST.tw === 'full' ? 0 : (TEXT_WIDTHS[ST.tw] || TEXT_WIDTHS.auto);
     if (em) css += '#view,.bar,#pBody,#tip{max-width:' + (Math.round(em * fs) + 28) + 'px;margin-left:auto;margin-right:auto}';
+    css += '#bk{top:' + bh + 'px}';
     $('dyn').textContent = css;
     lift = ST.lift > 0 ? ST.lift : (ST.lift < 0 ? 0 : autoLift());
     $('app').style.bottom = lift + 'px'; $('panel').style.bottom = lift + 'px';
@@ -343,17 +347,18 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   }
 
   function layout(keepPlace) {
-    var v = keepPlace ? (S.verse || 1) : 1, H, avail, lines;
+    var v = keepPlace ? (S.verse || 1) : 1, H, avail, lines, top;
     applyLook();
-    H = $('app').clientHeight; lastH = H; avail = H - 2 * bh;
+    top = bh + (BACK.length ? bh : 0);               /* the bar with the way back after a cross reference */
+    H = $('app').clientHeight; lastH = H; avail = H - bh - top;
     if (eink) {
       lines = Math.max(3, Math.floor((avail - 6) / lh));
       viewH = lines * lh;
       step = Math.max(lh, (lines - 1) * lh);          /* one line of the old page is repeated */
-      view.style.top = (bh + Math.floor((avail - viewH) / 2)) + 'px';
+      view.style.top = (top + Math.floor((avail - viewH) / 2)) + 'px';
     } else {
       viewH = avail;
-      view.style.top = bh + 'px';
+      view.style.top = top + 'px';
     }
     view.style.height = viewH + 'px';
     pages = eink ? Math.max(1, Math.ceil(Math.max(0, text.offsetHeight - viewH) / step) + 1) : 1;
@@ -422,6 +427,8 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   }
   function loadChapter(bi, ch, verse, atEnd, off) {
     closeTip();
+    lookupPlace = null;
+    showBack();
     var mine = ++request;
     S.bi = bi; S.ch = ch; S.verse = verse; S.off = off || 0; page = 0; aimTop = 0;
     label();
@@ -627,7 +634,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
           btn.onclick = function () {
             var to = parseInt(this.getAttribute('data-to'), 10);
             S.rd = to ? [parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), to] : null;
-            leavePanel(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
+            leavePanel(); forgetBack(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
           list.appendChild(btn);
         }
         if (!rs.length) list.appendChild(el('div', 'sum', 'No readings for this day.'));
@@ -658,13 +665,13 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   }
   function pickBook(bi) {
     var n = BOOKS[bi][2];
-    if (n === 1) { leavePanel(); loadChapter(bi, 1, 1, false); return; }
+    if (n === 1) { leavePanel(); forgetBack(); loadChapter(bi, 1, 1, false); return; }
     openPanel(BOOKS[bi][1], function (b) {
       for (var c = 1; c <= n; c++) {
         var btn = el('button', 'ch', String(c));
         btn.setAttribute('data-ch', c);
         btn.onclick = function () {
-          leavePanel();
+          leavePanel(); forgetBack();
           loadChapter(bi, parseInt(this.getAttribute('data-ch'), 10), 1, false);
         };
         b.appendChild(btn);
@@ -858,11 +865,12 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   function verseMenu(bi, ch, v, hold) {
     var idx = verseIndex(bi, ch, v), name = BOOKS[bi][1] + ' ' + ch + ':' + v;
     if (hold) holdPlace();
+    cvSeq++;
     openPanel(name, function (b) {
       var btn, sw, i, full = false;
       btn = el('button', 'row', 'Compare the versions'); btn.id = 'vmCompare'; btn.style.textAlign = 'center';
       btn.onclick = function () { comparePanel(bi, ch, v, false); }; b.appendChild(btn);
-      if (idx < 0) { b.appendChild(el('p', '', 'This verse number is not in the numbering used for bookmarks and highlights (the King James numbering).')); return; }
+      if (idx < 0) { b.appendChild(el('p', '', 'This verse number is not in the numbering used for bookmarks and highlights (the King James numbering).')); xrefRow(b, bi, ch, v); return; }
       btn = el('button', 'row', 'Bookmark<b>' + (BM[idx] ? 'Yes: tap to remove' : 'No: tap to add') + '</b>'); btn.id = 'vmBook';
       btn.onclick = function () {
         var was = BM[idx]; if (was) delete BM[idx]; else BM[idx] = 1;
@@ -885,8 +893,104 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       btn = el('button', '', 'None'); btn.id = 'vmH0'; btn.style.width = '15%';
       btn.onclick = function () { delete HL[idx]; saveMarks(); applyMarks(); verseMenu(bi, ch, v, false); };
       sw.appendChild(btn); b.appendChild(sw);
+      xrefRow(b, bi, ch, v);
     });
   }
+
+  /* ---- cross references ----
+     From the server (/xrefs: the Treasury of Scripture Knowledge), in groups, each under the words of the verse it is about. The row
+     in the menu of a verse appears only when the server has them and the verse has some; it is the last row, so that nothing moves
+     under a finger when it comes. After a tap on a place a bar under the top bar leads back: BACK holds where the reader was. */
+  var BACK = [], XPAGE = 10;
+  function xrefUrl(bi, ch, v) { return SERVER + '/xrefs?ref=' + BOOKS[bi][0] + '+' + ch + ':' + v + '&v=' + encodeURIComponent(S.ver); }
+  function places(n) { return n + (n === 1 ? ' place' : ' places'); }
+  function xrefRow(b, bi, ch, v) {
+    var seq = cvSeq;
+    get(xrefUrl(bi, ch, v), function (txt) {
+      var d, btn;
+      if (seq !== cvSeq) return;
+      try { d = JSON.parse(txt); } catch (e) { return; }
+      if (!d.total) return;
+      btn = el('button', 'row', 'Cross references<b>' + places(d.total) + '</b>'); btn.id = 'vmXref';
+      btn.onclick = function () { xrefPanel(bi, ch, v); };
+      b.appendChild(btn);
+    }, function () { });
+  }
+  function xrefFail(b, msg, again) {
+    var r = el('button', 'row', 'Try again'); r.style.textAlign = 'center'; r.onclick = again;
+    b.innerHTML = ''; b.appendChild(el('div', 'sum', esc(msg))); b.appendChild(r);
+  }
+  function xrefPanel(bi, ch, v) {
+    var seq = ++cvSeq;
+    openPanel(BOOKS[bi][1] + ' ' + ch + ':' + v, function (b) {
+      b.appendChild(el('div', 'sum', 'Loading&hellip;'));
+      get(xrefUrl(bi, ch, v), function (txt) {
+        var d, i, btn;
+        if (seq !== cvSeq) return;
+        try { d = JSON.parse(txt); } catch (e) { d = { groups: [] }; }
+        b.innerHTML = '';
+        b.appendChild(el('div', 'sum', 'Cross references, by the words of the verse they are about.'));
+        for (i = 0; i < d.groups.length; i++) {
+          btn = el('button', 'row xg', esc(d.groups[i].phrase || 'The verse') + '<b>' + places(d.groups[i].count) + '</b>');
+          btn.setAttribute('data-g', d.groups[i].group);
+          btn.onclick = function () { xrefGroup(bi, ch, v, parseInt(this.getAttribute('data-g'), 10), 0); };
+          b.appendChild(btn);
+        }
+        b.appendChild(el('p', '', 'From the ' + esc(d.source || 'Treasury of Scripture Knowledge') + '. The words are those of the King James Version.'));
+      }, function (msg) { if (seq === cvSeq) xrefFail(b, msg, function () { xrefPanel(bi, ch, v); }); });
+    });
+  }
+  function xrefGroup(bi, ch, v, g, offset) {
+    var seq = ++cvSeq;
+    openPanel(BOOKS[bi][1] + ' ' + ch + ':' + v, function (b) {
+      b.appendChild(el('div', 'sum', 'Loading&hellip;'));
+      get(xrefUrl(bi, ch, v) + '&group=' + g + '&limit=' + XPAGE + '&offset=' + offset, function (txt) {
+        var d, grp, i, btn, r, words;
+        if (seq !== cvSeq) return;
+        try { d = JSON.parse(txt); grp = d.groups[0]; } catch (e) { grp = null; }
+        if (!grp) { xrefFail(b, 'The server gave no answer.', function () { xrefGroup(bi, ch, v, g, offset); }); return; }
+        words = grp.phrase.replace(/[^A-Za-z' -]/g, ' ').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+        b.innerHTML = '';
+        b.appendChild(el('div', 'sum', '<b>' + esc(grp.phrase || 'The verse') + '</b>: ' + places(grp.count) +
+          (grp.count > grp.refs.length ? ' (showing ' + (offset + 1) + ' to ' + (offset + grp.refs.length) + ')' : '') + ', ' + esc(S.ver)));
+        btn = el('button', 'row', '&#9664; All the words of the verse'); btn.id = 'xAll'; btn.onclick = function () { xrefPanel(bi, ch, v); }; b.appendChild(btn);
+        for (i = 0; i < grp.refs.length; i++) {
+          r = grp.refs[i];
+          btn = el('button', 'hit', '<b>' + esc(r.ref) + '</b>' + esc(r.text || '') + (r.more ? '&hellip;' : ''));
+          btn.setAttribute('data-o', r.osis.toLowerCase()); btn.setAttribute('data-ch', r.chapter); btn.setAttribute('data-v', r.verse_from || 1);
+          btn.onclick = function () {
+            xrefGo(bookByName(this.getAttribute('data-o')), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), { xb: bi, xc: ch, xv: v, g: g, o: offset });
+          };
+          b.appendChild(btn);
+        }
+        if (offset > 0) { btn = el('button', 'row', '&#9664; Earlier places'); btn.id = 'xPrev'; btn.style.textAlign = 'center'; btn.onclick = function () { xrefGroup(bi, ch, v, g, Math.max(0, offset - XPAGE)); }; b.appendChild(btn); }
+        if (offset + grp.refs.length < grp.count) { btn = el('button', 'row', 'More places &#9654;'); btn.id = 'xMore'; btn.style.textAlign = 'center'; btn.onclick = function () { xrefGroup(bi, ch, v, g, offset + XPAGE); }; b.appendChild(btn); }
+        if (words) {
+          btn = el('button', 'row', 'Search for these words<b>' + esc(words) + '</b>'); btn.id = 'xFind';
+          btn.onclick = function () { lastQuery = { q: words, offset: 0 }; runSearch(0); };
+          b.appendChild(btn);
+        }
+        b.scrollTop = 0;
+      }, function (msg) { if (seq === cvSeq) xrefFail(b, msg, function () { xrefGroup(bi, ch, v, g, offset); }); });
+    });
+  }
+  function xrefGo(bi, ch, v, from) {
+    var t = BACK[BACK.length - 1];
+    if (bi < 0) return;
+    if (t && t.xb === from.xb && t.xc === from.xc && t.xv === from.xv) { t.g = from.g; t.o = from.o; }      /* another place of the same list */
+    else {
+      from.bi = S.bi; from.ch = S.ch; from.verse = S.verse; from.off = S.off;
+      BACK.push(from); if (BACK.length > 20) BACK.shift();
+    }
+    leavePanel(); loadChapter(bi, ch, v, false);
+  }
+  function showBack() {
+    var t = BACK[BACK.length - 1];
+    $('bk').style.display = t ? '' : 'none';
+    if (t) { $('bk').style.display = 'flex'; if ($('bk').style.display !== 'flex') $('bk').style.display = '-webkit-flex'; $('bkGo').innerHTML = '&#9664; ' + esc(BOOKS[t.xb][1]) + ' ' + t.xc + ':' + t.xv; }
+  }
+  function forgetBack() { BACK = []; showBack(); }
+  function goBack() { var t = BACK.pop(); if (t) loadChapter(t.bi, t.ch, t.verse, false, t.off); }
   function backupPanel() {
     openPanel('Back up and restore', function (b) {
       var out = el('textarea'), inp = el('textarea'), btn, msg = el('div', 'sum', '');
@@ -927,7 +1031,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
         if (/^[1-5]$/.test(f) && hl !== parseInt(f, 10)) continue;
         btn = el('button', 'row', esc(BOOKS[row[0]][1]) + ' ' + row[1] + ':' + row[2] + '<b>' + (BM[list[i]] ? 'Bookmark' : '') + (BM[list[i]] && hl ? ', ' : '') + (hl ? 'highlight ' + hl : '') + '</b>');
         btn.setAttribute('data-bi', row[0]); btn.setAttribute('data-ch', row[1]); btn.setAttribute('data-v', row[2]);
-        btn.onclick = function () { leavePanel(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
+        btn.onclick = function () { leavePanel(); forgetBack(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
         b.appendChild(btn);
       }
       b.appendChild(el('p', '', 'The marks are kept in this browser, in a cookie (the browser sends it to this site when it opens this page; it is not used there). Some browsers delete them after a few days or when you clear your data.'));
@@ -1038,7 +1142,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       btn = el('button', 'hit', '<b>' + esc(h.book) + ' ' + h.chapter + ':' + h.verse + '</b>' + h.html);
       btn.setAttribute('data-bi', h.bookNr - 1); btn.setAttribute('data-ch', h.chapter); btn.setAttribute('data-v', h.verse);
       btn.onclick = function () {
-        leavePanel();
+        leavePanel(); forgetBack();
         loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false);
       };
       b.appendChild(btn);
@@ -1084,7 +1188,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 20.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 21.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });
@@ -1154,7 +1258,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     var h = (window.location.hash || '').replace(/^#/, '');
     try { h = decodeURIComponent(h); } catch (e) { }
     if (h === hashText() || inPanel || quietHash) return;
-    if (parseHash()) loadChapter(S.bi, S.ch, S.verse, false, S.off);
+    if (parseHash()) { forgetBack(); loadChapter(S.bi, S.ch, S.verse, false, S.off); }
   };
 
   window.onpopstate = function () {
@@ -1175,6 +1279,9 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     $('bSet').onclick = showSettings;
     $('bFind').onclick = function () { showSearch(); };
     $('bPrev').onclick = prev;
+    $('bkGo').onclick = goBack;
+    $('bkX').onclick = function () { forgetBack(); layout(true); };
+    $('bkList').onclick = function () { var t = BACK[BACK.length - 1]; if (t) { holdPlace(); xrefGroup(t.xb, t.xc, t.xv, t.g, t.o); } };
     $('bNext').onclick = next;
     loadSaved();
     loadMarks();

@@ -32,6 +32,9 @@ max_results = 50
 search_secs = 30
 cache = 0
 ''' % SWORD
+# the Treasury of Scripture Knowledge (module TSK) for the cross references; without it those tests are skipped
+TSK = next((d for d in (SWORD, '/usr/share/sword', os.path.expanduser('~/.cache/mkbible-docs/tsk')) if os.path.isfile(os.path.join(d, 'mods.d', 'tsk.conf'))), None)
+XCONF = CONF + ('path = %s\nxrefs = TSK\n' % TSK if TSK else '')
 
 HELPERS = r'''
 window.T = (function () {
@@ -379,6 +382,80 @@ await T.until(function () { return h.indexOf($('bRef').textContent + ':') === 0;
 T.check('the verse in the address', location.hash.split('/')[2] === h.split(':')[1], h + ' ' + location.hash);
 """, PHONE)
 
+XR = r"""
+var X = {
+  menu: async function (n) { M.vn(n).click(); await T.until(function () { return $('vmCompare'); }, 'the menu of the verse'); return await T.until(function () { return $('vmXref'); }, 'the row of the cross references'); },
+  groups: async function (n) { (await X.menu(n)).click(); await T.until(function () { return document.querySelector('#pBody .xg'); }, 'the groups'); },
+  open: async function (i) { document.querySelectorAll('#pBody .xg')[i].click(); await T.until(function () { return $('xAll'); }, 'the places'); },
+  go: async function (i, ref) { document.querySelectorAll('#pBody .hit')[i].click(); await T.until(function () { return $('bRef').textContent === ref && document.querySelector('#text .mkb-vn'); }, ref); await T.sleep(500); },
+  bar: function () { return $('bk').offsetHeight > 0 ? $('bkGo').textContent : ''; },
+  fits: function () { var k = $('bk').getBoundingClientRect(), v = $('view').getBoundingClientRect(), a = $('bPrev').getBoundingClientRect(); return v.top >= k.bottom - 1 && v.bottom <= a.top + 1; }
+};
+"""
+WAY = r"""
+var start = $('view').scrollTop, startPg = M.pg(), startHash = location.hash;
+await X.groups(16);
+T.check('the groups', Array.prototype.map.call(document.querySelectorAll('.xg'), function (x) { return x.textContent; }).join('|') === 'God7 places|gave6 places|that whosoever4 places', $('pBody').textContent);
+await X.open(1);
+T.check('the places with their text', document.querySelectorAll('.hit').length === 6 && /^Genesis 22:12.*your only son/.test(document.querySelectorAll('.hit')[2].textContent), $('pBody').textContent);
+await X.go(2, 'Genesis 22');
+T.check('opens at the verse', M.seen(M.vn(12)) && location.hash === '#Genesis/22/12/WEBU', location.hash);
+T.check('the way back is shown', /John 3:16/.test(X.bar()), X.bar()); T.check('the text is between the bars', X.fits());
+$('bkList').click(); await T.until(function () { return $('xAll'); }, 'the list again');
+$('pClose').click(); await T.sleep(300); T.check('closing the list stays', $('bRef').textContent === 'Genesis 22' && M.seen(M.vn(12)));
+$('bkList').click(); await T.until(function () { return $('xAll'); }, 'the list again'); await X.go(0, 'John 1');
+T.check('another place, the same way back', /John 3:16/.test(X.bar()) && M.seen(M.vn(14)));
+await X.groups(14); await X.open(0); var h = document.querySelector('.hit b').textContent; await X.go(0, h.replace(/:.*/, ''));
+T.check('a place of a place', /John 1:14/.test(X.bar()), X.bar());
+$('bkGo').click(); await T.until(function () { return $('bRef').textContent === 'John 1' && M.vn(14); }, 'John 1'); await T.sleep(500);
+T.check('one step back', /John 3:16/.test(X.bar()), X.bar());
+$('bkGo').click(); await T.until(function () { return $('bRef').textContent === 'John 3' && M.vn(16); }, 'John 3'); await T.sleep(700);
+T.check('back where the reader was', M.pg() === startPg && Math.abs($('view').scrollTop - start) <= 6 && location.hash === startHash, [startPg, M.pg(), start, $('view').scrollTop, startHash, location.hash].join(' '));
+T.check('the bar is gone', X.bar() === '');
+"""
+test('mobile, e-ink: cross references and the way back', '/mobile.html#John/3/16/WEBU', MOB + XR + WAY, KINDLE)
+test('mobile, phone: cross references and the way back', '/mobile.html#John/3/16/WEBU', MOB + XR + WAY, PHONE)
+test('mobile: cross references, a long list', '/mobile.html#Romans/8/28/WEBU', MOB + XR + r"""
+await X.groups(28);
+var g = document.querySelectorAll('.xg'), big = 0, n = 0, i, seen = {}, more;
+for (i = 0; i < g.length; i++) if (parseInt(g[i].querySelector('b').textContent, 10) > n) { big = i; n = parseInt(g[i].querySelector('b').textContent, 10); }
+T.check('a group of more than ten', n > 10, n);
+await X.open(big);
+for (i = 0; i < 9; i++) {
+  document.querySelectorAll('.hit b').forEach(function (b) { seen[b.textContent + i] = 1; });
+  more = $('xMore'); if (!more) break; more.click(); await T.sleep(400);
+}
+T.check('all of them, ten at a time', Object.keys(seen).length === n && i === Math.ceil(n / 10) - 1, Object.keys(seen).length + ' of ' + n + ', ' + i);
+$('xPrev').click(); await T.sleep(300); T.check('earlier ones', !!$('xMore'));
+var w = $('xFind').querySelector('b').textContent; $('xFind').click();
+await T.until(function () { return $('pTitle').textContent === 'Results' && !/Searching/.test($('pBody').textContent); }, 'a search'); T.check('searches for the words', w.length > 1 && !/Error/.test($('pBody').textContent), $('pBody').textContent.substring(0, 200));
+$('pClose').click(); await T.sleep(300); T.check('closing leaves the reader there', location.hash === '#Romans/8/28/WEBU', location.hash);
+""", PHONE)
+test('mobile: cross references, leaving the trail', '/mobile.html#John/3/16/WEBU', MOB + XR + r"""
+await X.groups(16); await X.open(1); await X.go(2, 'Genesis 22');
+$('bkX').click(); await T.sleep(300); T.check('x stays in the place', X.bar() === '' && $('bRef').textContent === 'Genesis 22' && M.seen(M.vn(12)));
+await X.groups(12); await X.open(0); var h = document.querySelector('.hit b').textContent; await X.go(0, h.replace(/:.*/, '')); T.check('a new trail', /Genesis 22:12/.test(X.bar()), X.bar());
+location.hash = '#Mark/1/1/WEBU'; await T.until(function () { return $('bRef').textContent === 'Mark 1' && M.vn(1); }, 'Mark 1'); await T.sleep(300);
+T.check('another address ends the trail', X.bar() === '');
+""", PHONE)
+test('mobile: a verse with no cross references', '/mobile.html#Revelation/22/21/WEBU', MOB + XR + r"""
+M.vn(21).click(); await T.sleep(1200); T.check('the menu without the row', $('vmCompare') && !$('vmXref'));
+""", KINDLE)
+test('mobile: a server without cross references', '/mobile.html#John/3/16/WEBU', MOB + XR + r"""
+M.vn(16).click(); await T.sleep(1200); T.check('the menu without the row', $('vmCompare') && !$('vmXref'), $('pBody').textContent);
+""", PHONE)
+test('server: /xrefs, cross references as JSON', '/mobile.html#John/3/16/WEBU', r"""
+async function q(s) { var r = await fetch('/cgi-bin/mkbible-web/xrefs?' + s); return [r.status, await r.json()]; }
+var a = await q('ref=John+3:16&v=WEBU');
+T.check('groups', a[0] === 200 && a[1].total === 17 && a[1].groups.length === 3 && a[1].groups[0].refs.length === 7 && !('text' in a[1].groups[0].refs[0]), JSON.stringify(a).substring(0, 300));
+a = await q('ref=John+3:16&v=WEBU&group=1&offset=2&limit=2'); var x = a[1].groups[0];
+T.check('a part of a group, with text', x.count === 7 && x.refs.length === 2 && x.refs[0].ref === '2 Corinthians 5:19-21' && x.refs[0].text.length > 50, JSON.stringify(x));
+T.check('at most 25', (await q('ref=Rom+8:28&group=1&limit=9999'))[1].groups[0].refs.length <= 25);
+T.check('none', (await q('ref=Rev+22:21'))[1].total === 0);
+for (const [s, st] of [['ref=John+3', 400], ['ref=John+3:16-17', 400], ['', 400], ['ref=John+3:16&group=0', 400], ['ref=John+3:16&group=x', 400], ['ref=John+3:16&group=99', 404], ['ref=John+3:16&v=TSK', 404], ['ref=Nobook+1:1', 400]])
+  T.check(s, (a = await q(s))[0] === st, a[0]);
+""")
+
 class Site(http.server.BaseHTTPRequestHandler):
     probe = ''
     conf = ''
@@ -440,7 +517,7 @@ def main():
     if not os.path.isfile(BIN): sys.exit('the program %s is not built (./build.sh), or give --bin PATH' % BIN)
     tmp = tempfile.mkdtemp(prefix='mkbweb')
     Site.conf = os.path.join(tmp, 'mkbible-web.conf')
-    open(Site.conf, 'w').write(CONF)
+    open(Site.conf, 'w').write(XCONF)
     chk = subprocess.run([BIN, '--conf', Site.conf, '--check'], capture_output=True, text=True).stdout
     if 'problem' in chk: sys.exit('the Bible modules are not all here (%s):\n%s' % (SWORD, chk))
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Site)
@@ -450,6 +527,8 @@ def main():
     failed = ran = 0
     for name, url, js, more in TESTS:
         if only and only.lower() not in name.lower(): continue
+        if 'cross references' in name and not TSK: print('skip  %s (no module TSK)' % name); continue
+        open(Site.conf, 'w').write(CONF if 'without cross references' in name else XCONF)
         ran += 1
         res = run_test(port, url, js, more)
         bad = [c for c in res if not c['ok']]

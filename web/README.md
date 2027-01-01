@@ -8,7 +8,7 @@ for each request and the web server does the TLS.
 * `mkbible-modules` - installs the Sword modules it serves, in text mode (no GUI needed on a server)
 * `mkbible.js` and `mkbible.css` - verses on hover for any page, with reference detection
 * `reader.html` - a small example Bible reader (versions, books, chapters, previous and next, verse selection, search) in one file; the place is in the address after the `#`, for example `reader.html#John/3/16-18/KJV`
-* `mobile.html` - a full Bible reader for e-readers (Kindle, Kobo, Boox), phones and tablets in one file: large buttons, whole-page turns on e-ink, search, reading plans, bookmarks and highlights, Strong's entries, notes, versions compared; `mobile.html#John/3/16/KJV`
+* `mobile.html` - a full Bible reader for e-readers (Kindle, Kobo, Boox), phones and tablets in one file: large buttons, whole-page turns on e-ink, search, reading plans, bookmarks and highlights, Strong's entries, notes, cross references, versions compared; `mobile.html#John/3/16/KJV`
 
 This file is the reference. For a guided tour with screenshots see the [web guide](../docs/web-guide.md).
 
@@ -48,6 +48,7 @@ Everything is a GET. The same request always gives the same answer, and the answ
 | `/search?q=love+one+another&v=KJV` | the verses that contain all the words (see Search, below; `book=john&chapter=3` limits it to a chapter) |
 | `/modules` | the modules that may be served, with description, language and copyright |
 | `/strongs?n=G3107,H8064` | the Strong's dictionary entries (JSON, or `&format=html`); needs `strongs_greek` / `strongs_hebrew` in the configuration |
+| `/xrefs?ref=John+3:16&v=KJV` | the cross references of one verse (JSON), in groups, each under the words of the verse it is about (`groups` with `phrase`, `count`, `refs`); `&group=2` gives one group with the text of its places (the first three verses of a longer one, then `more` is true), `offset` and `limit` (10, at most 25) a part of it; needs `xrefs = TSK` in the configuration |
 | `/votd?v=KJV` | the verse of the day (`date=2026-12-24` for another day; `format=json` (default), `html` or `text`): one of the best known verses, a different one each day, the same as in the MKBible apps |
 | `/plans` and `/plan?id=gospels30&day=3&v=KJV` | the reading plans offered, and what to read on a day of one (`label` and `readings`, with book, chapter and verses to pass back as `ref`); the plan with days cut by verses (`bible365even`) is there when `plan_cache` is set in the configuration |
 | `/compare?ref=John+3:16&v=KJV,ASV` | the same passage in several versions (every served version when `v` is left out, at most 12); `format=json` or `text` |

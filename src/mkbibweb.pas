@@ -37,6 +37,7 @@ type
     StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
     GreekDict, HebrewDict: String;       { names of the Strong's dictionaries (strongs_greek, strongs_hebrew) }
     GreekConf, HebrewConf: String;       { their conf files, '' when not installed }
+    Xrefs, XrefsConf: String;  { xrefs: the module with the cross references (TSK), and its conf file }
   end;
 
   TWebReply = record
@@ -54,7 +55,7 @@ procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: S
 
 implementation
 
-uses RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch, mkbibvotd, mkbibplans;
+uses Math, RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch, mkbibvotd, mkbibplans, mkbibxref;
 
 { ================================================================ text helpers }
 
@@ -212,6 +213,7 @@ begin
   C.PlanCache := '';
   C.StrongsUrl := '';
   C.GreekDict := ''; C.HebrewDict := ''; C.GreekConf := ''; C.HebrewConf := '';
+  C.Xrefs := ''; C.XrefsConf := '';
   L := TStringList.Create;
   try
     try
@@ -253,6 +255,7 @@ begin
       else if K = 'strongs_url' then C.StrongsUrl := V
       else if K = 'strongs_greek' then C.GreekDict := V
       else if K = 'strongs_hebrew' then C.HebrewDict := V
+      else if K = 'xrefs' then C.Xrefs := V
       else begin Err := 'line ' + IntToStr(i + 1) + ': unknown setting ' + K; Exit; end;
     end;
   finally
@@ -271,6 +274,7 @@ begin
   begin
     if (C.GreekConf = '') and (C.GreekDict <> '') then C.GreekConf := FindConf(C.Paths[i], C.GreekDict);
     if (C.HebrewConf = '') and (C.HebrewDict <> '') then C.HebrewConf := FindConf(C.Paths[i], C.HebrewDict);
+    if (C.XrefsConf = '') and (C.Xrefs <> '') then C.XrefsConf := FindConf(C.Paths[i], C.Xrefs);
   end;
   if Length(C.Mods) = 0 then begin Err := 'no module lines: nothing to serve'; Exit; end;
   if C.Default = '' then C.Default := C.Mods[0].Name;
@@ -313,6 +317,9 @@ begin
   if C.HebrewDict <> '' then
     if C.HebrewConf = '' then begin Report.Add('MISSING  Strong''s Hebrew dictionary ' + C.HebrewDict); Result := False; end
     else Report.Add('ok       Strong''s Hebrew: ' + C.HebrewDict);
+  if C.Xrefs <> '' then
+    if C.XrefsConf = '' then begin Report.Add('MISSING  cross references ' + C.Xrefs); Result := False; end
+    else Report.Add('ok       cross references: ' + C.Xrefs);
   if C.PlanCache <> '' then
     if not DirectoryExists(C.PlanCache) then begin Report.Add('MISSING  plan_cache folder ' + C.PlanCache); Result := False; end
     else Report.Add('ok       plan_cache ' + C.PlanCache + ' (mkbible-web --build-plans fills it)');
@@ -1211,6 +1218,135 @@ begin
   else Reply(R, 200, 'text/plain; charset=utf-8', Lbl + #10 + T);
 end;
 
+{ /xrefs?ref=John+3:16[&v=kjv] : the cross references of a verse (the module named with xrefs in the configuration, the Treasury of
+  Scripture Knowledge), in groups, each under the words of the verse it is about.  &group=2[&offset=0&limit=10] : only that group, with
+  the text of the places in the version v (the first three verses of a longer passage).  Places the version does not have are left out. }
+procedure DoXrefs(const C: TWebConfig; Params: TStrings; out R: TWebReply);
+const MaxShown = 3;
+var
+  Idx, I, J, K, N, G, Off, Lim, Bk, Total: Integer;
+  B, Com: AbsBibPtr;
+  Ranges, Places: TRanges;
+  Res: TRefResults;
+  Groups: TXGroups;
+  Err, Ref, S, Gs, T, Lbl, Source: String;
+  Trunc: Boolean;
+  X: TXRef;
+  Books: TStringList;
+
+  { the places of a group as ranges of B }
+  procedure PlacesOf(const A: TXRefs; out Out_: TRanges);
+  var M, Cnt, NV: Integer;
+  begin
+    SetLength(Out_, Length(A));
+    Cnt := 0;
+    for M := 0 to High(A) do
+    begin
+      X := A[M];
+      Bk := Books.IndexOf(X.Osis) + 1;
+      if (Bk = 0) or (X.Chapter < 1) or (X.Chapter > B^.GetChapterCount(Bk)) then Continue;
+      NV := B^.GetVerseCount(Bk, X.Chapter);
+      if X.V1 > NV then Continue;
+      Out_[Cnt].Book := Bk; Out_[Cnt].C1 := X.Chapter; Out_[Cnt].C2 := X.Chapter;
+      if X.V2 >= 999 then begin Out_[Cnt].V1 := 0; Out_[Cnt].V2 := 0; end
+      else begin Out_[Cnt].V1 := X.V1; Out_[Cnt].V2 := Min(X.V2, NV); end;
+      Out_[Cnt].Lbl := DisplayLabel(B, Out_[Cnt]);
+      Inc(Cnt);
+    end;
+    SetLength(Out_, Cnt);
+  end;
+
+  function PlaceJson(const P: TRange): String;
+  begin
+    Result := '{"ref":' + JsonStr(P.Lbl) + ',"osis":' + JsonStr(Books[P.Book - 1]) + ',"chapter":' + IntToStr(P.C1);
+    if P.V1 > 0 then Result := Result + ',"verse_from":' + IntToStr(P.V1) + ',"verse_to":' + IntToStr(P.V2);
+  end;
+
+begin
+  if C.XrefsConf = '' then begin Fail(R, 404, 'no cross references are configured'); Exit; end;
+  Idx := ModuleIndex(C, Params);
+  if Idx < 0 then begin Fail(R, 404, 'unknown module'); Exit; end;
+  Ref := Params.Values['ref'];
+  if Trim(Ref) = '' then begin Fail(R, 400, 'no reference: use ref=John+3:16'); Exit; end;
+  if Length(Ref) > 300 then begin Fail(R, 414, 'reference too long'); Exit; end;
+  G := 0;
+  if Params.Values['group'] <> '' then
+  begin
+    G := StrToIntDef(Params.Values['group'], 0);
+    if G < 1 then begin Fail(R, 400, 'group is a number from 1'); Exit; end;
+  end;
+  Off := Max(0, StrToIntDef(Params.Values['offset'], 0));
+  Lim := Min(25, Max(1, StrToIntDef(Params.Values['limit'], 10)));
+  B := OpenServed(C, Idx);
+  if B = nil then begin Fail(R, 500, 'cannot open module'); Exit; end;
+  Com := nil;
+  Books := TStringList.Create;
+  try
+    if not ParseRefs(B, Ref, 1, Ranges, Err) then begin Fail(R, 400, Err); Exit; end;
+    if (Length(Ranges) <> 1) or (Ranges[0].V1 = 0) or (Ranges[0].C1 <> Ranges[0].C2) or (Ranges[0].V1 <> Ranges[0].V2) then
+    begin Fail(R, 400, 'one verse: use ref=John+3:16'); Exit; end;
+    Lbl := DisplayLabel(B, Ranges[0]);
+    for I := 1 to B^.GetBookCount do Books.Add(B^.GetBookOSIS(I));
+    Com := NewBibObj(C.XrefsConf);
+    if Com^.OpenBible <> bibOk then begin FreeBibObj(Com); Com := nil; Fail(R, 500, 'cannot open the cross references'); Exit; end;
+    Source := Com^.GetDescription;
+    XrefsOfVerse(Com, Books[Ranges[0].Book - 1], Ranges[0].C1, Ranges[0].V1, Groups);
+    Gs := '';
+    N := 0;                                { groups with a place in this version: what group= counts }
+    Total := 0;
+    for I := 0 to High(Groups) do
+    begin
+      PlacesOf(Groups[I].Refs, Places);
+      if Length(Places) = 0 then Continue;
+      Inc(N);
+      Inc(Total, Length(Places));
+      if (G > 0) and (N <> G) then Continue;
+      if Gs <> '' then Gs := Gs + ',';
+      Gs := Gs + '{"group":' + IntToStr(N) + ',"phrase":' + JsonStr(Groups[I].Phrase) + ',"count":' + IntToStr(Length(Places));
+      if G > 0 then
+      begin
+        Places := Copy(Places, Off, Lim);
+        Ranges := Copy(Places, 0, Length(Places));
+        for J := 0 to High(Ranges) do
+          if Ranges[J].V1 = 0 then begin Ranges[J].V1 := 1; Ranges[J].V2 := Min(MaxShown, B^.GetVerseCount(Ranges[J].Book, Ranges[J].C1)); end
+          else Ranges[J].V2 := Min(Ranges[J].V2, Ranges[J].V1 + MaxShown - 1);
+        SetLength(Res, 0);
+        if Length(Ranges) > 0 then CollectVerses(B, Ranges, C.MaxVerses, Res, Trunc);
+        Gs := Gs + ',"offset":' + IntToStr(Off);
+      end;
+      S := '';
+      for J := 0 to High(Places) do
+      begin
+        if J > 0 then S := S + ',';
+        S := S + PlaceJson(Places[J]);
+        if G > 0 then
+        begin
+          T := '';
+          if J <= High(Res) then
+            for K := 0 to High(Res[J].Verses) do
+            begin
+              if T <> '' then T := T + ' ';
+              T := T + PlainOf(Res[J].Verses[K].Runs);
+            end;
+          S := S + ',"text":' + JsonStr(T);
+          { more: the passage goes on after the text }
+          if (Places[J].V1 <> Ranges[J].V1) or (Places[J].V2 > Ranges[J].V2) then S := S + ',"more":true';
+        end;
+        S := S + '}';
+      end;
+      Gs := Gs + ',"refs":[' + S + ']}';
+    end;
+    if (G > 0) and (Gs = '') then begin Fail(R, 404, 'no such group'); Exit; end;
+    Reply(R, 200, 'application/json; charset=utf-8', '{"ref":' + JsonStr(Lbl) + ',"module":' + JsonStr(C.Mods[Idx].Name) + ',"source":' + JsonStr(Source) +
+          ',"total":' + IntToStr(Total) + ',"groups":[' + Gs + ']}' + #10);
+  finally
+    if Com <> nil then begin Com^.CloseBible; FreeBibObj(Com); end;
+    Books.Free;
+    B^.CloseBible;
+    FreeBibObj(B);
+  end;
+end;
+
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 var E: String;
 begin
@@ -1226,6 +1362,7 @@ begin
   else if E = 'plans' then DoPlans(C, R)
   else if E = 'plan' then DoPlanDay(C, Params, R)
   else if E = 'compare' then DoCompare(C, Params, R)
+  else if E = 'xrefs' then DoXrefs(C, Params, R)
   else Fail(R, 404, 'unknown endpoint ' + E);
 end;
 
