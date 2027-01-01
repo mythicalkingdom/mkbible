@@ -43,12 +43,13 @@ button:focus { outline:none; }
 .bar { position:absolute; left:0; right:0; height:56px; box-sizing:border-box; padding:6px; display:-webkit-flex; display:flex; background:#fff; }
 .bar button { height:44px; margin-right:6px; white-space:nowrap; overflow:hidden; }
 .bar button:last-child { margin-right:0; }
+.bar.noflex { white-space:nowrap; overflow:hidden; } .bar.noflex > * { display:inline-block; vertical-align:top; box-sizing:border-box; }      /* see fillBar */
 #top, #pHead { top:0; border-bottom:2px solid #000; }
 #bot, #pFoot { bottom:0; border-top:2px solid #000; }
 #bRef { -webkit-flex:1; flex:1; text-align:left; font-weight:bold; }
 #bVer { width:92px; } #bFind { width:104px; } #bSet { width:72px; }
 #bPrev, #bNext { width:36%; }
-#pg { -webkit-flex:1; flex:1; text-align:center; line-height:44px; font-size:17px; }
+#pg { margin:0 6px 0 0; -webkit-flex:1; flex:1; text-align:center; line-height:44px; font-size:17px; }
 #bk { display:none; border-bottom:2px solid #000; }
 #bkGo { -webkit-flex:1; flex:1; text-align:left; }
 #view { position:absolute; left:0; right:0; top:56px; overflow:hidden; }
@@ -62,7 +63,7 @@ body.woj-bold #text .mkb-woj { font-weight:bold; }
 body.woj-red #text .mkb-woj { color:#b00000; }
 #msg { padding:18px 14px; font-size:20px; }
 #msg button { height:48px; margin-top:12px; }
-#pTitle { -webkit-flex:1; flex:1; line-height:44px; font-size:21px; font-weight:bold; overflow:hidden; white-space:nowrap; }
+#pTitle { margin-right:6px; -webkit-flex:1; flex:1; line-height:44px; font-size:21px; font-weight:bold; overflow:hidden; white-space:nowrap; }
 #pHead button { width:96px; }
 #pBody { position:absolute; left:0; right:0; top:56px; bottom:56px; overflow:hidden; padding:8px 12px; box-sizing:border-box; }
 #pFoot button { -webkit-flex:1; flex:1; }
@@ -402,6 +403,18 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
     else { view.scrollTop = Math.max(0, Math.round(off ? y : y - 4)); aimTop = view.scrollTop; }
   }
 
+  /* The browsers of older Kindles (a Paperwhite) do not know flexbox, and everything in a bar would stand at its left: there the
+     buttons that should fill the bar get their width from here */
+  var FLEX = !window.getComputedStyle || /flex/.test(getComputedStyle($('top')).display);
+  function fillBar(id, fill) {
+    var bar = $(id), c = bar.children, st, room, i, n;
+    if (FLEX || !bar.clientWidth) return;
+    bar.className = 'bar noflex';
+    for (i = 0; i < fill.length; i++) $(fill[i]).style.width = '0';
+    st = getComputedStyle(bar); room = bar.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - 1;
+    for (i = 0; i < c.length; i++) { n = parseFloat(getComputedStyle(c[i]).marginRight) || 0; room -= n + (fill.indexOf(c[i].id) < 0 ? c[i].offsetWidth : 0); }
+    for (i = 0; i < fill.length; i++) $(fill[i]).style.width = Math.max(20, Math.floor(room / fill.length)) + 'px';
+  }
   function bookAbbr(bi) { var a = BOOKS[bi][0].replace(/^(\d)/, '$1 '); return a.replace(/[a-z]/, function (c) { return c.toUpperCase(); }); }      /* 1thess -> 1 Thess */
   function fitRef() {                                  /* the chapter is never cut off: where the name of the book does not fit, its abbreviation; then smaller letters */
     var b = $('bRef'), n = 0, size, full = BOOKS[S.bi][1] + ' ' + S.ch;
@@ -413,7 +426,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
   }
   function layout(keepPlace) {
     var v = keepPlace ? (S.verse || 1) : 1, H, avail, lines, top;
-    applyLook(); fitRef();
+    applyLook(); fillBar('top', ['bRef']); fillBar('bot', ['pg']); fillBar('bk', ['bkGo']); fitRef();
     top = bh + (BACK.length ? bh : 0);               /* the bar with the way back after a cross reference */
     H = $('app').clientHeight; lastH = H; avail = H - bh - top;
     if (eink) {
@@ -590,7 +603,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
     if (!inPanel && window.history && history.pushState) { try { history.pushState({ mkbp: 1 }, '', window.location.href); panelPushed = true; } catch (e) { } }
     inPanel = true;
     $('app').style.display = 'none'; $('panel').style.display = 'block';
-    $('pTitle').textContent = title;
+    $('pTitle').textContent = title; fillBar('pHead', ['pTitle']); fillBar('pFoot', ['pUp', 'pDown']);
     var b = $('pBody'); b.innerHTML = ''; build(b); b.scrollTop = 0;
   }
   function leavePanel() {
@@ -1104,7 +1117,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
   function showBack() {
     var t = BACK[BACK.length - 1];
     $('bk').style.display = t ? '' : 'none';
-    if (t) { $('bk').style.display = 'flex'; if ($('bk').style.display !== 'flex') $('bk').style.display = '-webkit-flex'; $('bkGo').innerHTML = '&#9664; ' + esc(BOOKS[t.xb][1]) + ' ' + t.xc + ':' + t.xv; }
+    if (t) { $('bk').style.display = 'flex'; if ($('bk').style.display !== 'flex') $('bk').style.display = '-webkit-flex'; if (!/flex/.test($('bk').style.display)) $('bk').style.display = 'block'; $('bkGo').innerHTML = '&#9664; ' + esc(BOOKS[t.xb][1]) + ' ' + t.xc + ':' + t.xv; fillBar('bk', ['bkGo']); }
   }
   function forgetBack() { BACK = []; showBack(); }
   function goBack() { var t = BACK.pop(); if (t) loadChapter(t.bi, t.ch, t.verse, false, t.off); }
@@ -1307,7 +1320,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 23.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 24.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });

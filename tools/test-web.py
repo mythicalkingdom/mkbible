@@ -383,6 +383,14 @@ for (i = 0; i < n.length; i++) {
   T.check(n[i], b.scrollWidth <= b.clientWidth && b.getAttribute('aria-label') === n[i] + ' ' + c[i], b.scrollWidth + ' ' + b.clientWidth + ' ' + getComputedStyle(b).fontSize);
 }
 """, PHONE)
+test('mobile, e-ink: the bars in a browser without flexbox (Paperwhite)', '/mobile.html?noflex#Genesis/1/1/WEBU', MOB + r"""
+function gap(a, b) { var r = document.createRange(); r.selectNodeContents($(a)); return Math.round($(b).getBoundingClientRect().left - r.getBoundingClientRect().right); }
+function right(i) { return Math.round($('app').getBoundingClientRect().right - $(i).getBoundingClientRect().right); }
+T.check('no flexbox here', getComputedStyle($('top')).display === 'block', getComputedStyle($('top')).display);
+T.check('the page number and Next', gap('pg', 'bNext') >= 6 && right('bNext') <= 12, gap('pg', 'bNext') + ' ' + right('bNext')); T.check('the top bar goes to the right edge', right('bSet') <= 12, right('bSet'));
+$('bFind').click(); await T.sleep(100); T.check('the title and Close', gap('pTitle', 'pClose') > 100, gap('pTitle', 'pClose')); T.check('Up and Down fill the bar', $('pUp').offsetWidth > 200 && $('pDown').offsetTop === $('pUp').offsetTop, $('pUp').offsetWidth); $('pClose').click(); await T.sleep(300);
+T.check('one line', $('bNext').offsetTop === $('bPrev').offsetTop && $('bSet').offsetTop === $('bRef').offsetTop && $('bRef').textContent === 'Genesis 1');
+""", KINDLE)
 test('mobile: search', '/mobile.html#John/3/1/ASV', MOB + r"""
 $('bFind').click(); $('sq').value = '"love one another"'; $('sGo').click();
 await T.until(function () { return document.querySelector('#pBody .hit'); }, 'hits');
@@ -499,6 +507,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         if not f.startswith(WEB) or not os.path.isfile(f): return self.send(404, 'text/plain', b'not found')
         body = open(f, 'rb').read()
         ctype = mimetypes.guess_type(f)[0] or 'application/octet-stream'
+        if u.query == 'noflex': body = re.sub(rb'display:-webkit-flex;|display:flex;|-webkit-flex:1;|(?<![-\w])flex:1;', b'', body)
         if f.endswith('.html') and Site.probe:
             code = '<script>' + HELPERS + '\n(async function () { try {\n' + Site.probe + '\n} catch (e) { T.check("the test ran to its end", false, e && e.message); }\nT.done(); })();</script></body>'
             body = body.decode('utf-8').replace('</body>', code, 1).encode('utf-8')
