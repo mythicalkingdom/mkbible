@@ -1,1 +1,0 @@
-Web program: a Bible reader for e-readers, phones and tablets in one page (mobile.html), with search, reading plans, bookmarks, highlights and cross references from the Treasury of Scripture Knowledge. The app is otherwise as 0.4.35: E-ink screen mode, cross references, handouts, an x in the search box.

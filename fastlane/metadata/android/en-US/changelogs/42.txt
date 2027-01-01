@@ -1,0 +1,1 @@
+Web program: the reader for phones and tablets (mobile.html) can keep Bibles on the device and read, search and follow plans without a connection, for those who ask for it. The app is otherwise as 0.4.36: E-ink screen mode, cross references, handouts, an x in the search box.
