@@ -1,1 +1,0 @@
-Web program: the reading plan "Bible in a year, even days" is now available on the web (made once per version and kept in a cache folder; days end at a chapter, heading or paragraph). The app is otherwise as 0.4.34: E-ink screen mode, cross references, handouts, an x in the search box.
