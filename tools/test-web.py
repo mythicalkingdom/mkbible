@@ -119,10 +119,10 @@ Q('#chap').value = '3';
 Q('#chap').dispatchEvent(new Event('change'));
 await ready('James 3');
 T.check('chapter 3 in the address', location.hash === '#Jas/3/ASV', location.hash);
-Q('#ver').value = 'engwebu2025eb';
+Q('#ver').value = 'WEBU';
 Q('#ver').dispatchEvent(new Event('change'));
-await T.until(function () { return /\(engwebu2025eb\)/.test(document.title) && heading() === 'James 3'; }, 'the WEBU');
-T.check('version in the address', location.hash === '#Jas/3/engwebu2025eb', location.hash);
+await T.until(function () { return /\(WEBU\)/.test(document.title) && heading() === 'James 3'; }, 'the WEBU');
+T.check('version in the address', location.hash === '#Jas/3/WEBU', location.hash);
 history.back();
 await T.until(function () { return /\(ASV\)/.test(document.title) && heading() === 'James 3'; }, 'back to the ASV');
 T.check('back button restores the version', Q('#ver').value === 'ASV' && location.hash === '#Jas/3/ASV', Q('#ver').value + ' ' + location.hash);
@@ -198,9 +198,12 @@ T.check('Previous on page 2', !Q('#prevHits').hidden);
 test('reader: each version loads', '/reader.html#John/3/ASV', r'''
 await ready('John 3');
 var codes = [].map.call(Q('#ver').options, function (o) { return o.value; });
-T.check('both versions are offered', codes.indexOf('ASV') >= 0 && codes.indexOf('engwebu2025eb') >= 0, codes.join());
-location.hash = '#Ps/23/engwebu2025eb';
-await T.until(function () { return heading() === 'Psalms 23' && /engwebu2025eb\)/.test(document.title); }, 'Psalms 23 in the WEBU');
+T.check('both versions are offered', codes.join() === 'ASV,WEBU', codes.join());
+var names = [].map.call(Q('#ver').options, function (o) { return o.textContent; }).join('|');
+T.check('abbreviation and name', names === 'ASV - American Standard Version (1901)|WEBU - World English Bible Updated', names);
+location.hash = '#Ps/23/engwebu2025eb';      /* the long name works in an address */
+await T.until(function () { return heading() === 'Psalms 23' && /\(WEBU\)/.test(document.title); }, 'Psalms 23 in the WEBU');
+T.check('chosen in the menu', Q('#ver').value === 'WEBU', Q('#ver').value);
 T.check('verse numbers shown', QA('#text .mkb-vn').length === 6, QA('#text .mkb-vn').length);
 ''')
 

@@ -125,13 +125,18 @@
   }
 
   /* ---- fill the menus ---- */
+  /* a module is known by its abbreviation, the shortest of its names in the configuration: WEBU for
+     module = engwebu2025eb WEBU      The other names work in an address too. */
+  var codeOf = {};
   function fillVersions(list) {
     var sel = $('ver');
     sel.innerHTML = '';
     list.forEach(function (m) {
-      var o = document.createElement('option');
-      o.value = m.name;
-      o.textContent = m.name + (m.description ? ' — ' + (m.description.length > 38 ? m.description.slice(0, 38) + '…' : m.description) : '');
+      var o = document.createElement('option'), names = [m.name].concat(m.aliases || []);
+      var code = names.reduce(function (a, b) { return b.length < a.length ? b : a; });
+      names.forEach(function (n) { codeOf[n.toLowerCase()] = code; });
+      o.value = code;
+      o.textContent = code + (m.description ? ' - ' + (m.description.length > 38 ? m.description.slice(0, 38) + '…' : m.description) : '');
       sel.appendChild(o);
     });
   }
@@ -234,7 +239,7 @@
 
   /* ---- the address says what to show ---- */
   function apply() {
-    var h = parseHash(), ver = h.version && Array.prototype.some.call($('ver').options, function (o) { return o.value === h.version; }) ? h.version : version || defaultVersion;
+    var h = parseHash(), ver = codeOf[h.version.toLowerCase()] || version || defaultVersion;
     var go = function () {
       var bi = findBook(h.book);
       if (bi < 0) { bi = findBook('John'); h.chapter = 3; h.verses = []; }
@@ -323,6 +328,7 @@
     if (!j.modules || !j.modules.length) throw new Error('No module is configured.');
     defaultVersion = j.default || j.modules[0].name;
     fillVersions(j.modules);
+    defaultVersion = codeOf[defaultVersion.toLowerCase()] || $('ver').value;
     return apply();
   }).catch(fail);
 })();
