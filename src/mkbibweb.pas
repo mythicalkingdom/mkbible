@@ -12,7 +12,7 @@ unit mkbibweb;
 
 interface
 
-uses SysUtils, Classes;
+uses SysUtils, Classes, MKBibAbs;
 
 type
   TWebMod = record
@@ -37,6 +37,7 @@ type
     StrongsUrl: String;        { link for a Strong's number, %s is the number; '' = no link }
     GreekDict, HebrewDict: String;       { names of the Strong's dictionaries (strongs_greek, strongs_hebrew) }
     GreekConf, HebrewConf: String;       { their conf files, '' when not installed }
+    Offline: String;           { offline: the modules that may be downloaded to read without a connection (see mkbiboffline), '' = none }
     Xrefs, XrefsConf: String;  { xrefs: the module with the cross references (TSK), and its conf file }
   end;
 
@@ -50,12 +51,18 @@ function LoadWebConfig(const FileName: String; out C: TWebConfig; out Err: Strin
 function CheckWebConfig(const C: TWebConfig; Report: TStrings): Boolean;
 { makes the plan cache files of every served module (mkbible-web --build-plans) }
 function BuildPlanCaches(const C: TWebConfig; Report: TStrings): Boolean;
+{ for mkbiboffline: a string as JSON, words separated by blanks, the served module of a name (-1: none), it opened (nil: it cannot be), the file of the even-days plan P }
+function JsonStr(const S: String): String;
+function SplitWords(const S: String): TStringArray;
+function FindServed(const C: TWebConfig; const Name: String): Integer;
+function OpenServed(const C: TWebConfig; Idx: Integer): AbsBibPtr;
+function PlanCacheFile(const C: TWebConfig; Idx, P: Integer): String;
 procedure ParseQuery(const Q: String; Params: TStrings);
 procedure HandleRequest(const C: TWebConfig; Params: TStrings; const Endpoint: String; out R: TWebReply);
 
 implementation
 
-uses Math, RegExpr, MKBibMod, MKBibAbs, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch, mkbibvotd, mkbibplans, mkbibxref;
+uses Math, RegExpr, MKBibMod, MKBibAny, MKBibMkp, MKBibDic, MKDicAny, mkbiblepass, mkbibfind, mkbibsearch, mkbibvotd, mkbibplans, mkbibxref;
 
 { ================================================================ text helpers }
 
@@ -214,6 +221,7 @@ begin
   C.StrongsUrl := '';
   C.GreekDict := ''; C.HebrewDict := ''; C.GreekConf := ''; C.HebrewConf := '';
   C.Xrefs := ''; C.XrefsConf := '';
+  C.Offline := '';
   L := TStringList.Create;
   try
     try
@@ -256,6 +264,7 @@ begin
       else if K = 'strongs_greek' then C.GreekDict := V
       else if K = 'strongs_hebrew' then C.HebrewDict := V
       else if K = 'xrefs' then C.Xrefs := V
+      else if K = 'offline' then C.Offline := V
       else begin Err := 'line ' + IntToStr(i + 1) + ': unknown setting ' + K; Exit; end;
     end;
   finally
@@ -286,7 +295,7 @@ begin
 end;
 
 function CheckWebConfig(const C: TWebConfig; Report: TStrings): Boolean;
-var i: Integer; B: AbsBibPtr; Ok: Boolean;
+var i: Integer; B: AbsBibPtr; Ok: Boolean; W: TStringArray;
 begin
   Result := True;
   for i := 0 to High(C.Mods) do
@@ -320,6 +329,10 @@ begin
   if C.Xrefs <> '' then
     if C.XrefsConf = '' then begin Report.Add('MISSING  cross references ' + C.Xrefs); Result := False; end
     else Report.Add('ok       cross references: ' + C.Xrefs);
+  W := SplitWords(C.Offline);
+  for i := 0 to High(W) do
+    if FindServed(C, W[i]) < 0 then begin Report.Add('MISSING  offline: ' + W[i] + ' is not a module that is served'); Result := False; end
+    else Report.Add('ok       may be downloaded: ' + W[i]);
   if C.PlanCache <> '' then
     if not DirectoryExists(C.PlanCache) then begin Report.Add('MISSING  plan_cache folder ' + C.PlanCache); Result := False; end
     else Report.Add('ok       plan_cache ' + C.PlanCache + ' (mkbible-web --build-plans fills it)');

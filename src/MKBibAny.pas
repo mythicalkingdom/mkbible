@@ -4,7 +4,11 @@ Unit MKBibAny;       {Pick the right Bible object for a path}
 
 Interface
 
+{$IFDEF CPUWASM32} {the program for browsers (mkbwasm.pas) reads Sword modules only: no SQLite there}
+Uses MKBibMod, MKBibAbs, MKBibSwd;
+{$ELSE}
 Uses MKBibMod, MKBibAbs, MKBibSwd, MKBibMys, MKBibStp, MKBibTwd, MKBibVpl, MKBibOsi, MKBibZef, MKBibUfx, MKBibUsf, MKBibUsx, MKBibBeb, MKBibUnb;
+{$ENDIF}
 
 Type BibKind = (bkSword, bkMySword, bkStep, bkTheWord, bkVpl, bkOsis, bkZefania, bkUsfx, bkUsfm, bkUsx, bkBeblia, bkUnbound);
 
@@ -38,6 +42,12 @@ Function BibPathOf(B: AbsBibPtr): String;
   LeaveCriticalSection(RegLock);
   End;
 
+{$IFDEF CPUWASM32}
+Function DetectBibKind(Path: String): BibKind;
+  Begin
+  DetectBibKind := bkSword;
+  End;
+{$ELSE}
 { the first 3 KB of a file, lower case, for telling the XML Bible formats apart }
 Function Sniff(Const Path: String): BibStr;
   Var
@@ -129,10 +139,12 @@ Function DetectBibKind(Path: String): BibKind;
     End;
   DetectBibKind := Kind;
   End;
+{$ENDIF}
 
 Function NewBibObj(Path: String): AbsBibPtr;
   Var
     S: SwordBibPtr;
+    {$IFNDEF CPUWASM32}
     M: MySwordBibPtr;
     T: StepBibPtr;
     W: TheWordBibPtr;
@@ -144,8 +156,12 @@ Function NewBibObj(Path: String): AbsBibPtr;
     Y: UsxBibPtr;
     Be: BebliaBibPtr;
     Ub: UnboundBibPtr;
+    {$ENDIF}
     Res: AbsBibPtr;
   Begin
+  {$IFDEF CPUWASM32}
+  New(S, Init); Res := S;
+  {$ELSE}
   Case DetectBibKind(Path) Of
     bkMySword: Begin New(M, Init); Res := M; End;
     bkStep: Begin New(T, Init); Res := T; End;
@@ -160,6 +176,7 @@ Function NewBibObj(Path: String): AbsBibPtr;
     bkUnbound: Begin New(Ub, Init); Res := Ub; End;
     Else Begin New(S, Init); Res := S; End;
     End;
+  {$ENDIF}
   Res^.SetBibPath(Path);
   NewBibObj := Res;
   EnterCriticalSection(RegLock);

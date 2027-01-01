@@ -11,7 +11,7 @@
      e-readers know nothing newer.
 
      To use it: copy this file to a folder of your web site, best one of its own (bible/index.html), and open it. It needs no
-     other file. The versions are the ones your mkbible-web.conf serves. The address after the # is the place:
+     other file (only for reading without a connection, see offline below). The versions are the ones your mkbible-web.conf serves. The address after the # is the place:
          mobile.html#John/3/16/KJV
      The place, settings and bookmarks are kept in the visitor's browser, in localStorage and in cookies for the folder
      the page is in. In a folder of its own, those cookies are not sent with the requests for text. -->
@@ -26,6 +26,8 @@ window.MKBIBLE_MOBILE = {
   , planVersion: 'KJV'                       the version the reading plans are made from; otherwise the one in use when a plan is started
   , versionNote: 'A line under the list of versions'
   , textNote: 'A line in the settings about what your versions have (Strong\'s numbers, notes)'
+  , offline: true                            people may download Bibles to read without a connection: needs the folder offline next to this
+                                             page and mkbible-web --build-offline (see the web guide), and https
   , home: '/'                                a page to send people to whose browser is too old for this one
   */
 };
@@ -396,20 +398,72 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     return SERVER + '?book=' + BOOKS[bi][0] + '&chapter=' + ch + '&v=' + encodeURIComponent(ver) + '&format=html&strongs=' + (ST.strongs ? 1 : 0) + '&notes=' + (ST.notes ? 1 : 0) +
       (ST.heads ? '' : '&headings=0') + (ST.lines ? '&lines=verse' : '');
   }
+  /* ---- reading without a connection (offline: true in the settings; the folder offline of mkbible-web) ----
+     Everything for it is in offline/offline.js, loaded only when somebody opens its screen or has downloaded a Bible before, and only by browsers that
+     can do it: an e-reader that cannot never asks for it. */
+  var OFF = null, OKEY = 'mkbo ' + PATH;
+  function offCan() {
+    return !!(CONFIG.offline && window.Worker && window.caches && window.Promise && window.fetch && window.WebAssembly && window.TextDecoder && window.localStorage && navigator.serviceWorker);
+  }
+  function offUsed() { try { return !!(localStorage.getItem(OKEY) || navigator.serviceWorker.controller); } catch (e) { return false; } }
+  function offLoad(done) {                             /* done('') or done(why not) */
+    var timer = setTimeout(function () { end('The server does not answer.'); }, 15000);
+    function end(m) { if (!timer) return; clearTimeout(timer); timer = 0; done(m); }
+    getOnline('offline/packs.json?t=' + new Date().getTime(), function (txt) {
+      var d, s, n = {}, i;
+      try { d = JSON.parse(txt); } catch (e) { end('This is not set up on the server.'); return; }
+      for (i = 0; i < VERSIONS.length; i++) n[VERSIONS[i].code] = VERSIONS[i].name;
+      s = document.createElement('script'); s.src = 'offline/offline.js?v=' + d.version;
+      s.onload = function () {
+        if (!timer) return;
+        if (!OFF) try { OFF = window.MKBOffline({ data: d, path: PATH, names: n, key: OKEY, el: el, esc: esc, changed: function () { var b = $('offRow'); if (b && OFF) b.innerHTML = esc(OFF.label()); } }); } catch (e) { OFF = null; end('This browser cannot do it: ' + e.message); return; }
+        end('');
+      };
+      s.onerror = function () { end('This is not set up on the server.'); };
+      document.head.appendChild(s);
+    }, function (m) { end(/^Error 404/.test(m) ? 'This is not set up on the server.' : m); });
+  }
+  function offScreen() {
+    openPanel('Read without a connection', function (b) {
+      if (OFF) { OFF.screen(b); return; }
+      b.appendChild(el('div', 'sum', 'Loading&hellip;'));
+      offLoad(function (m) { if (!b.firstChild || $('pTitle').textContent !== 'Read without a connection') return; b.innerHTML = ''; if (OFF) OFF.screen(b); else b.appendChild(el('div', 'sum', esc(m))); });
+    });
+  }
+  function offRow(b) {
+    if (!offCan()) return;
+    var btn = el('button', 'row', 'Read without a connection<b id="offRow">' + esc(OFF ? OFF.label() : 'Off') + '</b>'); btn.id = 'bOff'; btn.onclick = offScreen; b.appendChild(btn);
+  }
+  function offHead() {                                 /* so that the page can be put on the home screen as an app */
+    var h = [['link', 'rel', 'manifest', 'href', 'offline/manifest.json'], ['link', 'rel', 'apple-touch-icon', 'href', 'offline/icon-180.png'], ['meta', 'name', 'apple-mobile-web-app-capable', 'content', 'yes'],
+      ['meta', 'name', 'mobile-web-app-capable', 'content', 'yes'], ['meta', 'name', 'apple-mobile-web-app-title', 'content', 'MKBible']], i, e;
+    for (i = 0; i < h.length; i++) { e = document.createElement(h[i][0]); e.setAttribute(h[i][1], h[i][2]); e.setAttribute(h[i][3], h[i][4]); document.head.appendChild(e); }
+    window.addEventListener('beforeinstallprompt', function (ev) { ev.preventDefault(); window.MKBInstall = ev; });
+  }
+
+  function keep(url, txt) { cache[url] = txt; cacheKeys.push(url); if (cacheKeys.length > 6) delete cache[cacheKeys.shift()]; }
   function get(url, ok, fail) {
     if (cache.hasOwnProperty(url)) { ok(cache[url]); return; }
+    if (!OFF || url.indexOf(SERVER) !== 0) { getOnline(url, ok, fail); return; }
+    OFF.ask(url.substring(SERVER.length), function (r) {      /* from this device, when that Bible was downloaded */
+      if (!r) getOnline(url, ok, fail);
+      else if (r.status === 200) { keep(url, r.text); ok(r.text); }
+      else fail(errorOf(r.text, 'Error ' + r.status));
+    });
+  }
+  function errorOf(txt, m) { try { m = JSON.parse(txt).error || m; } catch (e) { } return m; }
+  function getOnline(url, ok, fail) {
     var x = new XMLHttpRequest();
     x.open('GET', url, true);
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       if (x.status === 200) {
-        cache[url] = x.responseText; cacheKeys.push(url);
-        if (cacheKeys.length > 6) delete cache[cacheKeys.shift()];
+        keep(url, x.responseText);
         ok(x.responseText);
       } else {
-        var m = x.status === 0 ? 'No connection to the server.' : 'Error ' + x.status;
-        try { m = JSON.parse(x.responseText).error || m; } catch (e) { }
-        fail(m);
+        var f = x.status === 0 && OFF ? OFF.fallback(url.substring(SERVER.length)) : null;
+        if (f && f.status === 200) ok(f.text);
+        else fail(errorOf(f ? f.text : x.responseText, x.status === 0 ? 'No connection to the server.' : 'Error ' + x.status));
       }
     };
     try { x.send(null); } catch (e) { fail('No connection to the server.'); }
@@ -681,7 +735,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   function showVersions() {
     openPanel('Version', function (b) {
       for (var i = 0; i < VERSIONS.length; i++) {
-        var btn = el('button', 'row', esc(VERSIONS[i].name) + '<b>' + (VERSIONS[i].code === S.ver ? '&#10003; ' : '') + esc(VERSIONS[i].code) + '</b>');
+        var btn = el('button', 'row', esc(VERSIONS[i].name + (OFF ? OFF.mark(VERSIONS[i].code) : '')) + '<b>' + (VERSIONS[i].code === S.ver ? '&#10003; ' : '') + esc(VERSIONS[i].code) + '</b>');
         btn.setAttribute('data-code', VERSIONS[i].code);
         btn.onclick = function () {
           S.ver = this.getAttribute('data-code');
@@ -690,6 +744,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
         };
         b.appendChild(btn);
       }
+      offRow(b);
       if (CONFIG.versionNote) b.appendChild(el('p', '', esc(CONFIG.versionNote)));
     });
   }
@@ -1170,6 +1225,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       var presetNames = { auto: 'Automatic (' + (isEink() ? 'e-ink' : 'phone') + ')', eink: 'E-ink', phone: 'Phone or tablet' };
       var wojNames = { auto: 'Automatic', bold: 'Bold', red: 'Red', plain: 'Plain' };
       row('Version', S.ver + ' (change)', function () { }); b.lastChild.onclick = showVersions;
+      offRow(b);
       row('Style', presetNames[ST.preset], function () { ST.preset = cycle(['auto', 'eink', 'phone'], ST.preset); });
       var line = el('div', 'row', 'Text size<b>' + baseFs() + '</b>');
       var smaller = el('button', 'ch', 'A&minus;'), bigger = el('button', 'ch', 'A+');
@@ -1188,7 +1244,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 21.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 22.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });
@@ -1311,7 +1367,13 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     text.innerHTML = '<div id="msg">' + esc(msg) + '<br><button id="bRetry">Try again</button></div>';
     $('bRetry').onclick = askVersions;
   }
-  if (VERSIONS.length) start(); else askVersions();
+  function begin() { if (VERSIONS.length) start(); else askVersions(); }
+  if (offCan()) offHead();
+  if (offCan() && offUsed()) offLoad(begin); else {
+    begin();
+    /* opened from the home screen for the first time: an app on an iPhone or iPad starts without the Bibles of Safari */
+    if (offCan() && window.navigator.standalone && VERSIONS.length) { try { if (!localStorage.getItem(OKEY + ' seen')) { localStorage.setItem(OKEY + ' seen', '1'); offScreen(); } } catch (e) { } }
+  }
 }());
 </script>
 </body>

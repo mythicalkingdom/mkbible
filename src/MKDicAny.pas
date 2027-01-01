@@ -4,7 +4,7 @@ Unit MKDicAny;       {Pick the right dictionary object for a path}
 
 Interface
 
-Uses MKBibMod, MKBibDic, MKDicSwd, MKDicMys, MKDicTwd;
+Uses MKBibMod, MKBibDic, MKDicSwd{$IFNDEF CPUWASM32}, MKDicMys, MKDicTwd{$ENDIF};
 
 Type DictKind = (dkSword, dkMySword, dkTheWord);
 
@@ -22,6 +22,7 @@ Function DetectDictKind(Path: String): DictKind;
   Var L: String;
   Begin
   L := LowerCase(Path);
+  {$IFDEF CPUWASM32} L := ''; {$ENDIF}   {only Sword there}
   If Pos('.dct.mybible', L) > 0 Then DetectDictKind := dkMySword
   Else If Pos('.twm', L) > 0 Then DetectDictKind := dkTheWord
   Else DetectDictKind := dkSword;
@@ -30,12 +31,17 @@ Function DetectDictKind(Path: String): DictKind;
 Function NewDictObj(Path: String): AbsDictPtr;
   Var
     S: SwordDictPtr;
+    {$IFNDEF CPUWASM32}
     M: MySwordDictPtr;
     W: TheWordDictPtr;
+    {$ENDIF}
   Begin
+  {$IFNDEF CPUWASM32}
   If DetectDictKind(Path) = dkMySword Then Begin New(M, Init); NewDictObj := M; End
   Else If DetectDictKind(Path) = dkTheWord Then Begin New(W, Init); NewDictObj := W; End
-  Else Begin New(S, Init); NewDictObj := S; End;
+  Else
+  {$ENDIF}
+    Begin New(S, Init); NewDictObj := S; End;
   NewDictObj^.SetBibPath(Path);
   End;
 

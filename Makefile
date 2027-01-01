@@ -44,6 +44,9 @@ install: build/mkbiblet
 	install -m 755 build/mkbiblemodules $(DESTDIR)$(BINDIR)/mkbible-modules
 	install -d $(DESTDIR)$(DOCDIR)/web
 	install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html web/reader.html web/mobile.html $(DESTDIR)$(DOCDIR)/web/
+	install -d $(DESTDIR)$(DOCDIR)/web/offline
+	install -m 644 web/offline/* $(DESTDIR)$(DOCDIR)/web/offline/
+	@if [ -f build/mkbwasm.wasm ]; then install -m 644 build/mkbwasm.wasm $(DESTDIR)$(DOCDIR)/web/offline/; else echo 'reading without a connection is not complete: run tools/build-wasm.sh first (or take mkbwasm.wasm from the package mkbible-web)'; fi
 	@if [ -x build/mkbible ]; then install -m 755 build/mkbible $(DESTDIR)$(BINDIR)/mkbible; echo installed mkbible; \
 	[ -x build/mkbiblehelper ] && install -m 755 build/mkbiblehelper $(DESTDIR)$(BINDIR)/mkbiblehelper; \
 	install -d $(DESTDIR)$(PREFIX)/share/applications; install -m 644 tools/mkbible.desktop $(DESTDIR)$(PREFIX)/share/applications/mkbible.desktop; \

@@ -9,6 +9,7 @@ for each request and the web server does the TLS.
 * `mkbible.js` and `mkbible.css` - verses on hover for any page, with reference detection
 * `reader.html` - a small example Bible reader (versions, books, chapters, previous and next, verse selection, search) in one file; the place is in the address after the `#`, for example `reader.html#John/3/16-18/KJV`
 * `mobile.html` - a full Bible reader for e-readers (Kindle, Kobo, Boox), phones and tablets in one file: large buttons, whole-page turns on e-ink, search, reading plans, bookmarks and highlights, Strong's entries, notes, cross references, versions compared; `mobile.html#John/3/16/KJV`
+* `offline/` - for `mobile.html`: Bibles kept on a phone or tablet and read without a connection (see the [web guide](../docs/web-guide.md#reading-without-a-connection))
 
 This file is the reference. For a guided tour with screenshots see the [web guide](../docs/web-guide.md).
 

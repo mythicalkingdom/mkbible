@@ -154,6 +154,14 @@ Implementation
 
 Uses SysUtils, MKBibZ;
 
+{$IFDEF CPUWASM32}
+{ the library for WASI gives //m/x for /m/x }
+Function ExpandFileName(Const S: String): String;
+  Begin
+  ExpandFileName := StringReplace(SysUtils.ExpandFileName(S), '//', '/', [rfReplaceAll]);
+  End;
+{$ENDIF}
+
 
 Function LoadFile(Const Name: String; Var P: Pointer; Var Size: LongInt): Boolean;
   Var

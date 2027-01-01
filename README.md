@@ -280,7 +280,7 @@ below are for people who want to build it or work on it.
 | `src/` | the Free Pascal units and the command line programs (about 24,000 lines) |
 | `gui/` | the Lazarus GUI reader (`mkbible`): `uMain.pas`, `uDialogs.pas`, `uPicker.pas`, with the shared flat units from the [mkgui](https://github.com/mythicalkingdom/mkgui) submodule; see [gui/README.md](gui/README.md) |
 | `android/` | the Android app (Kotlin, Jetpack Compose) with the Pascal core as `libmkbibjni.so`; see [android/README.md](android/README.md) |
-| `web/` | `mkbible.js`, `mkbible.css`, the configuration example, the getting-started guide, the demo page, the example reader (`reader.html`) and the reader for e-readers and phones (`mobile.html`); the engine itself is `src/mkbibweb.pas` |
+| `web/` | `mkbible.js`, `mkbible.css`, the configuration example, the getting-started guide, the demo page, the example reader (`reader.html`) and the reader for e-readers and phones (`mobile.html`), which can keep Bibles on a phone or tablet to read without a connection; the engine itself is `src/mkbibweb.pas` |
 | `tools/` | build, cross-compile, package, release and test scripts |
 | `installer/` | the Inno Setup installer for Windows |
 | `fastlane/`, `fdroid/` | store listing text and F-Droid metadata |
@@ -363,7 +363,8 @@ The desktop programs and the Android app share one version number: `MkVersion` i
 `tools/regress.sh` checks the library against Sword itself (every verse against `mod2imp`, `diatheke` and `vpl2mod`),
 against independent Python readers, and with round trips (LZSS, bzip2 and ciphered modules made with libsword). Checks
 that need sample files or Sword on the author's machine are skipped when they are not there. `tools/cmpweb.py` compares
-MKBible Web's passages with Sword's `diatheke`. `tools/test-web.py` runs the example pages (`reader.html`, `mobile.html`, `demo.html`) in headless Chrome against the real program (needs Chrome or Chromium and the ASV and WEBU modules in `~/.sword`).
+MKBible Web's passages with Sword's `diatheke`. `tools/test-web.py` runs the example pages (`reader.html`, `mobile.html`, `demo.html`) in headless Chrome against the real program (needs Chrome or Chromium and the ASV and WEBU modules in `~/.sword`). `tools/build-wasm.sh` builds the same program for browsers
+(`build/mkbwasm.wasm`, for reading without a connection; it fetches the development version of Free Pascal) and `tools/test-offline.js` tests that in Chrome and WebKit.
 
 ## Contributing
 

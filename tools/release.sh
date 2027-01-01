@@ -37,6 +37,7 @@ fi
 
 echo "== version $VERSION ($TAG)"
 make > /dev/null
+tools/build-wasm.sh > /dev/null          # build/mkbwasm.wasm, in the packages of mkbible-web
 make gui > /dev/null
 make deb > /dev/null
 make arm64 > /dev/null

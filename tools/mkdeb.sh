@@ -98,6 +98,9 @@ install -m 755 $BIN/mkbibleweb build/deb-mkbible-web/usr/bin/mkbible-web
 install -m 755 $BIN/mkbiblemodules build/deb-mkbible-web/usr/bin/mkbible-modules
 W=build/deb-mkbible-web/usr/share/doc/mkbible-web
 install -m 644 web/mkbible.js web/mkbible.css web/mkbible-web.conf.example web/README.md web/getting-started.html web/demo.html web/reader.html web/mobile.html "$W/"
+install -d "$W/offline"
+install -m 644 web/offline/* "$W/offline/"
+if [ -f build/mkbwasm.wasm ]; then install -m 644 build/mkbwasm.wasm "$W/offline/"; else echo "note: no build/mkbwasm.wasm (tools/build-wasm.sh): mkbible-web goes without reading offline"; fi
 # the configuration is a conffile: upgrades keep the owner's changes
 mkdir -p build/deb-mkbible-web/etc build/deb-mkbible-web/DEBIAN build/deb-mkbible-web/var/lib/mkbible/mods   # (the module folder of the example configuration)
 install -m 644 web/mkbible-web.conf.example build/deb-mkbible-web/etc/mkbible-web.conf
@@ -110,7 +113,8 @@ Breaks: mkbible (<< $VERSION)" \
 " mkbible-web is a CGI program that serves Bible passages and searches (JSON,
  HTML or text) from Sword and other Bible modules, with mkbible.js and
  mkbible.css to add hover verses, Strong's numbers and a search page to any
- web page. mkbible-modules downloads Sword modules. It needs only the C
+ web page, and mobile.html, a reader for e-readers, phones and tablets that can
+ keep Bibles on the device. mkbible-modules downloads Sword modules. It needs only the C
  library: no GUI libraries. Start with /usr/share/doc/mkbible-web/getting-started.html."
 
 # ---- mkbible-gui: the GUI reader (built with Lazarus, amd64 only)

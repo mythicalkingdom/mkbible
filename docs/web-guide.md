@@ -32,6 +32,7 @@ request and does the HTTPS. This guide is for the person who runs the site. The 
 | References in your text (*John 3:16*) show the verse when pointed at or tapped | `mkbible.js` + `mkbible.css` | two lines in the page |
 | A whole Bible reading page with versions, books, chapters and search | `reader.html` | copy one file |
 | A full reader for Kindles and other e-readers, phones and tablets | `mobile.html` | copy one file |
+| The same, with Bibles to download and read without a connection | `mobile.html` and the folder `offline` | copy them, name the Bibles, run one command |
 | A verse of the day box, a reading plan, a verse compared in several versions | the requests `/votd`, `/plans`, `/compare` | one `fetch` or a link |
 | Your own program fetches passages or searches | the JSON requests | nothing but HTTP |
 
@@ -119,6 +120,37 @@ Good to know:
 * The bookmarks can be copied to another browser as a line of text, but not to the desktop and Android programs.
 * The reading plans come from your server. Set `plan_cache` (section 8) before people start the even-days plan: without it the page cuts the days by plain arithmetic, and a plan that was started that way stays that way.
 
+### Reading without a connection
+
+On phones, tablets and computers the same page can keep Bibles on the device: people choose them under **Aa**, **Read without a connection**, and can put the page on the home screen as an app. Reading, search, plans, Strong's entries and cross references then work without a connection. It is the web program itself, running in the browser, with the module files of your server.
+
+You need https (browsers allow this only there) and the reader in a folder of its own, as `index.html`.
+
+1. Copy the folder `offline` next to the page:
+
+        sudo cp -r /usr/share/doc/mkbible-web/offline /var/www/html/bible/
+
+2. Turn it on in the settings at the top of `index.html`: `, offline: true`
+3. Name the Bibles in `/etc/mkbible-web.conf`. **Only these can be downloaded; name only texts that may be copied freely**, such as those in the public domain:
+
+        offline = KJV ASV
+
+4. Make the files. This takes a few seconds for each Bible:
+
+        sudo mkbible-web --conf /etc/mkbible-web.conf --build-offline /var/www/html/bible
+
+Run step 4 again whenever you change the page, a module or the `offline` line, and after an update of mkbible-web (copy the folder `offline` again first). Only what changed is made again. It also gives the whole a new version number, which is how the devices learn that there is something new; without it they stay with the page they have.
+
+Good to know:
+
+* **Nobody gets this without asking.** Nothing is loaded or kept until somebody opens that screen and downloads a Bible, and with the last Bible they remove everything goes, except the bookmarks and settings. Browsers that cannot do it, such as those of most Kindles, do not show the row; for them nothing changes.
+* A Bible is 3 to 6 MB to download. Strong's entries and cross references (about 5 MB together, when your server has them) come along with the first.
+* Bibles that are not on the device still come from your server.
+* On an iPhone or iPad the page has to be added to the Home Screen first and the Bibles downloaded there: an app on the Home Screen keeps its own Bibles and bookmarks, apart from Safari. The screen explains this.
+* It is made to work from iOS 12 on; a trial of it ran on an iPad Air 2 with iOS 15 and on Android. Only Sword modules that are not locked can be offered.
+* A device may clear what pages keep when it is short of space; the Bible then has to be downloaded again.
+* **To switch it off everywhere**, copy `offline/sw-off.js` over `sw.js` in the folder of the reader and take `offline: true` out of the settings. Deleting the files is not enough: the devices would keep what they have.
+
 ## 6. Search
 
 ![Search in the reader](images/web-reader-search.png)
@@ -204,6 +236,7 @@ Add `data-xrefs="1"` and the cross reference marks (†) open a small list of **
     strongs_greek = StrongsGreek         # for /strongs and data-strongs
     strongs_hebrew = StrongsHebrew
     xrefs = TSK                          # cross references, for /xrefs and mobile.html (see below)
+    offline = KJV ASV                    # may be downloaded to read without a connection (section 5)
 
 `xrefs` needs the module TSK, the Treasury of Scripture Knowledge (public domain, about 3 MB). Install it before you add the line:
 
@@ -230,6 +263,9 @@ Other places the configuration is looked for: next to the program as `mkbible-we
 | "module not found" | the name is not on a `module =` line, or the `path` has no `mods.d` and `modules` |
 | references in the page do nothing | `data-detect="1"` is missing, or `data-server` is not the program's address, or the page is on another site and `cors` does not allow it |
 | Strong's pop-ups say "not configured" | `strongs_greek` / `strongs_hebrew` lines and the installed dictionaries |
+| `mobile.html` has no row **Read without a connection** | `offline: true` in its settings; the address must begin with https; the browser may be too old |
+| that screen says it is not set up on the server | the folder `offline` next to the page, and `--build-offline` |
+| devices keep showing an old page | run `--build-offline` after every change of the page |
 | `mobile.html` shows no cross references | the `xrefs = TSK` line and the installed module (`--check` names it); a few verses have none |
 | search answers `"complete": false` | the search hit `search_secs`: raise it, or narrow the search with `scope=` |
 | a book name is not found | try the English name or the usual abbreviation: `1 Cor`, `Song of Songs`, `Ps` |

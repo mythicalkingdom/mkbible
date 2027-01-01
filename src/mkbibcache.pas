@@ -24,6 +24,9 @@ type
 procedure SetTextCacheDir(const Dir: String);
 { the cache of an open Bible made by NewBibObj; nil when there is none and it cannot be made (the caller searches the slow way) }
 function TextCacheFor(B: AbsBibPtr): TTextCache;
+{ for reading without a connection (mkbiboffline): the cache of the open Bible B as the program for browsers wants it, where the module is the
+  conf file Spec: the name of the file (in the folder text of the cache folder) and what is in it; '' for a commentary }
+procedure TextCacheForBrowser(B: AbsBibPtr; const Spec: String; out Name, Data: String);
 { makes the caches of Bibles that have none (or an old one), one after the other, in a thread of its own at low priority; Specs are
   what NewBibObj takes.  Nothing is waited for: a search that comes first makes its cache itself. }
 procedure WarmTextCaches(const Specs: array of String);
@@ -38,6 +41,7 @@ uses SysUtils, Classes, MKBibAny, MKBibMod;
 const
   Magic = 'MKTC1';
   KeepInMemory = 3;
+  BrowserStamp = 'browser';        { a file in a browser has no date: there a cache goes with its module, both come from the server together }
 
 var
   Dir_: String = '';
@@ -87,6 +91,7 @@ end;
 function Stamp(const Path: String): String;
 var SR: TSearchRec;
 begin
+  {$IFDEF CPUWASM32} Exit(BrowserStamp); {$ENDIF}
   Result := '';
   if FindFirst(ExcludeTrailingPathDelimiter(Path), faAnyFile, SR) = 0 then
   begin
@@ -201,6 +206,18 @@ begin
         Result.Add(IntToStr(Ch) + #9 + IntToStr(Vs) + #9 + Txt);
       end;
   end;
+end;
+
+procedure TextCacheForBrowser(B: AbsBibPtr; const Spec: String; out Name, Data: String);
+var L: TStringList;
+begin
+  Name := ExtractFileName(FileOf(Spec));
+  Data := '';
+  L := Lines(B, BrowserStamp);
+  if L = nil then Exit;
+  L.LineBreak := #10;
+  Data := L.Text;
+  L.Free;
 end;
 
 procedure WriteFile(L: TStringList; const FileName: String);

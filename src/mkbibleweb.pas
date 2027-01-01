@@ -5,12 +5,13 @@ program mkbibleweb;
     mkbible-web.cgi?ref=John+3:16-18&v=KJV&format=html           (CGI: the query comes from the server)
     mkbible-web --conf FILE --query 'ref=John+3:16&v=KJV'        (command line: try a request)
     mkbible-web --conf FILE --build-plans                        (make the plan cache files, see plan_cache)
+    mkbible-web --conf FILE --build-offline FOLDER               (make the Bibles to download for mobile.html, see offline)
     mkbible-web --conf FILE --check                              (check the configuration and the modules)
 
   The configuration file is --conf FILE, else $MKBIBLE_WEB_CONF, else mkbible-web.conf next to the program,
   else /etc/mkbible-web.conf.  See docs/mkbible-web.md. }
 
-uses SysUtils, Classes, mkbibweb;
+uses SysUtils, Classes, mkbibweb, mkbiboffline;
 
 function FindConfFile(const Given: String): String;
 var Dir: String;
@@ -48,14 +49,14 @@ begin
 end;
 
 var
-  ConfName, Query, Endpoint, Err, Method, PathInfo: String;
+  OffDir, ConfName, Query, Endpoint, Err, Method, PathInfo: String;
   Conf: TWebConfig;
   Params, Report: TStringList;
   Reply: TWebReply;
   i, P: Integer;
   CheckOnly, Cli, Plans: Boolean;
 begin
-  ConfName := ''; Query := ''; CheckOnly := False; Cli := False; Plans := False; Endpoint := '';
+  OffDir := ''; ConfName := ''; Query := ''; CheckOnly := False; Cli := False; Plans := False; Endpoint := '';
   i := 1;
   while i <= ParamCount do
   begin
@@ -64,22 +65,24 @@ begin
     else if (ParamStr(i) = '--endpoint') and (i < ParamCount) then begin Inc(i); Endpoint := ParamStr(i); end
     else if ParamStr(i) = '--check' then CheckOnly := True
     else if ParamStr(i) = '--build-plans' then Plans := True
-    else begin WriteLn('usage: mkbible-web [--conf FILE] (--check | --build-plans | --query "ref=John+3:16&v=KJV" [--endpoint modules|books|get_chapter])'); Halt(2); end;
+    else if (ParamStr(i) = '--build-offline') and (i < ParamCount) then begin Inc(i); OffDir := ParamStr(i); end
+    else begin WriteLn('usage: mkbible-web [--conf FILE] (--check | --build-plans | --build-offline FOLDER | --query "ref=John+3:16&v=KJV" [--endpoint modules|books|get_chapter])'); Halt(2); end;
     Inc(i);
   end;
   ConfName := FindConfFile(ConfName);
   if not LoadWebConfig(ConfName, Conf, Err) then
   begin
-    if CheckOnly or Cli then begin WriteLn(ConfName, ': ', Err); Halt(1); end;
+    if CheckOnly or Cli or Plans or (OffDir <> '') then begin WriteLn(ConfName, ': ', Err); Halt(1); end;
     Emit(500, 'application/json; charset=utf-8', '{"error":"server is not configured"}' + #10, Conf, False);
     Halt(0);
   end;
-  if Plans then
+  if Plans or (OffDir <> '') then
   begin
     Report := TStringList.Create;
     try
       P := 0;
-      if not BuildPlanCaches(Conf, Report) then P := 1;
+      if Plans and not BuildPlanCaches(Conf, Report) then P := 1;
+      if (OffDir <> '') and not BuildOffline(Conf, OffDir, Report) then P := 1;
       Write(Report.Text);
     finally
       Report.Free;

@@ -48,6 +48,11 @@ strongs_hebrew = StrongsHebrew
 # and take the # off the next line.  Without it there are no cross references and everything else works as before.
 # xrefs = TSK
 
+# The modules that people may download to read without a connection, in the reader mobile.html (names or second names of module lines above).
+# Only these are given away, so name only texts that may be copied freely.  After a change here, or of a module:
+#   mkbible-web --conf /etc/mkbible-web.conf --build-offline /var/www/html/bible        (the folder of the reader; see the web guide)
+# offline = KJV ASV
+
 # Link for Strong's numbers in html output; %s is the number (H1234 or G26).  Empty = no links.
 # (with the popup you do not need this; with it the words become links to that address instead)
 # strongs_url = https://www.blueletterbible.org/lexicon/%s/kjv/tr/0-1/

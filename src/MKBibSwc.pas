@@ -26,6 +26,14 @@ Implementation
 
 Uses SysUtils;
 
+{$IFDEF CPUWASM32}
+{ the library for WASI gives //m/x for /m/x }
+Function ExpandFileName(Const S: String): String;
+  Begin
+  ExpandFileName := StringReplace(SysUtils.ExpandFileName(S), '//', '/', [rfReplaceAll]);
+  End;
+{$ENDIF}
+
 Function SwcAddSlash(Const D: BibStr): BibStr;
   Begin
   If (D <> '') And (D[Length(D)] <> '/') Then SwcAddSlash := D + '/' Else SwcAddSlash := D;
