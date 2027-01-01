@@ -115,6 +115,59 @@ body.dark #pBody input { background:#000; color:#ddd; border-color:#888; }
 body.dark #app, body.dark #panel, body.dark .bar, body.dark button { background:#000; color:#ddd; border-color:#888; }
 body.dark .bar, body.dark #top, body.dark #bot { border-color:#888; }
 body.dark #text .mkb-woj { color:#ff8a80; }
+
+/* ---- the look of the controls. Only lines, colours and corners: sizes and places are set above and in applyLook, the same for every style ---- */
+#top #bRef { position:relative; padding-right:1.3em; text-overflow:ellipsis; }
+#bRef:after { content:"\25BC"; position:absolute; right:.7em; top:50%; margin-top:-.6em; font-size:.6em; line-height:1.2; font-weight:normal; }
+#pBody .opt { margin:0; border-width:2px 0 0 0; border-radius:0; padding:0 4px; }              /* the options of the search: a list, not boxes */
+#pBody .opts { margin:14px 0; border-bottom:2px solid #000; }
+#pBody .opt b { font-weight:bold; }
+#pBody .main { background:#000; color:#fff; border-color:#000; font-weight:bold; text-align:center; }
+/* e-ink: black on white only, greys come out spotted; lines thin enough to be calm and thick enough to be seen */
+body.eink button, body.eink #pBody input, body.eink #pBody textarea { border-width:2px; }
+body.eink #pBody .opt { border-width:2px 0 0 0; }
+body.eink #pBody .hit { border-width:0 0 2px 0; border-radius:0; margin:0; padding:10px 4px; }
+/* phones and tablets */
+body.phone button, body.phone #pTitle, body.phone #pg, body.phone #pBody input, body.phone #pBody .sec { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif; }
+body.phone button { border:1px solid #cfd4db; border-radius:10px; color:#26303b; }
+body.phone .bar { background:#f1f3f6; border-color:#d5dae1; border-width:0; }
+body.phone #top, body.phone #pHead, body.phone #bk { border-bottom:1px solid #d5dae1; }
+body.phone #bot, body.phone #pFoot { border-top:1px solid #d5dae1; }
+body.phone #bRef, body.phone #pTitle { font-weight:600; }
+body.phone #bRef:after { color:#3d5a8a; }
+body.phone #bVer, body.phone #bFind, body.phone #bSet, body.phone #pHead button { color:#3d5a8a; }
+body.phone #pg { color:#5b6672; }
+body.phone #pBody .row b { color:#3d5a8a; padding-left:10px; }
+body.phone #pBody .sec { border-bottom:1px solid #d5dae1; color:#3d5a8a; }
+body.phone #pBody input, body.phone #pBody textarea { border:1px solid #aab3bf; border-radius:10px; padding:0 12px; }
+body.phone #pBody textarea { padding:8px 12px; }
+body.phone #sClear { border-color:transparent; background:none; color:#5b6672; }
+body.phone #pBody .main { background:#9b3d3d; border-color:#9b3d3d; color:#fff; font-weight:600; }
+body.phone #pBody .opts { border:1px solid #cfd4db; border-radius:10px; overflow:hidden; }
+body.phone #pBody .opt { border:0; border-top:1px solid #e1e5ea; border-radius:0; padding:0 12px; }
+body.phone #pBody .opt:first-child { border-top:0; }
+body.phone #pBody .opt b { font-weight:normal; }
+body.phone #pBody .hit { border:0; border-bottom:1px solid #e1e5ea; border-radius:0; margin:0; padding:10px 4px; color:#111; font-family:Georgia, "Times New Roman", serif; }
+body.phone #pBody .hit b { color:#3d5a8a; }
+body.phone mark.mkb-mark { background:#fff3a0; text-decoration:none; font-weight:inherit; }
+body.phone #pBody .hit mark b, body.phone #pBody .hit b b { display:inline; }
+body.phone #tip { border:1px solid #aab3bf; border-radius:10px; }
+body.phone #pBody .swatches button { color:#111; padding:6px 0; }
+body.phone.dark button { background:#1c2128; border-color:#3b434d; color:#dfe3e8; }
+body.phone.dark .bar { background:#12161b; border-color:#2c333b; }
+body.phone.dark #top, body.phone.dark #pHead, body.phone.dark #bk, body.phone.dark #bot, body.phone.dark #pFoot, body.phone.dark #pBody .sec { border-color:#2c333b; }
+body.phone.dark #bVer, body.phone.dark #bFind, body.phone.dark #bSet, body.phone.dark #pHead button, body.phone.dark #bRef:after, body.phone.dark #pBody .row b, body.phone.dark #pBody .sec, body.phone.dark #pBody .hit b { color:#9db9e6; }
+body.phone.dark #pg, body.phone.dark #sClear { color:#a3adb8; }
+body.phone.dark #pBody input, body.phone.dark #pBody textarea { background:#12161b; border-color:#4a535e; }
+body.phone.dark #sClear { background:none; border-color:transparent; }
+body.phone.dark #pBody .main { background:#9b3d3d; border-color:#9b3d3d; color:#fff; }
+body.phone.dark #pBody .opts { border-color:#3b434d; }
+body.phone.dark #pBody .opt { border-color:#2c333b; }
+body.phone.dark #pBody .hit { background:none; border-color:#2c333b; color:#ddd; }
+body.phone.dark mark.mkb-mark { background:#6b6420; color:#fff; }
+body.phone.dark #tip { border-color:#4a535e; }
+body.phone.dark #pBody .swatches button { color:#dfe3e8; }
+body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body.phone.dark #pBody .swatches .s3, body.phone.dark #pBody .swatches .s4, body.phone.dark #pBody .swatches .s5 { color:#111; }
 </style>
 <style id="dyn"></style>
 </head>
@@ -311,6 +364,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     /* long lines are hard to read: the text column, the bars and the panels are at most TW[...] ems of the text size wide, centred */
     var em = ST.tw === 'full' ? 0 : (TEXT_WIDTHS[ST.tw] || TEXT_WIDTHS.auto);
     if (em) css += '#view,.bar,#pBody,#tip{max-width:' + (Math.round(em * fs) + 28) + 'px;margin-left:auto;margin-right:auto}';
+    if (!eink && (document.documentElement.clientWidth || 999) < 440) css += '#top button{font-size:17px;padding:0 8px}#pg{font-size:14px}#bVer{width:70px}#bFind{width:78px}#bSet{width:50px}#top #bVer,#top #bFind,#top #bSet{padding:0 2px}';      /* a narrow phone: room for "1 Thessalonians 5" */
     css += '#bk{top:' + bh + 'px}';
     $('dyn').textContent = css;
     lift = ST.lift > 0 ? ST.lift : (ST.lift < 0 ? 0 : autoLift());
@@ -348,9 +402,18 @@ body.dark #text .mkb-woj { color:#ff8a80; }
     else { view.scrollTop = Math.max(0, Math.round(off ? y : y - 4)); aimTop = view.scrollTop; }
   }
 
+  function bookAbbr(bi) { var a = BOOKS[bi][0].replace(/^(\d)/, '$1 '); return a.replace(/[a-z]/, function (c) { return c.toUpperCase(); }); }      /* 1thess -> 1 Thess */
+  function fitRef() {                                  /* the chapter is never cut off: where the name of the book does not fit, its abbreviation; then smaller letters */
+    var b = $('bRef'), n = 0, size, full = BOOKS[S.bi][1] + ' ' + S.ch;
+    b.style.fontSize = ''; b.textContent = full; b.setAttribute('aria-label', full);
+    if (!b.clientWidth || !window.getComputedStyle || b.scrollWidth <= b.clientWidth) return;
+    b.textContent = bookAbbr(S.bi) + ' ' + S.ch;
+    size = parseFloat(getComputedStyle(b).fontSize) || 17;
+    while (b.scrollWidth > b.clientWidth && n++ < 6 && size > 12) { size--; b.style.fontSize = size + 'px'; }
+  }
   function layout(keepPlace) {
     var v = keepPlace ? (S.verse || 1) : 1, H, avail, lines, top;
-    applyLook();
+    applyLook(); fitRef();
     top = bh + (BACK.length ? bh : 0);               /* the bar with the way back after a cross reference */
     H = $('app').clientHeight; lastH = H; avail = H - bh - top;
     if (eink) {
@@ -476,8 +539,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
   }
 
   function label() {
-    $('bRef').textContent = BOOKS[S.bi][1] + ' ' + S.ch;
-    $('bVer').textContent = S.ver;
+    $('bVer').textContent = S.ver; fitRef();
   }
   function loadChapter(bi, ch, verse, atEnd, off) {
     closeTip();
@@ -1131,7 +1193,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       inp.type = 'text'; inp.id = 'sq'; inp.value = ST.sq || '';
       inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('autocorrect', 'off'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
       inp.onkeydown = function (e) { if (e.keyCode === 13) runSearch(0); };
-      go.id = 'sGo'; go.style.textAlign = 'center'; go.style.fontWeight = 'bold';
+      go.id = 'sGo'; go.className = 'row main';
       go.onclick = function () { runSearch(0); };
       var box = el('div', 'sbox'), clr = el('button', '', '&times;');
       clr.id = 'sClear'; clr.setAttribute('aria-label', 'Clear the text'); clr.setAttribute('title', 'Clear');
@@ -1140,11 +1202,12 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       clr.onclick = function () { inp.value = ''; ST.sq = ''; sync(); inp.focus(); };
       inp.setAttribute('enterkeyhint', 'search');
       box.appendChild(inp); box.appendChild(clr);
-      b.appendChild(box); b.appendChild(go);
+      var opts = el('div', 'opts');
+      b.appendChild(box); b.appendChild(go); b.appendChild(opts);
       function opt(label, value, fn) {
-        var btn = el('button', 'row', esc(label) + '<b>' + esc(value) + '</b>');
+        var btn = el('button', 'row opt', esc(label) + '<b>' + esc(value) + '</b>');
         btn.onclick = function () { ST.sq = inp.value; fn(); save(); showSearch(); };
-        b.appendChild(btn);
+        opts.appendChild(btn);
       }
       opt('Words', ST.smode === 'any' ? 'Any of the words' : 'All of the words', function () { ST.smode = ST.smode === 'any' ? 'all' : 'any'; });
       opt('Match', ST.sinside ? 'Inside words' : 'Whole words', function () { ST.sinside = ST.sinside ? 0 : 1; });
@@ -1244,7 +1307,7 @@ body.dark #text .mkb-woj { color:#ff8a80; }
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 22.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 23.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });

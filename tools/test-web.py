@@ -374,6 +374,15 @@ $('bVer').click(); M.row(/American/).click(); await T.until(function () { return
 $('bRef').click(); $('bPlan').click(); await T.sleep(300); await M.day(2);
 T.check('always the WEBU', urls.length > 1 && urls.every(function (u) { return /v=WEBU&/.test(u); }), urls.join(' '));
 """, PHONE)
+test('mobile, phone: a long name of a book is abbreviated where it does not fit', '/mobile.html#1 Thessalonians/5/1/WEBU', MOB + r"""
+var b = $('bRef'), n = ['1 Thessalonians', 'Song of Solomon', '2 Chronicles', 'Psalms', 'John'], c = [5, 8, 36, 119, 3], a = ['1 Thess 5', 'Song 8', '2 Chr 36', 'Ps 119', 'John 3'], i;
+T.check('wide enough: the whole name', b.textContent === '1 Thessalonians 5', b.textContent);
+$('app').style.width = '390px'; $('app').style.right = 'auto';
+for (i = 0; i < n.length; i++) {
+  location.hash = '#' + n[i] + '/' + c[i] + '/1/WEBU'; await T.until(function () { return b.textContent === a[i] && document.querySelector('#text .mkb-vn'); }, a[i]); await T.sleep(300);
+  T.check(n[i], b.scrollWidth <= b.clientWidth && b.getAttribute('aria-label') === n[i] + ' ' + c[i], b.scrollWidth + ' ' + b.clientWidth + ' ' + getComputedStyle(b).fontSize);
+}
+""", PHONE)
 test('mobile: search', '/mobile.html#John/3/1/ASV', MOB + r"""
 $('bFind').click(); $('sq').value = '"love one another"'; $('sGo').click();
 await T.until(function () { return document.querySelector('#pBody .hit'); }, 'hits');
