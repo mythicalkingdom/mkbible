@@ -1,0 +1,1211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>MKBible - mobile and e-reader</title>
+<!-- A Bible reader for e-readers, phones and tablets on top of MKBible Web (GPL 3, github.com/mythicalkingdom/mkbible).
+     Large buttons and whole-page turns on e-ink screens; search, reading plans, bookmarks and highlights, Strong's entries.
+     The script keeps to old JavaScript on purpose (no fetch, let, arrow functions or promises): the browsers of older
+     e-readers know nothing newer.
+
+     To use it: copy this file to a folder of your web site, best one of its own (bible/index.html), and open it. It needs no
+     other file. The versions are the ones your mkbible-web.conf serves. The address after the # is the place:
+         mobile.html#John/3/16/KJV
+     The place, settings and bookmarks are kept in the visitor's browser, in localStorage and in cookies for the folder
+     the page is in. In a folder of its own, those cookies are not sent with the requests for text. -->
+<!-- settings:begin -->
+<script>
+window.MKBIBLE_MOBILE = {
+  server: '/cgi-bin/mkbible-web'          /* where mkbible-web answers */
+  /* All of these may be left out:
+  , versions: [ { code: 'KJV', name: 'King James Version' }, { code: 'ASV', name: 'American Standard Version' } ]
+                                             only these, in this order; otherwise every version the server has
+  , defaultVersion: 'KJV'                    otherwise the default of the server
+  , planVersion: 'KJV'                       the version the reading plans are made from; otherwise the one in use when a plan is started
+  , versionNote: 'A line under the list of versions'
+  , textNote: 'A line in the settings about what your versions have (Strong\'s numbers, notes)'
+  , home: '/'                                a page to send people to whose browser is too old for this one
+  */
+};
+</script>
+<!-- settings:end -->
+<style>
+html, body { margin:0; padding:0; height:100%; overflow:hidden; }
+body { font-family:Georgia, "Times New Roman", serif; background:#fff; color:#000; -webkit-text-size-adjust:100%; }
+button { font-family:inherit; font-size:20px; color:inherit; background:#fff; border:3px solid #000; border-radius:6px; margin:0; padding:0 10px; -webkit-tap-highlight-color:transparent; }
+button:focus { outline:none; }
+#app, #panel { position:fixed; top:0; left:0; right:0; bottom:0; background:#fff; }
+#panel { display:none; }
+.bar { position:absolute; left:0; right:0; height:56px; box-sizing:border-box; padding:6px; display:-webkit-flex; display:flex; background:#fff; }
+.bar button { height:44px; margin-right:6px; white-space:nowrap; overflow:hidden; }
+.bar button:last-child { margin-right:0; }
+#top, #pHead { top:0; border-bottom:2px solid #000; }
+#bot, #pFoot { bottom:0; border-top:2px solid #000; }
+#bRef { -webkit-flex:1; flex:1; text-align:left; font-weight:bold; }
+#bVer { width:92px; } #bFind { width:104px; } #bSet { width:72px; }
+#bPrev, #bNext { width:36%; }
+#pg { -webkit-flex:1; flex:1; text-align:center; line-height:44px; font-size:17px; }
+#view { position:absolute; left:0; right:0; top:56px; overflow:hidden; }
+#text { position:relative; padding:0 14px; }
+#text .mkb-passage, #text .mkb-ref { display:block; }
+#text h4.mkb-head { font-size:1em; font-weight:bold; margin:0; }
+#text sup.mkb-vn { padding:0 .22em; }
+#text sup.mkb-vn { font-size:.62em; line-height:0; vertical-align:super; font-weight:normal; margin-right:.12em; }
+#text .mkb-note { display:none; }
+body.woj-bold #text .mkb-woj { font-weight:bold; }
+body.woj-red #text .mkb-woj { color:#b00000; }
+#msg { padding:18px 14px; font-size:20px; }
+#msg button { height:48px; margin-top:12px; }
+#pTitle { -webkit-flex:1; flex:1; line-height:44px; font-size:21px; font-weight:bold; overflow:hidden; white-space:nowrap; }
+#pHead button { width:96px; }
+#pBody { position:absolute; left:0; right:0; top:56px; bottom:56px; overflow:hidden; padding:8px 12px; box-sizing:border-box; }
+#pFoot button { -webkit-flex:1; flex:1; }
+#pBody .sec { font-weight:bold; font-size:19px; margin:12px 0 6px 0; padding-bottom:3px; border-bottom:2px solid #000; }
+#pBody .bk { display:inline-block; width:48.5%; height:52px; margin:0 1% 8px 0; text-align:left; overflow:hidden; white-space:nowrap; }
+#pBody .ch { display:inline-block; width:18%; height:56px; margin:0 1.5% 8px 0; text-align:center; padding:0; }
+#pBody .row { display:block; width:100%; min-height:56px; margin:0 0 8px 0; text-align:left; box-sizing:border-box; }
+#pBody .row b { float:right; font-weight:normal; }
+#pBody p { margin:10px 0; font-size:17px; }
+#pBody textarea { display:block; width:100%; box-sizing:border-box; height:8em; font-size:16px; font-family:inherit; border:3px solid #000; border-radius:6px; padding:6px; margin:0 0 8px 0; background:#fff; color:#000; }
+#pBody input { display:block; width:100%; box-sizing:border-box; height:56px; font-size:22px; font-family:inherit; border:3px solid #000; border-radius:6px; padding:0 8px; margin:0 0 8px 0; background:#fff; color:#000; }
+#pBody .sbox { position:relative; margin:0 0 8px 0; }
+#pBody .sbox input { margin:0; padding-right:56px; }
+#sClear { position:absolute; right:6px; top:6px; width:44px; height:44px; padding:0; font-size:28px; line-height:1; display:none; }
+#pBody .hit { display:block; width:100%; text-align:left; margin:0 0 8px 0; padding:6px 10px; border-width:2px; white-space:normal; font-size:19px; line-height:1.35; min-height:56px; }
+#pBody .hit b { display:block; }
+#pBody .sum { font-size:18px; margin:6px 0 10px 0; }
+body.strongs #text .mkb-strong { border-bottom:1px dotted #666; }
+#text sup.mkb-note { font-size:.8em; font-weight:bold; padding:0 .25em; }
+#pBody .entry { font-size:1.05em; line-height:1.5; margin:0 0 10px 0; }
+#pBody .entry p { margin:0 0 6px 0; }
+#pBody .cv { margin:0 0 12px 0; }
+#pBody .cv b { display:block; font-size:.95em; }
+#pBody .cvbar button { width:48%; margin:0 2% 8px 0; text-align:center; }
+#pBody .cvbar button + button { margin:0 0 8px 2%; }
+#pBody .quote { margin:0 0 10px 0; padding:6px 0 6px 10px; border-left:4px solid #000; }
+#tip { position:fixed; left:8px; right:8px; margin:0 auto; z-index:20; background:#fff; color:#000; border:3px solid #000; border-radius:6px; padding:8px 10px; font-size:17px; line-height:1.4; display:none; }
+#tip .tipbody { overflow:hidden; max-height:150px; }
+#tip .tipbody p { margin:0 0 4px 0; }
+#tip .tipbar { margin-top:8px; }
+#tip .tipbar button { width:48%; min-height:48px; font-size:inherit; margin-right:2%; }
+#tip .tipbar button + button { margin-right:0; margin-left:2%; }
+body.dark #tip { background:#000; color:#ddd; border-color:#888; }
+#text sup.mkb-vn.bm { border:2px solid #000; border-radius:4px; padding:0 .3em; }
+#rdEnd { display:block; box-sizing:border-box; overflow:hidden; white-space:nowrap; text-align:center; font-weight:bold; color:#000; border-top:2px solid #000; }
+body.dark #rdEnd { color:#ddd; border-color:#888; }
+#text .hl { background:#EAEAEA; } #text .hl2 { background:#DADADA; } #text .hl3 { background:#CACACA; } #text .hl4 { background:#BABABA; } #text .hl5 { background:#A8A8A8; }
+body.phone #text .hl { background:#fff3a0; } body.phone #text .hl2 { background:#c9efc0; } body.phone #text .hl3 { background:#bfe3fa; } body.phone #text .hl4 { background:#f8c9de; } body.phone #text .hl5 { background:#fcd9a8; }
+body.dark #text .hl { background:#6b6420; } body.dark #text .hl2 { background:#2f5a2a; } body.dark #text .hl3 { background:#27506e; } body.dark #text .hl4 { background:#6e2f4a; } body.dark #text .hl5 { background:#74501f; }
+#pBody .swatches button { width:15%; margin:0 1% 8px 0; text-align:center; padding:6px 0; font-weight:bold; }
+#pBody .swatches .s1 { background:#EAEAEA; } #pBody .swatches .s2 { background:#DADADA; } #pBody .swatches .s3 { background:#CACACA; } #pBody .swatches .s4 { background:#BABABA; } #pBody .swatches .s5 { background:#A8A8A8; }
+body.phone #pBody .swatches .s1 { background:#fff3a0; } body.phone #pBody .swatches .s2 { background:#c9efc0; } body.phone #pBody .swatches .s3 { background:#bfe3fa; } body.phone #pBody .swatches .s4 { background:#f8c9de; } body.phone #pBody .swatches .s5 { background:#fcd9a8; }
+body.dark #pBody .swatches button { color:#000; }
+mark.mkb-mark { background:none; color:inherit; font-weight:bold; text-decoration:underline; }
+body.phone button { border-width:2px; }
+body.dark { background:#000; color:#ddd; }
+body.dark #sClear { background:#000; color:#ddd; }
+body.dark #pBody textarea { background:#000; color:#ddd; border-color:#888; }
+body.dark #pBody input { background:#000; color:#ddd; border-color:#888; }
+body.dark #app, body.dark #panel, body.dark .bar, body.dark button { background:#000; color:#ddd; border-color:#888; }
+body.dark .bar, body.dark #top, body.dark #bot { border-color:#888; }
+body.dark #text .mkb-woj { color:#ff8a80; }
+</style>
+<style id="dyn"></style>
+</head>
+<body>
+<noscript><p style="padding:14px">This reader needs JavaScript.</p></noscript>
+
+<div id="app">
+  <div class="bar" id="top"><button id="bRef">Loading</button><button id="bVer">KJV</button><button id="bFind">Search</button><button id="bSet">Aa</button></div>
+  <div id="view"><div id="text"></div></div>
+  <div class="bar" id="bot"><button id="bPrev">&#9664; Previous</button><span id="pg"></span><button id="bNext">Next &#9654;</button></div>
+</div>
+
+<div id="tip"></div>
+<div id="panel">
+  <div class="bar" id="pHead"><span id="pTitle"></span><button id="pClose">Close</button></div>
+  <div id="pBody"></div>
+  <div class="bar" id="pFoot"><button id="pUp">&#9650; Up</button><button id="pDown">&#9660; Down</button></div>
+</div>
+
+<script>
+(function () {
+  var CONFIG = window.MKBIBLE_MOBILE || {};
+  var SERVER = CONFIG.server || '/cgi-bin/mkbible-web';
+  var VERSIONS = CONFIG.versions || [];            /* code: a module name or alias the server knows; empty: asked from the server (/modules) */
+  var DEFAULT_VERSION = CONFIG.defaultVersion || (VERSIONS.length ? VERSIONS[0].code : '');
+  var KEY = 'mkbm';                                /* storage key (localStorage, and a cookie for the same data) */
+  var PATH = window.location.pathname.replace(/[^\/]*$/, '') || '/';      /* the folder of this page: where the cookies are sent */
+  var BOOKS = [
+    ["gen", "Genesis", 50], ["exod", "Exodus", 40], ["lev", "Leviticus", 27],
+    ["num", "Numbers", 36], ["deut", "Deuteronomy", 34], ["josh", "Joshua", 24],
+    ["judg", "Judges", 21], ["ruth", "Ruth", 4], ["1sam", "1 Samuel", 31],
+    ["2sam", "2 Samuel", 24], ["1kgs", "1 Kings", 22], ["2kgs", "2 Kings", 25],
+    ["1chr", "1 Chronicles", 29], ["2chr", "2 Chronicles", 36], ["ezra", "Ezra", 10],
+    ["neh", "Nehemiah", 13], ["esth", "Esther", 10], ["job", "Job", 42],
+    ["ps", "Psalms", 150], ["prov", "Proverbs", 31], ["eccl", "Ecclesiastes", 12],
+    ["song", "Song of Solomon", 8], ["isa", "Isaiah", 66], ["jer", "Jeremiah", 52],
+    ["lam", "Lamentations", 5], ["ezek", "Ezekiel", 48], ["dan", "Daniel", 12],
+    ["hos", "Hosea", 14], ["joel", "Joel", 3], ["amos", "Amos", 9],
+    ["obad", "Obadiah", 1], ["jonah", "Jonah", 4], ["mic", "Micah", 7],
+    ["nah", "Nahum", 3], ["hab", "Habakkuk", 3], ["zeph", "Zephaniah", 3],
+    ["hag", "Haggai", 2], ["zech", "Zechariah", 14], ["mal", "Malachi", 4],
+    ["matt", "Matthew", 28], ["mark", "Mark", 16], ["luke", "Luke", 24],
+    ["john", "John", 21], ["acts", "Acts", 28], ["rom", "Romans", 16],
+    ["1cor", "1 Corinthians", 16], ["2cor", "2 Corinthians", 13], ["gal", "Galatians", 6],
+    ["eph", "Ephesians", 6], ["phil", "Philippians", 4], ["col", "Colossians", 4],
+    ["1thess", "1 Thessalonians", 5], ["2thess", "2 Thessalonians", 3], ["1tim", "1 Timothy", 6],
+    ["2tim", "2 Timothy", 4], ["titus", "Titus", 3], ["phlm", "Philemon", 1],
+    ["heb", "Hebrews", 13], ["jas", "James", 5], ["1pet", "1 Peter", 5],
+    ["2pet", "2 Peter", 3], ["1john", "1 John", 5], ["2john", "2 John", 1],
+    ["3john", "3 John", 1], ["jude", "Jude", 1], ["rev", "Revelation", 22]
+  ];
+  var FONTS = [16, 18, 20, 22, 24, 26, 28, 32, 36, 40];
+  /* widest text column in ems of the text size (an em is about two letters): about 50, 65 and 80 letters per line */
+  var TEXT_WIDTHS = { auto: 32, narrow: 26, medium: 32, wide: 40 };
+  var WIDTH_NAMES = { auto: 'Automatic (about 65 letters)', narrow: 'Narrow (about 50)', medium: 'Medium (about 65)', wide: 'Wide (about 80)', full: 'Full width' };
+
+  function $(id) { return document.getElementById(id); }
+  /* a browser without these cannot run the reader at all: say so instead of showing an empty page */
+  if (!window.XMLHttpRequest || !window.JSON || !document.getElementsByClassName) {
+    var why = !window.XMLHttpRequest ? 'it cannot ask the server for text (XMLHttpRequest)' : (!window.JSON ? 'it cannot read the server\'s answer (JSON)' : 'it lacks a basic page function');
+    document.body.innerHTML = '<div style="padding:20px;font-family:Georgia,serif;font-size:20px;line-height:1.4"><h1 style="font-size:26px">MKBible mobile reader</h1>' +
+      '<p>This browser is too old for the reader: ' + why + '.</p>' +
+      '<p>Try a newer browser' + (CONFIG.home ? ', or see <a href="' + CONFIG.home + '">other ways to read</a>' : '') + '.</p></div>';
+    return;
+  }
+  var view = $('view'), text = $('text');
+
+  /* ---- saved state: localStorage first, a cookie as the second copy ---- */
+  /* off: how far past the start of the verse the top of the screen is, as a part of the length of that verse (0 = at its start), so that
+     the same page comes back after a panel, a change of text size or a new visit, also when a verse runs over several pages.
+     rd: the part of a chapter that a reading plan gave, [book, chapter, first verse, last verse], or null */
+  var S = { ver: DEFAULT_VERSION, bi: 0, ch: 1, verse: 1, off: 0, rd: null };
+  var ST = { preset: 'auto', fs: 0, woj: 'auto', heads: 1, lines: 0, zones: 1, dark: 0, ui: 0, lift: 0, sq: '', smode: 'all', sinside: 0, sorder: 'best', sscope: 'all', tw: 'auto', strongs: 0, notes: 0, tip: 1, plan: '', pstart: '', pdone: '', psrc: '', pver: '', mf: 'all' };
+
+  function getCookie(name) {
+    var parts = document.cookie.split('; ');
+    for (var i = 0; i < parts.length; i++) {
+      var e = parts[i].indexOf('=');
+      if (e > 0 && parts[i].substring(0, e) === name) return parts[i].substring(e + 1);
+    }
+    return null;
+  }
+  function setCookie(name, value) {
+    var d = new Date(); d.setTime(d.getTime() + 365 * 86400000);
+    document.cookie = name + '=' + value + '; path=' + PATH + '; expires=' + d.toUTCString() + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  }
+  function loadSaved() {
+    var raw = null, o, k;
+    try { raw = window.localStorage.getItem(KEY); } catch (e) { }
+    if (!raw) { var c = getCookie(KEY); if (c) { try { raw = decodeURIComponent(c); } catch (e2) { } } }
+    if (!raw) return;
+    try { o = JSON.parse(raw); } catch (e3) { return; }
+    if (!o || o.v !== 1) return;
+    if (o.ver && versionIndex(o.ver) >= 0) S.ver = VERSIONS[versionIndex(o.ver)].code;
+    if (typeof o.bi === 'number' && o.bi >= 0 && o.bi < BOOKS.length) { S.bi = o.bi; S.ch = Math.max(1, Math.min(o.ch | 0 || 1, BOOKS[S.bi][2])); S.verse = Math.max(1, o.verse | 0 || 1); S.off = typeof o.off === 'number' && o.off > -1 && o.off < 1 ? o.off : 0; }
+    if (o.rd && o.rd.length === 4 && BOOKS[o.rd[0]]) S.rd = o.rd;
+    if (o.st) for (k in ST) if (ST.hasOwnProperty(k) && o.st.hasOwnProperty(k)) ST[k] = o.st[k];
+  }
+  var canSave = (function () {
+    try { window.localStorage.setItem('mkbt', '1'); window.localStorage.removeItem('mkbt'); return true; } catch (e) { }
+    try { setCookie('mkbt', '1'); return getCookie('mkbt') === '1'; } catch (e2) { }
+    return false;
+  }());
+  function save() {
+    var json = JSON.stringify({ v: 1, ver: S.ver, bi: S.bi, ch: S.ch, verse: S.verse, off: S.off, rd: S.rd, st: ST });
+    try { window.localStorage.setItem(KEY, json); } catch (e) { }
+    try { setCookie(KEY, encodeURIComponent(json)); } catch (e2) { }   /* also renews the one-year expiry */
+  }
+
+  function versionIndex(code) {
+    var i, j, c = String(code).toLowerCase(), also;
+    for (i = 0; i < VERSIONS.length; i++) if (VERSIONS[i].code.toLowerCase() === c) return i;
+    for (i = 0; i < VERSIONS.length; i++) for (also = VERSIONS[i].also || [], j = 0; j < also.length; j++) if (also[j].toLowerCase() === c) return i;
+    return -1;
+  }
+  function versionName(code) { var i = versionIndex(code); return i < 0 ? code : VERSIONS[i].name; }
+
+  /* ---- books and the address (#John/3/16/KJV) ---- */
+  function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function bookByName(s) {
+    var n = norm(s), i;
+    for (i = 0; i < BOOKS.length; i++) if (norm(BOOKS[i][1]) === n || BOOKS[i][0] === n) return i;
+    for (i = 0; i < BOOKS.length; i++) if (norm(BOOKS[i][1]).indexOf(n) === 0 && n.length >= 3) return i;
+    return -1;
+  }
+  function hashText() { return BOOKS[S.bi][1].replace(/ /g, '_') + '/' + S.ch + '/' + S.verse + '/' + S.ver; }
+  function setHash() { try { history.replaceState(null, '', '#' + hashText()); } catch (e) { } }
+  function parseHash() {
+    var h = (window.location.hash || '').replace(/^#/, ''), p, bi, ch, v, ver;
+    if (!h) return false;
+    try { h = decodeURIComponent(h); } catch (e) { }
+    p = h.split('/');
+    bi = bookByName(p[0]);
+    if (bi < 0) return false;
+    ch = parseInt(p[1], 10); if (isNaN(ch) || ch < 1 || ch > BOOKS[bi][2]) ch = 1;
+    v = parseInt(p[2], 10); if (isNaN(v) || v < 1) v = 1;
+    if (S.bi !== bi || S.ch !== ch || S.verse !== v) S.off = 0;      /* the same verse as saved: a reload, so keep the exact place */
+    S.bi = bi; S.ch = ch; S.verse = v;
+    if (p[3] && versionIndex(p[3]) >= 0) S.ver = VERSIONS[versionIndex(p[3])].code;
+    return true;
+  }
+
+  /* ---- the look: e-ink or phone ---- */
+  var lastH = 0, eink = false, fs = 20, lh = 30, step = 100, pages = 1, page = 0, viewH = 100, ui = 1, bh = 56;
+  function looksEink() {
+    var ua = navigator.userAgent;
+    if (/Silk|KF[A-Z0-9]{2,}/.test(ua)) return false;              /* Fire tablets: colour LCD screens */
+    /* Paperwhite 7 (and other older Kindles): no Kindle in the string, only an old WebKit on ARM Linux:
+       Mozilla/5.0 (X11; U; Linux armv7l; en-us) AppleWebKit/534.26+ (KHTML, like Gecko) Version/5.0 Safari/534.26+ */
+    if (/X11;\s*U;\s*Linux\s*arm/i.test(ua) && /AppleWebKit\/5[0-3]\d/.test(ua) && !/Chrome|Android/.test(ua)) return true;
+    return /Kindle|Kobo|Tolino|Nook|Boox|Onyx/i.test(ua);
+  }
+  function isEink() { return ST.preset === 'eink' || (ST.preset === 'auto' && looksEink()); }
+  function currentWoj() { return ST.woj === 'auto' ? (eink ? 'bold' : 'red') : ST.woj; }
+
+  function baseFs() { return ST.fs || (eink ? 24 : 18); }
+  /* The sizes below are for the Colorsoft: its layout is 636 px wide and each of those is 2 device pixels (about 300 ppi).
+     The Paperwhite 7 lays out 1072 px for 1072 device pixels, so everything must be twice as large to look the same.
+     Layouts up to 700 px wide are taken to be like the Colorsoft, 700 to 900 px wide get 1.4 (a 6 inch e-reader), wider ones 2.
+     Phones and tablets are not scaled (Settings: Size of buttons and bars). */
+  function autoUi() {
+    var w = document.documentElement.clientWidth || window.innerWidth || 636;
+    return w <= 700 ? 1 : (w <= 900 ? 1.4 : 2);
+  }
+  /* The Paperwhite 7 reports a layout 1268 px high but its bottom 30 to 40 px are cut off (ruler: about 34; raising by 24 was too
+     little, 48 enough). On wide-layout e-readers the bottom bar is raised by 36 px unless the reader chose a value
+     (Settings: Raise the bottom bar). */
+  var lift = 0;
+  function autoLift() { return (eink && autoUi() > 1.2) ? 36 : 0; }
+  function applyLook() {
+    eink = isEink();
+    ui = ST.ui ? ST.ui / 100 : (eink ? autoUi() : 1);
+    fs = Math.round(baseFs() * ui);
+    lh = Math.round(fs * 1.5);
+    bh = Math.round(56 * ui);
+    var cls = (eink ? 'eink' : 'phone') + ' woj-' + currentWoj() + ((!eink && ST.dark) ? ' dark' : '') + (ST.strongs ? ' strongs' : '');
+    document.body.className = cls;
+    var bb = Math.round(44 * ui), pad = Math.round(6 * ui), r = function (n) { return Math.round(n * ui); };
+    var css = '#text{font-size:' + fs + 'px;line-height:' + lh + 'px}';
+    if (eink) css += '#text .mkb-p{margin:0 0 ' + lh + 'px 0}';
+    else css += '#text .mkb-p{margin:0 0 .6em 0}#text h4.mkb-head{margin:.6em 0 .2em 0}';
+    css += '#rdEnd{height:' + lh + 'px;line-height:' + (lh - 2) + 'px;font-size:' + Math.round(fs * .8) + 'px}';      /* exactly one line: e-ink pages are whole lines */
+    css += '#text .mkb-ref>:last-child{margin-bottom:0}';
+    css += '.bar{height:' + bh + 'px;padding:' + pad + 'px}.bar button{height:' + bb + 'px;font-size:' + r(20) + 'px;margin-right:' + pad + 'px;padding:0 ' + r(10) + 'px}.bar button:last-child{margin-right:0}';
+    css += '#tip{font-size:' + r(17) + 'px;line-height:1.4;border-width:' + r(3) + 'px}#tip .tipbody{max-height:' + (lh * 6) + 'px}#tip .tipbar button{min-height:' + r(48) + 'px}';
+    css += '#bFind{width:' + r(104) + 'px}#pBody input{height:' + r(56) + 'px;font-size:' + r(22) + 'px}#pBody .hit{font-size:' + r(19) + 'px;min-height:' + r(56) + 'px}#pBody .sum{font-size:' + r(18) + 'px}';
+    css += '#bVer{width:' + r(92) + 'px}#bSet{width:' + r(72) + 'px}#pHead button{width:' + r(96) + 'px}';
+    css += '#pg{line-height:' + bb + 'px;font-size:' + r(17) + 'px}#pTitle{line-height:' + bb + 'px;font-size:' + r(21) + 'px}';
+    css += '#pBody{top:' + bh + 'px;bottom:' + bh + 'px;padding:' + r(8) + 'px ' + r(12) + 'px}#pBody button{font-size:' + r(20) + 'px}';
+    css += '#pBody .sec{font-size:' + r(19) + 'px}#pBody .bk{height:' + r(52) + 'px}#pBody .ch{height:' + r(56) + 'px}#pBody .row{min-height:' + r(56) + 'px}#pBody p{font-size:' + r(17) + 'px}';
+    css += '#msg{font-size:' + r(20) + 'px;padding:' + r(18) + 'px ' + r(14) + 'px}#msg button{height:' + r(48) + 'px}';
+    css += '#pBody .sbox input{padding-right:' + r(56) + 'px}#sClear{right:' + r(6) + 'px;top:' + r(6) + 'px;width:' + r(44) + 'px;height:' + r(44) + 'px;font-size:' + r(28) + 'px}';
+    /* long lines are hard to read: the text column, the bars and the panels are at most TW[...] ems of the text size wide, centred */
+    var em = ST.tw === 'full' ? 0 : (TEXT_WIDTHS[ST.tw] || TEXT_WIDTHS.auto);
+    if (em) css += '#view,.bar,#pBody,#tip{max-width:' + (Math.round(em * fs) + 28) + 'px;margin-left:auto;margin-right:auto}';
+    $('dyn').textContent = css;
+    lift = ST.lift > 0 ? ST.lift : (ST.lift < 0 ? 0 : autoLift());
+    $('app').style.bottom = lift + 'px'; $('panel').style.bottom = lift + 'px';
+    view.style.overflowY = eink ? 'hidden' : 'auto';
+    view.style.webkitOverflowScrolling = 'touch';
+    $('pBody').style.overflowY = eink ? 'hidden' : 'auto';
+  }
+
+  function vnum(e) { return parseInt(e.textContent.replace(/^.*:/, ''), 10); }
+  function topNow() { return eink ? page * step : view.scrollTop; }      /* on the last page scrollTop is less than page * step */
+  function verseAtTop() {
+    var vn = text.getElementsByClassName('mkb-vn'), top = topNow(), prev = 0, first = 0, i, y, n;
+    for (i = 0; i < vn.length; i++) {
+      y = vn[i].offsetTop; n = vnum(vn[i]);
+      if (isNaN(n)) continue;
+      if (y < top - 2) prev = n;
+      else if (y < top + lh) { if (!first) first = n; }
+      else break;
+    }
+    return first || prev || 1;
+  }
+  function verseSpan(v) {                              /* where verse v starts and how long it is, in px; verse 1 starts at the top of the chapter */
+    var vn = text.getElementsByClassName('mkb-vn'), i, y = 0, end = text.offsetHeight, found = v <= 1;
+    for (i = 0; i < vn.length; i++) {
+      if (vnum(vn[i]) === v) { if (v > 1) y = vn[i].offsetTop; found = true; }
+      else if (found && vnum(vn[i]) > v) { end = vn[i].offsetTop; break; }
+    }
+    return { y: y, len: found ? Math.max(1, end - y) : 1, found: found };
+  }
+  function goVerse(v, off) {
+    var p = verseSpan(v), y = p.y + (p.found && off ? off * p.len : 0);
+    /* half a line is added because a raised verse number starts a little above or below its line */
+    if (eink) setPage(Math.floor((y + lh / 2) / step), true);
+    else { view.scrollTop = Math.max(0, Math.round(off ? y : y - 4)); aimTop = view.scrollTop; }
+  }
+
+  function layout(keepPlace) {
+    var v = keepPlace ? (S.verse || 1) : 1, H, avail, lines;
+    applyLook();
+    H = $('app').clientHeight; lastH = H; avail = H - 2 * bh;
+    if (eink) {
+      lines = Math.max(3, Math.floor((avail - 6) / lh));
+      viewH = lines * lh;
+      step = Math.max(lh, (lines - 1) * lh);          /* one line of the old page is repeated */
+      view.style.top = (bh + Math.floor((avail - viewH) / 2)) + 'px';
+    } else {
+      viewH = avail;
+      view.style.top = bh + 'px';
+    }
+    view.style.height = viewH + 'px';
+    pages = eink ? Math.max(1, Math.ceil(Math.max(0, text.offsetHeight - viewH) / step) + 1) : 1;
+    if (page >= pages) page = pages - 1;
+    goVerse(v, keepPlace ? S.off : 0);
+    showPage();
+  }
+
+  function setPage(p, quiet) {
+    if (typeof closeTip === 'function') closeTip();
+    page = Math.max(0, Math.min(pages - 1, p));
+    view.scrollTop = page * step;
+    showPage();
+    if (!quiet) noteScroll();
+  }
+  function showPage() {
+    $('pg').textContent = eink ? 'Page ' + (page + 1) + ' of ' + pages : 'Chapter ' + S.ch + ' of ' + BOOKS[S.bi][2];
+  }
+  var scrollTimer = 0;
+  var aimTop = -1;                                     /* phones: where goVerse put the text. Until it is scrolled from there the verse that was asked for
+                                                          is the place, also near the end of a chapter, where it cannot come to the top */
+  function noteScroll() {
+    var p;
+    if (!eink && view.scrollTop === aimTop) { save(); setHash(); showPage(); return; }
+    S.verse = verseAtTop(); p = verseSpan(S.verse);
+    S.off = Math.round((topNow() - p.y) / p.len * 1e5) / 1e5;
+    if (!(S.off > -1 && S.off < 1)) S.off = 0;
+    if (!S.off && !eink) S.off = 1e-5;                /* scrolled to exactly here: not the 4 px above a verse that goVerse leaves */
+    save(); setHash(); showPage();
+  }
+
+  /* ---- fetching a chapter ---- */
+  var cache = {}, cacheKeys = [], request = 0;
+  function chapterUrl(bi, ch, ver) {
+    return SERVER + '?book=' + BOOKS[bi][0] + '&chapter=' + ch + '&v=' + encodeURIComponent(ver) + '&format=html&strongs=' + (ST.strongs ? 1 : 0) + '&notes=' + (ST.notes ? 1 : 0) +
+      (ST.heads ? '' : '&headings=0') + (ST.lines ? '&lines=verse' : '');
+  }
+  function get(url, ok, fail) {
+    if (cache.hasOwnProperty(url)) { ok(cache[url]); return; }
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      if (x.status === 200) {
+        cache[url] = x.responseText; cacheKeys.push(url);
+        if (cacheKeys.length > 6) delete cache[cacheKeys.shift()];
+        ok(x.responseText);
+      } else {
+        var m = x.status === 0 ? 'No connection to the server.' : 'Error ' + x.status;
+        try { m = JSON.parse(x.responseText).error || m; } catch (e) { }
+        fail(m);
+      }
+    };
+    try { x.send(null); } catch (e) { fail('No connection to the server.'); }
+  }
+  function prefetch() {
+    var bi = S.bi, ch = S.ch + 1;
+    if (ch > BOOKS[bi][2]) { bi++; ch = 1; }
+    if (bi >= BOOKS.length) return;
+    get(chapterUrl(bi, ch, S.ver), function () { }, function () { });
+  }
+
+  function label() {
+    $('bRef').textContent = BOOKS[S.bi][1] + ' ' + S.ch;
+    $('bVer').textContent = S.ver;
+  }
+  function loadChapter(bi, ch, verse, atEnd, off) {
+    closeTip();
+    var mine = ++request;
+    S.bi = bi; S.ch = ch; S.verse = verse; S.off = off || 0; page = 0; aimTop = 0;
+    label();
+    text.innerHTML = '<div id="msg">Loading ' + BOOKS[bi][1] + ' ' + ch + '&hellip;</div>';
+    view.scrollTop = 0;
+    get(chapterUrl(bi, ch, S.ver), function (html) {
+      if (mine !== request) return;
+      text.innerHTML = html;
+      applyMarks();
+      layout(true);
+      if (atEnd) { if (eink) setPage(pages - 1); else { view.scrollTop = view.scrollHeight; noteScroll(); } }
+      else { save(); setHash(); showPage(); }            /* keeps the verse that was asked for, also when it is not the first on the page */
+      setTimeout(prefetch, 400);
+    }, function (msg) {
+      if (mine !== request) return;
+      text.innerHTML = '<div id="msg">' + msg.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '<br><button id="bRetry">Try again</button></div>';
+      $('bRetry').onclick = function () { loadChapter(bi, ch, verse, atEnd, off); };
+      $('pg').textContent = '';
+    });
+  }
+  function nextChapter() {
+    var bi = S.bi, ch = S.ch + 1;
+    if (ch > BOOKS[bi][2]) { bi++; ch = 1; }
+    if (bi < BOOKS.length) loadChapter(bi, ch, 1, false);
+  }
+  function prevChapter() {
+    var bi = S.bi, ch = S.ch - 1;
+    if (ch < 1) { bi--; if (bi < 0) return; ch = BOOKS[bi][2]; }
+    loadChapter(bi, ch, 1, true);
+  }
+  function next() { if (eink && page < pages - 1) setPage(page + 1); else nextChapter(); }
+  function prev() { if (eink && page > 0) setPage(page - 1); else prevChapter(); }
+
+  /* ---- panels: go to, versions, settings (a whole screen each, so e-ink redraws once) ---- */
+  var inPanel = false, reloadOnClose = false;
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  /* a panel is one step in the browser history, so the Back button (or key) of the device closes the panel instead of leaving the reader */
+  var panelPushed = false, ignorePop = false, quietHash = false;
+  function openPanel(title, build) {
+    closeTip();
+    if (!inPanel && !eink && scrollTimer) { clearTimeout(scrollTimer); scrollTimer = 0; noteScroll(); }      /* scrolled a moment ago */
+    if (!inPanel && window.history && history.pushState) { try { history.pushState({ mkbp: 1 }, '', window.location.href); panelPushed = true; } catch (e) { } }
+    inPanel = true;
+    $('app').style.display = 'none'; $('panel').style.display = 'block';
+    $('pTitle').textContent = title;
+    var b = $('pBody'); b.innerHTML = ''; build(b); b.scrollTop = 0;
+  }
+  function leavePanel() {
+    inPanel = false; $('panel').style.display = 'none'; $('app').style.display = 'block';
+    if (panelPushed) {                                /* closed with our own button: take the extra step out of the history again */
+      panelPushed = false; ignorePop = true; quietHash = true;
+      try { history.back(); } catch (e) { ignorePop = false; quietHash = false; }
+    }
+  }
+  function closePanel() { leavePanel(); layout(true); }
+  function panelPage(dir) { var b = $('pBody'); b.scrollTop = b.scrollTop + dir * (b.clientHeight - 40); }
+
+  /* ---- reading plans ----
+     The days of the plans come from the server (/plan, the same plans as the desktop and Android programs); if the server
+     says it does not have the even-days plan it is worked out here from the number of verses in each chapter. What is kept: the plan, the day it started (so the reader
+     can say how far behind you are) and the days you have ticked. */
+  var VC = [[31,25,24,26,32,22,24,22,29,32,32,20,18,24,21,16,27,33,38,18,34,24,20,67,34,35,46,22,35,43,55,32,20,31,29,43,36,30,23,23,57,38,34,34,28,34,31,22,33,26],[22,25,22,31,23,30,25,32,35,29,10,51,22,31,27,36,16,27,25,26,36,31,33,18,40,37,21,43,46,38,18,35,23,35,35,38,29,31,43,38],[17,16,17,35,19,30,38,36,24,20,47,8,59,57,33,34,16,30,37,27,24,33,44,23,55,46,34],[54,34,51,49,31,27,89,26,23,36,35,16,33,45,41,50,13,32,22,29,35,41,30,25,18,65,23,31,40,16,54,42,56,29,34,13],[46,37,29,49,33,25,26,20,29,22,32,32,18,29,23,22,20,22,21,20,23,30,25,22,19,19,26,68,29,20,30,52,29,12],[18,24,17,24,15,27,26,35,27,43,23,24,33,15,63,10,18,28,51,9,45,34,16,33],[36,23,31,24,31,40,25,35,57,18,40,15,25,20,20,31,13,31,30,48,25],[22,23,18,22],[28,36,21,22,12,21,17,22,27,27,15,25,23,52,35,23,58,30,24,42,15,23,29,22,44,25,12,25,11,31,13],[27,32,39,12,25,23,29,18,13,19,27,31,39,33,37,23,29,33,43,26,22,51,39,25],[53,46,28,34,18,38,51,66,28,29,43,33,34,31,34,34,24,46,21,43,29,53],[18,25,27,44,27,33,20,29,37,36,21,21,25,29,38,20,41,37,37,21,26,20,37,20,30],[54,55,24,43,26,81,40,40,44,14,47,40,14,17,29,43,27,17,19,8,30,19,32,31,31,32,34,21,30],[17,18,17,22,14,42,22,18,31,19,23,16,22,15,19,14,19,34,11,37,20,12,21,27,28,23,9,27,36,27,21,33,25,33,27,23],[11,70,13,24,17,22,28,36,15,44],[11,20,32,23,19,19,73,18,38,39,36,47,31],[22,23,15,17,14,14,10,17,32,3],[22,13,26,21,27,30,21,22,35,22,20,25,28,22,35,22,16,21,29,29,34,30,17,25,6,14,23,28,25,31,40,22,33,37,16,33,24,41,30,24,34,17],[6,12,8,8,12,10,17,9,20,18,7,8,6,7,5,11,15,50,14,9,13,31,6,10,22,12,14,9,11,12,24,11,22,22,28,12,40,22,13,17,13,11,5,26,17,11,9,14,20,23,19,9,6,7,23,13,11,11,17,12,8,12,11,10,13,20,7,35,36,5,24,20,28,23,10,12,20,72,13,19,16,8,18,12,13,17,7,18,52,17,16,15,5,23,11,13,12,9,9,5,8,28,22,35,45,48,43,13,31,7,10,10,9,8,18,19,2,29,176,7,8,9,4,8,5,6,5,6,8,8,3,18,3,3,21,26,9,8,24,13,10,7,12,15,21,10,20,14,9,6],[33,22,35,27,23,35,27,36,18,32,31,28,25,35,33,33,28,24,29,30,31,29,35,34,28,28,27,28,27,33,31],[18,26,22,16,20,12,29,17,18,20,10,14],[17,17,11,16,16,13,13,14],[31,22,26,6,30,13,25,22,21,34,16,6,22,32,9,14,14,7,25,6,17,25,18,23,12,21,13,29,24,33,9,20,24,17,10,22,38,22,8,31,29,25,28,28,25,13,15,22,26,11,23,15,12,17,13,12,21,14,21,22,11,12,19,12,25,24],[19,37,25,31,31,30,34,22,26,25,23,17,27,22,21,21,27,23,15,18,14,30,40,10,38,24,22,17,32,24,40,44,26,22,19,32,21,28,18,16,18,22,13,30,5,28,7,47,39,46,64,34],[22,22,66,22,22],[28,10,27,17,17,14,27,18,11,22,25,28,23,23,8,63,24,32,14,49,32,31,49,27,17,21,36,26,21,26,18,32,33,31,15,38,28,23,29,49,26,20,27,31,25,24,23,35],[21,49,30,37,31,28,28,27,27,21,45,13],[11,23,5,19,15,11,16,14,17,15,12,14,16,9],[20,32,21],[15,16,15,13,27,14,17,14,15],[21],[17,10,10,11],[16,13,12,13,15,16,20],[15,13,19],[17,20,19],[18,15,20],[15,23],[21,13,10,14,11,15,14,23,17,12,17,14,9,21],[14,17,18,6],[25,23,17,25,48,34,29,34,38,42,30,50,58,36,39,28,27,35,30,34,46,46,39,51,46,75,66,20],[45,28,35,41,43,56,37,38,50,52,33,44,37,72,47,20],[80,52,38,44,39,49,50,56,62,42,54,59,35,35,32,31,37,43,48,47,38,71,56,53],[51,25,36,54,47,71,53,59,41,42,57,50,38,31,27,33,26,40,42,31,25],[26,47,26,37,42,15,60,40,43,48,30,25,52,28,41,40,34,28,41,38,40,30,35,27,27,32,44,31],[32,29,31,25,21,23,25,39,33,21,36,21,14,23,33,27],[31,16,23,21,13,20,40,13,27,33,34,31,13,40,58,24],[24,17,18,18,21,18,16,24,15,18,33,21,14],[24,21,29,31,26,18],[23,22,21,32,33,24],[30,30,21,23],[29,23,25,18],[10,20,13,18,28],[12,17,18],[20,15,16,16,25,21],[18,26,17,22],[16,15,15],[25],[14,18,19,16,14,20,28,13,28,39,40,29,25],[27,26,18,17,20],[25,25,22,19,14],[21,22,18],[10,29,24,21,21],[13],[14],[25],[20,29,22,11,14,17,17,13,21,11,19,17,18,20,8,21,18,24,21,15,27,21]];                                     /* verses in each chapter, in the order of BOOKS (KJV) */
+  var PLANS = [
+    { id: 'bible365', name: 'Bible in a year', days: 365, desc: 'The whole Bible, about three chapters a day.' },
+    { id: 'bible365even', name: 'Bible in a year, even days', days: 365, local: true, desc: 'Every day about the same number of verses; a long chapter is split over two days (Psalm 119:1\u201388).' },
+    { id: 'mixed365', name: 'Old Testament, New Testament and Psalms in a year', days: 365, desc: 'Every day a piece of the Old Testament, of the New Testament and a Psalm or two.' },
+    { id: 'bible730', name: 'Bible in two years', days: 730, desc: 'The whole Bible at a gentler pace, about a chapter and a half a day.' },
+    { id: 'nt90', name: 'New Testament in 90 days', days: 90, desc: 'The New Testament, about three chapters a day.' },
+    { id: 'gospels30', name: 'The Gospels in 30 days', days: 30, desc: 'Matthew, Mark, Luke and John, three chapters a day.' },
+    { id: 'psalms30', name: 'Psalms in a month', days: 30, desc: 'Five Psalms a day.' },
+    { id: 'proverbs31', name: 'Proverbs in a month', days: 31, desc: 'One chapter of Proverbs a day.' }
+  ];
+  function planById(id) { var i; for (i = 0; i < PLANS.length; i++) if (PLANS[i].id === id) return PLANS[i]; return null; }
+  function bookByPlanName(n) {                         /* the server writes "I John" and "Revelation of John" */
+    var i, m = /^(I{1,3}) (.+)$/.exec(n), name = m ? m[1].length + ' ' + m[2] : (n === 'Revelation of John' ? 'Revelation' : n);
+    for (i = 0; i < BOOKS.length; i++) if (BOOKS[i][1] === name) return i;
+    return -1;
+  }
+  function localDay(pl, day) {                         /* the even-days plan: the same number of verses every day */
+    var total = 0, bi, ch, a, z, c0 = 0, n, vf, vt, out = [];
+    for (bi = 0; bi < VC.length; bi++) for (ch = 0; ch < VC[bi].length; ch++) total += VC[bi][ch];
+    a = Math.floor((day - 1) * total / pl.days); z = Math.floor(day * total / pl.days);
+    for (bi = 0; bi < VC.length; bi++) for (ch = 0; ch < VC[bi].length; ch++) {
+      n = VC[bi][ch];
+      if (c0 < z && c0 + n > a) {
+        vf = Math.max(a, c0) - c0 + 1; vt = Math.min(z, c0 + n) - c0;
+        out.push(vf === 1 && vt === n ? { bi: bi, ch: ch + 1 } : { bi: bi, ch: ch + 1, vf: vf, vt: vt });
+      }
+      c0 += n;
+    }
+    return out;
+  }
+  function readingName(r) { return BOOKS[r.bi][1] + ' ' + r.ch + (r.vf ? ':' + r.vf + '\u2013' + r.vt : ''); }
+  /* every day of a plan is asked for in the same version: the even-days plan is cut a little differently in each */
+  function planVersion() {
+    if (CONFIG.planVersion) return CONFIG.planVersion;
+    if (!ST.pver || versionIndex(ST.pver) < 0) { ST.pver = S.ver; save(); }
+    return ST.pver;
+  }
+  function dayReadings(pl, day, ok, fail0) {
+    /* the even-days plan is asked from the server first (it moves the splits to natural breaks, as the programs do). Only when the
+       server says it does not know the plan is it worked out here, with plain arithmetic; any other error is shown, with Try again.
+       The two cut the days at different verses, so the plan in use stays with the one it began with (ST.psrc). */
+    var mine = pl.local && ST.plan === pl.id;
+    function fail(msg) {
+      if (pl.local && /^unknown plan/.test(msg) && ST.psrc !== 'server') {
+        if (mine) { ST.psrc = 'local'; save(); }
+        ok(localDay(pl, day));
+      } else fail0(msg);
+    }
+    if (mine && ST.psrc === 'local') { ok(localDay(pl, day)); return; }
+    get(SERVER + '/plan?id=' + pl.id + '&day=' + day + '&v=' + encodeURIComponent(planVersion()) + '&format=json&text=0', function (txt) {
+      var d, out = [], i, r, bi;
+      try { d = JSON.parse(txt); } catch (e) { fail('The server gave no answer.'); return; }
+      if (d.error || !d.readings || !d.readings.length) { fail(d.error || 'No readings.'); return; }
+      for (i = 0; i < d.readings.length; i++) {
+        r = d.readings[i]; bi = bookByPlanName(r.book);
+        if (bi < 0) continue;
+        out.push(r.verse_from ? { bi: bi, ch: r.chapter, vf: r.verse_from, vt: r.verse_to || r.verse_from } : { bi: bi, ch: r.chapter });
+      }
+      if (!out.length) { fail('No readings.'); return; }
+      if (mine && ST.psrc !== 'server') { ST.psrc = 'server'; save(); }
+      ok(out);
+    }, fail);
+  }
+  /* the ticked days: one hex digit holds four days */
+  function isDone(day) { var c = (ST.pdone || '').charAt(Math.floor((day - 1) / 4)); return c ? ((parseInt(c, 16) >> ((day - 1) % 4)) & 1) === 1 : false; }
+  function setDone(day, on) {
+    var s = ST.pdone || '', i = Math.floor((day - 1) / 4), v;
+    while (s.length <= i) s += '0';
+    v = parseInt(s.charAt(i), 16);
+    v = on ? v | (1 << ((day - 1) % 4)) : v & ~(1 << ((day - 1) % 4));
+    ST.pdone = s.substring(0, i) + v.toString(16) + s.substring(i + 1);
+  }
+  function countDone(upTo) { var n = 0, d; for (d = 1; d <= upTo; d++) if (isDone(d)) n++; return n; }
+  function nextUnread(pl) { var d; for (d = 1; d <= pl.days; d++) if (!isDone(d)) return d; return pl.days + 1; }
+  function dateKey(t) { var d = t ? new Date(t) : new Date(), m = d.getMonth() + 1, dd = d.getDate(); return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dd < 10 ? '0' : '') + dd; }
+  function dayNumber(key) {                            /* the number of the day of the plan that is today (1 on the day it started) */
+    var p = (ST.pstart || '').split('-'), q = dateKey().split('-');
+    if (p.length !== 3) return 1;
+    return Math.round((Date.UTC(+q[0], q[1] - 1, +q[2]) - Date.UTC(+p[0], p[1] - 1, +p[2])) / 86400000) + 1;
+  }
+  function planStatus(pl) {
+    var t = dayNumber(), before = Math.max(0, Math.min(t - 1, pl.days)), missed = before - countDone(before), read = countDone(pl.days);
+    if (read >= pl.days) return 'The plan is finished. Well done!';
+    return read + ' of ' + pl.days + ' days read. ' + (missed > 0 ? 'You are ' + missed + (missed === 1 ? ' day' : ' days') + ' behind.' : 'You are on schedule.') +
+      (t >= 1 && t <= pl.days ? ' Today is day ' + t + '.' : '');
+  }
+  function showPlans() {
+    var pl = planById(ST.plan);
+    if (pl) { showPlanDay(pl, nextUnread(pl)); return; }
+    openPanel('Reading plans', function (b) {
+      var i, btn;
+      b.appendChild(el('div', 'sum', 'Choose a plan. You tick each day when you have read it; the reader tells you if you are behind, and you can start again from today.'));
+      for (i = 0; i < PLANS.length; i++) {
+        btn = el('button', 'row', esc(PLANS[i].name) + '<b>' + PLANS[i].days + ' days. ' + esc(PLANS[i].desc) + '</b>');
+        btn.setAttribute('data-id', PLANS[i].id);
+        btn.onclick = function () { ST.plan = this.getAttribute('data-id'); ST.pstart = dateKey(); ST.pdone = ''; ST.psrc = ''; ST.pver = ''; S.rd = null; save(); showPlanDay(planById(ST.plan), 1); };
+        b.appendChild(btn);
+      }
+    });
+  }
+  function planButton(b, id, label, fn) {
+    var btn = el('button', 'row', label); btn.id = id; btn.style.textAlign = 'center'; btn.onclick = fn; b.appendChild(btn); return btn;
+  }
+  function showPlanDay(pl, day) {
+    var seq = ++cvSeq;
+    day = Math.max(1, Math.min(day, pl.days));
+    openPanel(pl.name, function (b) {
+      var box = el('div', 'sum', '<b>Day ' + day + ' of ' + pl.days + '</b>' + (isDone(day) ? ' (read)' : ''));
+      b.appendChild(box);
+      b.appendChild(el('div', 'sum', esc(planStatus(pl))));
+      var list = el('div'); list.id = 'plList'; list.appendChild(el('div', 'sum', 'Loading&hellip;')); b.appendChild(list);
+      planButton(b, 'plTick', isDone(day) ? 'Day ' + day + ' is not read after all' : 'Day ' + day + ' is read', function () {
+        setDone(day, !isDone(day)); if (isDone(day)) { S.rd = null; applyMarks(); } save();
+        showPlanDay(pl, !isDone(day) || day >= pl.days ? day : Math.min(day + 1, pl.days));
+      }).style.fontWeight = 'bold';
+      if (day > 1) planButton(b, 'plPrev', '&#9664; Day ' + (day - 1), function () { showPlanDay(pl, day - 1); });
+      if (day < pl.days) planButton(b, 'plNext', 'Day ' + (day + 1) + ' &#9654;', function () { showPlanDay(pl, day + 1); });
+      planButton(b, 'plUnread', 'The next day not read: day ' + Math.min(nextUnread(pl), pl.days), function () { showPlanDay(pl, nextUnread(pl)); });
+      var inp = el('input'); inp.type = 'text'; inp.id = 'plDay'; inp.setAttribute('inputmode', 'numeric'); inp.setAttribute('placeholder', 'Day number');
+      var go = function () { var n = parseInt(inp.value, 10); if (n >= 1 && n <= pl.days) showPlanDay(pl, n); };
+      inp.onkeydown = function (e) { if (e.keyCode === 13) go(); };
+      b.appendChild(inp); planButton(b, 'plGo', 'Go to that day', go);
+      planButton(b, 'plToday', 'Start today from here: today is day ' + day, function () {
+        var t = new Date(); t.setDate(t.getDate() - (day - 1)); ST.pstart = dateKey(t.getTime()); save(); showPlanDay(pl, day);
+      });
+      planButton(b, 'plOther', 'Stop this plan, choose another', function () {
+        openPanel('Stop this plan?', function (c) {
+          c.appendChild(el('div', 'sum', 'Stop &ldquo;' + esc(pl.name) + '&rdquo;? The days you have ticked are forgotten.'));
+          planButton(c, 'plYes', 'Yes, stop the plan', function () { ST.plan = ''; ST.pstart = ''; ST.pdone = ''; ST.psrc = ''; ST.pver = ''; S.rd = null; save(); applyMarks(); showPlans(); });
+          planButton(c, 'plNo', 'No, keep it', function () { showPlanDay(pl, day); });
+        });
+      });
+      dayReadings(pl, day, function (rs) {
+        var i, btn;
+        if (seq !== cvSeq) return;
+        list.innerHTML = '';
+        for (i = 0; i < rs.length; i++) {
+          btn = el('button', 'row', esc(readingName(rs[i])));
+          btn.setAttribute('data-bi', rs[i].bi); btn.setAttribute('data-ch', rs[i].ch); btn.setAttribute('data-v', rs[i].vf || 1); btn.setAttribute('data-to', rs[i].vt || 0);
+          btn.onclick = function () {
+            var to = parseInt(this.getAttribute('data-to'), 10);
+            S.rd = to ? [parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), to] : null;
+            leavePanel(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
+          list.appendChild(btn);
+        }
+        if (!rs.length) list.appendChild(el('div', 'sum', 'No readings for this day.'));
+      }, function (msg) {
+        var r;
+        if (seq !== cvSeq) return;
+        list.innerHTML = ''; list.appendChild(el('div', 'sum', esc(msg)));
+        r = el('button', 'row', 'Try again'); r.style.textAlign = 'center'; r.onclick = function () { showPlanDay(pl, day); }; list.appendChild(r);
+      });
+    });
+  }
+
+  function showBooks() {
+    openPanel('Go to', function (b) {
+      var i, btn, pl = planById(ST.plan);
+      btn = el('button', 'row', 'Reading plan' + '<b>' + (pl ? esc(pl.name) + ', day ' + Math.min(nextUnread(pl), pl.days) : 'choose one') + '</b>');
+      btn.id = 'bPlan'; btn.onclick = showPlans; b.appendChild(btn);
+      btn = el('button', 'row', 'Bookmarks and highlights<b>' + countMarks() + ' marks</b>'); btn.id = 'bMarks'; btn.onclick = marksPanel; b.appendChild(btn);
+      for (i = 0; i < BOOKS.length; i++) {
+        if (i === 0) b.appendChild(el('div', 'sec', 'Old Testament'));
+        if (i === 39) b.appendChild(el('div', 'sec', 'New Testament'));
+        btn = el('button', 'bk', esc(BOOKS[i][1]));
+        btn.setAttribute('data-bi', i);
+        btn.onclick = function () { pickBook(parseInt(this.getAttribute('data-bi'), 10)); };
+        b.appendChild(btn);
+      }
+    });
+  }
+  function pickBook(bi) {
+    var n = BOOKS[bi][2];
+    if (n === 1) { leavePanel(); loadChapter(bi, 1, 1, false); return; }
+    openPanel(BOOKS[bi][1], function (b) {
+      for (var c = 1; c <= n; c++) {
+        var btn = el('button', 'ch', String(c));
+        btn.setAttribute('data-ch', c);
+        btn.onclick = function () {
+          leavePanel();
+          loadChapter(bi, parseInt(this.getAttribute('data-ch'), 10), 1, false);
+        };
+        b.appendChild(btn);
+      }
+    });
+  }
+  function showVersions() {
+    openPanel('Version', function (b) {
+      for (var i = 0; i < VERSIONS.length; i++) {
+        var btn = el('button', 'row', esc(VERSIONS[i].name) + '<b>' + (VERSIONS[i].code === S.ver ? '&#10003; ' : '') + esc(VERSIONS[i].code) + '</b>');
+        btn.setAttribute('data-code', VERSIONS[i].code);
+        btn.onclick = function () {
+          S.ver = this.getAttribute('data-code');
+          leavePanel();
+          loadChapter(S.bi, S.ch, S.verse, false, S.off);
+        };
+        b.appendChild(btn);
+      }
+      if (CONFIG.versionNote) b.appendChild(el('p', '', esc(CONFIG.versionNote)));
+    });
+  }
+
+  /* ---- Strong's entries and translation notes: a tap on a word or a * opens them in the full-screen panel ---- */
+  var lookupPlace = null;
+  function holdPlace() { if (!lookupPlace) lookupPlace = { page: page, top: view.scrollTop }; }
+  var tipBox = $('tip'), tipFor = null, tipSeq = 0;
+  function closeTip() { if (!tipBox) return; tipSeq++; tipFor = null; tipBox.style.display = 'none'; }
+  function placeTip(y) {
+    var h = tipBox.offsetHeight, gap = Math.round(14 * ui), room = window.innerHeight - (autoLiftNow() + 4), top = y + gap;
+    if (top + h > room) top = Math.max(4, y - gap - h - Math.round(20 * ui));
+    tipBox.style.top = top + 'px';
+  }
+  function autoLiftNow() { return ST.lift > 0 ? ST.lift : (ST.lift < 0 ? 0 : autoLift()); }
+  /* a small box next to the tapped word; "More" opens the whole entry in the panel */
+  function tipOpen(key, y, title, fill, more) {
+    var seq = ++tipSeq, body, bar, bMore, bClose;
+    tipFor = key;
+    tipBox.innerHTML = '';
+    tipBox.appendChild(el('b', '', esc(title)));
+    body = el('div', 'tipbody', 'Loading&hellip;'); tipBox.appendChild(body);
+    bar = el('div', 'tipbar'); bMore = el('button', '', 'More'); bClose = el('button', '', 'Close');
+    bMore.onclick = function () { closeTip(); more(); };
+    bClose.onclick = closeTip;
+    bar.appendChild(bMore); bar.appendChild(bClose); tipBox.appendChild(bar);
+    tipBox.style.display = 'block';
+    placeTip(y);
+    fill(body, function () { if (seq === tipSeq) placeTip(y); }, seq);
+  }
+  function strongsTip(nums, y) {
+    var n = nums.replace(/\s+/g, ',');
+    tipOpen('S' + n, y, 'Strong\'s ' + n.replace(/,/g, ', '), function (body, done, seq) {
+      get(SERVER + '?do=strongs&format=html&n=' + encodeURIComponent(n), function (html) { if (seq !== tipSeq) return; body.innerHTML = html; done(); },
+        function (msg) { if (seq !== tipSeq) return; body.innerHTML = esc(msg); done(); });
+    }, function () { strongsPanel(n, true); });
+  }
+  function noteTip(note, y) {
+    var t = note.getAttribute('title') || note.getAttribute('data-note') || '';
+    tipOpen('N' + t, y, 'Note', function (body, done) { body.innerHTML = esc(t); done(); }, function () { notePanel(note); });
+  }
+  function strongsPanel(nums, hold) {
+    var n = nums.replace(/\s+/g, ',');
+    if (hold) holdPlace();
+    openPanel('Strong\'s ' + n.replace(/,/g, ', '), function (b) { b.appendChild(el('div', 'sum', 'Loading&hellip;')); });
+    get(SERVER + '?do=strongs&format=html&n=' + encodeURIComponent(n), function (html) {
+      var b = $('pBody'), box = el('div', 'entry', html), t = box.textContent, re = /see (GREEK|HEBREW) for (\d+)/g, m, seen = {}, btn;
+      b.innerHTML = ''; b.appendChild(box);
+      while ((m = re.exec(t))) {
+        if (seen[m[0]]) continue; seen[m[0]] = 1;
+        btn = el('button', 'row', 'Open ' + (m[1] === 'GREEK' ? 'G' : 'H') + m[2]);
+        btn.setAttribute('data-n', (m[1] === 'GREEK' ? 'G' : 'H') + m[2]); btn.style.textAlign = 'center';
+        btn.onclick = function () { strongsPanel(this.getAttribute('data-n'), false); };
+        b.appendChild(btn);
+      }
+      b.scrollTop = 0;
+    }, function (msg) { $('pBody').innerHTML = ''; $('pBody').appendChild(el('div', 'sum', esc(msg))); });
+  }
+  function notePanel(note) {
+    holdPlace();
+    openPanel('Note', function (b) { b.appendChild(el('div', 'quote', esc(note.getAttribute('title') || note.getAttribute('data-note') || ''))); });
+  }
+  function climb(node, cls) {
+    while (node && node !== text) { if (node.className && (' ' + node.className + ' ').indexOf(' ' + cls + ' ') >= 0) return node; node = node.parentNode; }
+    return null;
+  }
+
+  /* ---- bookmarks and highlights ----
+     A verse is a number from 0 to 31101 (counting the verses of the KJV in Bible order). A bookmark is kept as 3 characters,
+     a highlight as 4 (the colour 1-5 and 3 characters); the whole list is one cookie, about 900 marks at most, with a copy in
+     localStorage. Cookies come first because some e-reader browsers forget localStorage. */
+  var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', AKEY = 'mkba', AMAX = 3600;
+  var BM = {}, HL = {}, CHOFF = null;
+  function chapterOffsets() {                          /* the number of the first verse of every chapter */
+    var bi, ch, n = 0; CHOFF = [];
+    for (bi = 0; bi < VC.length; bi++) { CHOFF[bi] = []; for (ch = 0; ch < VC[bi].length; ch++) { CHOFF[bi][ch] = n; n += VC[bi][ch]; } }
+  }
+  function verseIndex(bi, ch, v) {
+    if (!CHOFF) chapterOffsets();
+    if (ch < 1 || ch > VC[bi].length || v < 1 || v > VC[bi][ch - 1]) return -1;
+    return CHOFF[bi][ch - 1] + v - 1;
+  }
+  function indexVerse(i) {                             /* the other way: [book, chapter, verse] */
+    var bi, ch;
+    if (!CHOFF) chapterOffsets();
+    for (bi = VC.length - 1; bi >= 0; bi--) if (CHOFF[bi][0] <= i) break;
+    for (ch = VC[bi].length - 1; ch >= 0; ch--) if (CHOFF[bi][ch] <= i) break;
+    return [bi, ch + 1, i - CHOFF[bi][ch] + 1];
+  }
+  function b3(n) { return B64.charAt((n >> 12) & 63) + B64.charAt((n >> 6) & 63) + B64.charAt(n & 63); }
+  function d3(t) { return (B64.indexOf(t.charAt(0)) << 12) | (B64.indexOf(t.charAt(1)) << 6) | B64.indexOf(t.charAt(2)); }
+  function sortedKeys(o) { var k = [], i; for (i in o) if (o.hasOwnProperty(i)) k.push(parseInt(i, 10)); k.sort(function (a, b) { return a - b; }); return k; }
+  function marksString() {
+    var a = '', h = '', k, i;
+    k = sortedKeys(BM); for (i = 0; i < k.length; i++) a += b3(k[i]);
+    k = sortedKeys(HL); for (i = 0; i < k.length; i++) h += HL[k[i]] + b3(k[i]);
+    return '1.' + a + '.' + h;
+  }
+  function parseMarks(raw) {                           /* adds the marks of a saved string to BM and HL; false when it is not one */
+    var p, i, n;
+    if (!raw || !/^1\.[A-Za-z0-9_-]*\.[1-5A-Za-z0-9_-]*$/.test(raw)) return false;
+    p = raw.split('.');
+    for (i = 0; i + 3 <= p[1].length; i += 3) { n = d3(p[1].substr(i, 3)); if (n >= 0 && n < 31102) BM[n] = 1; }
+    for (i = 0; i + 4 <= p[2].length; i += 4) { n = d3(p[2].substr(i + 1, 3)); if (n >= 0 && n < 31102 && /^[1-5]$/.test(p[2].charAt(i))) HL[n] = parseInt(p[2].charAt(i), 10); }
+    return true;
+  }
+  function loadMarks() {
+    var raw = null;
+    BM = {}; HL = {};
+    raw = getCookie(AKEY);
+    if (!raw) { try { raw = window.localStorage.getItem(AKEY); } catch (e) { } }
+    parseMarks(raw);
+  }
+  function saveMarks() {
+    var str = marksString();
+    if (str.length > AMAX) return false;
+    try { setCookie(AKEY, str); } catch (e) { }
+    try { window.localStorage.setItem(AKEY, str); } catch (e2) { }
+    return true;
+  }
+  function countMarks() { return sortedKeys(BM).length + sortedKeys(HL).length; }
+  function clearMarkedText() {
+    var hls = text.getElementsByClassName('hl'), h, p, v, i;
+    h = $('rdEnd'); if (h) h.parentNode.removeChild(h);
+    while (hls.length) { h = hls[0]; p = h.parentNode; while (h.firstChild) p.insertBefore(h.firstChild, h); p.removeChild(h); }
+    v = text.getElementsByClassName('mkb-vn');
+    for (i = 0; i < v.length; i++) v[i].className = v[i].className.replace(/\s*\bbm\b/, '');
+  }
+  function nodeAfter(n, stop) {                        /* the next node in document order, not going into n's own children */
+    while (n && n !== stop && !n.nextSibling) n = n.parentNode;
+    return n && n !== stop ? n.nextSibling : null;
+  }
+  /* a reading plan that stops inside a chapter: a line under the last verse of the reading */
+  function markReadingEnd() {
+    var r = S.rd, vn, i, n, from = null, end = null, t, last = null, m;
+    if (!r || r[0] !== S.bi || r[1] !== S.ch) return;
+    vn = text.getElementsByClassName('mkb-vn');
+    for (i = 0; i < vn.length; i++) {
+      n = vnum(vn[i]);
+      if (n <= r[3]) from = vn[i]; else if (n > r[3]) { end = vn[i]; break; }
+    }
+    if (!from) return;
+    for (t = nodeAfter(from, text); t && t !== end; t = t.firstChild || nodeAfter(t, text))
+      if (t.nodeType === 3 && /\S/.test(t.nodeValue) && !climb(t, 'mkb-head') && !climb(t, 'mkb-note')) last = t;      /* not the heading of the next part */
+    if (!last) return;
+    while (last.parentNode !== text && !last.nextSibling && !/^(P|DIV)$/.test(last.parentNode.tagName)) last = last.parentNode;
+    m = el('span', '', 'End of this reading (verse ' + r[3] + ')'); m.id = 'rdEnd';
+    last.parentNode.insertBefore(m, last.nextSibling);
+  }
+  function applyMarks() {
+    var vs = text.getElementsByClassName('mkb-vn'), list = [], i, j, idx, n, end, texts, t, wrap;
+    clearMarkedText();
+    for (i = 0; i < vs.length; i++) list.push(vs[i]);
+    for (i = 0; i < list.length; i++) {
+      n = parseInt(list[i].textContent.replace(/^.*:/, ''), 10);
+      idx = verseIndex(S.bi, S.ch, n);
+      if (idx < 0) continue;
+      if (BM[idx]) list[i].className += ' bm';
+      if (!HL[idx]) continue;
+      end = list[i + 1] || null; texts = [];
+      t = nodeAfter(list[i], text);
+      while (t && t !== end) {
+        if (t.nodeType === 3) texts.push(t);
+        t = t.firstChild || nodeAfter(t, text);
+      }
+      for (j = 0; j < texts.length; j++) {
+        wrap = document.createElement('span'); wrap.className = 'hl' + (HL[idx] > 1 ? ' hl' + HL[idx] : '');
+        texts[j].parentNode.insertBefore(wrap, texts[j]); wrap.appendChild(texts[j]);
+      }
+    }
+    markReadingEnd();
+  }
+  function verseMenu(bi, ch, v, hold) {
+    var idx = verseIndex(bi, ch, v), name = BOOKS[bi][1] + ' ' + ch + ':' + v;
+    if (hold) holdPlace();
+    openPanel(name, function (b) {
+      var btn, sw, i, full = false;
+      btn = el('button', 'row', 'Compare the versions'); btn.id = 'vmCompare'; btn.style.textAlign = 'center';
+      btn.onclick = function () { comparePanel(bi, ch, v, false); }; b.appendChild(btn);
+      if (idx < 0) { b.appendChild(el('p', '', 'This verse number is not in the numbering used for bookmarks and highlights (the King James numbering).')); return; }
+      btn = el('button', 'row', 'Bookmark<b>' + (BM[idx] ? 'Yes: tap to remove' : 'No: tap to add') + '</b>'); btn.id = 'vmBook';
+      btn.onclick = function () {
+        var was = BM[idx]; if (was) delete BM[idx]; else BM[idx] = 1;
+        if (!saveMarks()) { if (was) BM[idx] = 1; else delete BM[idx]; full = true; }
+        applyMarks(); verseMenu(bi, ch, v, false); if (full) $('pBody').insertBefore(el('p', '', 'The list is full (about 900 marks): remove some first.'), $('pBody').firstChild);
+      };
+      b.appendChild(btn);
+      b.appendChild(el('div', 'sum', 'Highlight' + (HL[idx] ? ': ' + HL[idx] : '')));
+      sw = el('div', 'swatches');
+      for (i = 1; i <= 5; i++) {
+        btn = el('button', 's' + i, (HL[idx] === i ? '&#10003; ' : '') + i); btn.id = 'vmH' + i; btn.setAttribute('data-c', i);
+        btn.onclick = function () {
+          var c = parseInt(this.getAttribute('data-c'), 10), was = HL[idx];
+          if (was === c) delete HL[idx]; else HL[idx] = c;
+          if (!saveMarks()) { if (was) HL[idx] = was; else delete HL[idx]; full = true; }
+          applyMarks(); verseMenu(bi, ch, v, false); if (full) $('pBody').insertBefore(el('p', '', 'The list is full (about 900 marks): remove some first.'), $('pBody').firstChild);
+        };
+        sw.appendChild(btn);
+      }
+      btn = el('button', '', 'None'); btn.id = 'vmH0'; btn.style.width = '15%';
+      btn.onclick = function () { delete HL[idx]; saveMarks(); applyMarks(); verseMenu(bi, ch, v, false); };
+      sw.appendChild(btn); b.appendChild(sw);
+    });
+  }
+  function backupPanel() {
+    openPanel('Back up and restore', function (b) {
+      var out = el('textarea'), inp = el('textarea'), btn, msg = el('div', 'sum', '');
+      b.appendChild(el('div', 'sum', 'Your bookmarks and highlights as one line of text. Copy it somewhere safe, or into another browser (Import, below) to have the same marks there.'));
+      out.id = 'axOut'; out.value = marksString(); out.readOnly = true; out.onfocus = function () { try { this.select(); } catch (e) { } };
+      b.appendChild(out);
+      b.appendChild(el('div', 'sum', '<b>Import</b>'));
+      inp.id = 'axIn'; inp.setAttribute('placeholder', 'Paste the text here');
+      b.appendChild(inp);
+      btn = el('button', 'row', 'Add these marks to mine'); btn.id = 'axImport'; btn.style.textAlign = 'center';
+      btn.onclick = function () {
+        var t = inp.value.replace(/\s+/g, ''), snap = JSON.stringify({ b: BM, h: HL }), o, before = countMarks();
+        if (!parseMarks(t)) { msg.innerHTML = 'That is not text from this page\'s Export.'; return; }
+        if (!saveMarks()) { o = JSON.parse(snap); BM = o.b; HL = o.h; msg.innerHTML = 'The list would be too long (about 900 marks), so nothing was added.'; return; }
+        applyMarks(); out.value = marksString();
+        msg.innerHTML = (countMarks() - before) + ' new marks added; ' + countMarks() + ' marks now.';
+      };
+      b.appendChild(btn); b.appendChild(msg);
+      b.appendChild(el('p', '', 'This text is for this reader only; it is not the file the Android and desktop programs use. A highlight in the text overrides the same verse here.'));
+    });
+  }
+  var MARKFILTERS = ['all', 'bm', '1', '2', '3', '4', '5'];
+  function marksPanel() {
+    var f = ST.mf || 'all';
+    openPanel('Bookmarks and highlights', function (b) {
+      var keys = {}, k, i, list, btn, row, hl;
+      for (k in BM) if (BM.hasOwnProperty(k)) keys[k] = 1;
+      for (k in HL) if (HL.hasOwnProperty(k)) keys[k] = 1;
+      list = sortedKeys(keys);
+      btn = el('button', 'row', 'Show<b>' + (f === 'all' ? 'Everything' : f === 'bm' ? 'Bookmarks' : 'Highlight ' + f) + '</b>'); btn.id = 'mfBtn';
+      btn.onclick = function () { ST.mf = cycle(MARKFILTERS, f); save(); marksPanel(); };
+      b.appendChild(btn);
+      btn = el('button', 'row', 'Back up and restore<b>Copy your marks to another browser</b>'); btn.id = 'bAids'; btn.onclick = backupPanel; b.appendChild(btn);
+      b.appendChild(el('div', 'sum', list.length ? countMarks() + ' marks in all. Tap one to read it there.' : 'Nothing yet. Tap a verse number in the text to bookmark or highlight that verse.'));
+      for (i = 0; i < list.length; i++) {
+        hl = HL[list[i]]; row = indexVerse(list[i]);
+        if (f === 'bm' && !BM[list[i]]) continue;
+        if (/^[1-5]$/.test(f) && hl !== parseInt(f, 10)) continue;
+        btn = el('button', 'row', esc(BOOKS[row[0]][1]) + ' ' + row[1] + ':' + row[2] + '<b>' + (BM[list[i]] ? 'Bookmark' : '') + (BM[list[i]] && hl ? ', ' : '') + (hl ? 'highlight ' + hl : '') + '</b>');
+        btn.setAttribute('data-bi', row[0]); btn.setAttribute('data-ch', row[1]); btn.setAttribute('data-v', row[2]);
+        btn.onclick = function () { leavePanel(); loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false); };
+        b.appendChild(btn);
+      }
+      b.appendChild(el('p', '', 'The marks are kept in this browser, in a cookie (the browser sends it to this site when it opens this page; it is not used there). Some browsers delete them after a few days or when you clear your data.'));
+    });
+  }
+
+  /* ---- compare: one verse in every version; a tap on a verse number opens it ---- */
+  var cvSeq = 0;
+  function comparePanel(bi, ch, v, hold) {
+    var seq = ++cvSeq, i;
+    if (hold) holdPlace();
+    openPanel(BOOKS[bi][1] + ' ' + ch + ':' + v, function (b) {
+      var bar = el('div', 'cvbar'), pv = el('button', 'row', '&#9664; Verse ' + (v - 1)), nx = el('button', 'row', 'Verse ' + (v + 1) + ' &#9654;');
+      pv.id = 'cvPrev'; nx.id = 'cvNext';
+      if (v > 1) pv.onclick = function () { comparePanel(bi, ch, v - 1, false); }; else pv.style.visibility = 'hidden';
+      nx.onclick = function () { comparePanel(bi, ch, v + 1, false); };
+      bar.appendChild(pv); bar.appendChild(nx); b.appendChild(bar);
+      for (i = 0; i < VERSIONS.length; i++) {
+        (function (k) {
+          var box = el('div', 'cv', '<b>' + esc(VERSIONS[k].name) + '</b><span>Loading&hellip;</span>');
+          box.id = 'cv' + k; b.appendChild(box);
+          get(SERVER + '?ref=' + BOOKS[bi][0] + '+' + ch + ':' + v + '&v=' + encodeURIComponent(VERSIONS[k].code) + '&format=html&strongs=0&notes=0&headings=0', function (html) {
+            var t = document.createElement('div'), n, x, r;
+            if (seq !== cvSeq) return;
+            t.innerHTML = html;
+            x = t.getElementsByClassName('mkb-vn'); while (x.length) x[0].parentNode.removeChild(x[0]);
+            r = t.textContent.replace(/^\s+|\s+$/g, '').replace(/\s+/g, ' ');
+            n = $('cv' + k); if (n) n.getElementsByTagName('span')[0].innerHTML = r ? esc(r) : '<i>This verse is not in this version.</i>';
+          }, function (msg) { var n = $('cv' + k); if (seq === cvSeq && n) n.getElementsByTagName('span')[0].innerHTML = esc(msg); });
+        }(i));
+      }
+    });
+  }
+
+  /* ---- search: a form, then a list of verses; a tap on a verse opens it ---- */
+  var SPAGE = 10, lastQuery = null;
+  var SCOPES = ['all', 'ot', 'nt', 'book'];
+  function scopeName(sc) { return sc === 'ot' ? 'Old Testament' : sc === 'nt' ? 'New Testament' : sc === 'book' ? BOOKS[S.bi][1] : 'Whole Bible'; }
+  function showSearch() {
+    openPanel('Search', function (b) {
+      var inp = el('input'), go = el('button', 'row', 'Search'), n, rows;
+      inp.type = 'text'; inp.id = 'sq'; inp.value = ST.sq || '';
+      inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('autocorrect', 'off'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
+      inp.onkeydown = function (e) { if (e.keyCode === 13) runSearch(0); };
+      go.id = 'sGo'; go.style.textAlign = 'center'; go.style.fontWeight = 'bold';
+      go.onclick = function () { runSearch(0); };
+      var box = el('div', 'sbox'), clr = el('button', '', '&times;');
+      clr.id = 'sClear'; clr.setAttribute('aria-label', 'Clear the text'); clr.setAttribute('title', 'Clear');
+      function sync() { clr.style.display = inp.value ? 'block' : 'none'; }
+      inp.oninput = sync; inp.onkeyup = sync; sync();
+      clr.onclick = function () { inp.value = ''; ST.sq = ''; sync(); inp.focus(); };
+      inp.setAttribute('enterkeyhint', 'search');
+      box.appendChild(inp); box.appendChild(clr);
+      b.appendChild(box); b.appendChild(go);
+      function opt(label, value, fn) {
+        var btn = el('button', 'row', esc(label) + '<b>' + esc(value) + '</b>');
+        btn.onclick = function () { ST.sq = inp.value; fn(); save(); showSearch(); };
+        b.appendChild(btn);
+      }
+      opt('Words', ST.smode === 'any' ? 'Any of the words' : 'All of the words', function () { ST.smode = ST.smode === 'any' ? 'all' : 'any'; });
+      opt('Match', ST.sinside ? 'Inside words' : 'Whole words', function () { ST.sinside = ST.sinside ? 0 : 1; });
+      opt('Order', ST.sorder === 'bible' ? 'Bible order' : 'Best match first', function () { ST.sorder = ST.sorder === 'bible' ? 'best' : 'bible'; });
+      opt('Where', scopeName(ST.sscope), function () { ST.sscope = cycle(SCOPES, ST.sscope); });
+      b.appendChild(el('p', '', 'Searches the ' + esc(versionName(S.ver)) + ' (the version button changes it). Whole words also finds other forms of a word, such as loved for love. Put "quotation marks" around a phrase; lov* finds love, loved and loving.'));
+      n = $('pBody'); n.scrollTop = 0;
+    });
+  }
+  function searchUrl(q, offset) {
+    var u = SERVER + '/search?q=' + encodeURIComponent(q) + '&v=' + encodeURIComponent(S.ver) + '&mode=' + (ST.smode === 'any' ? 'any' : 'all') +
+      '&limit=' + SPAGE + '&offset=' + offset + '&format=json';
+    if (ST.sinside) u += '&inside=1';
+    if (ST.sorder === 'bible') u += '&order=bible';
+    if (ST.sscope === 'ot' || ST.sscope === 'nt') u += '&scope=' + ST.sscope;
+    else if (ST.sscope === 'book') u += '&booknr=' + (S.bi + 1);
+    return u;
+  }
+  function runSearch(offset) {
+    var inp = $('sq'), q = inp ? inp.value : (lastQuery ? lastQuery.q : ''), mine, b = $('pBody');
+    q = q.replace(/^\s+|\s+$/g, '');
+    if (!q) { if (inp) inp.focus(); return; }
+    ST.sq = q.substring(0, 120); save();
+    mine = ++request;
+    lastQuery = { q: q, offset: offset };
+    $('pTitle').textContent = 'Results';
+    b.innerHTML = ''; b.appendChild(el('div', 'sum', 'Searching&hellip;'));
+    get(searchUrl(q, offset), function (txt) {
+      var d;
+      if (mine !== request) return;
+      try { d = JSON.parse(txt); } catch (e) { d = { error: 'The search gave no answer.' }; }
+      showResults(d, q, offset);
+    }, function (msg) { if (mine === request) { b.innerHTML = ''; b.appendChild(el('div', 'sum', esc(msg))); addChange(b); } });
+  }
+  function addChange(b) {
+    var c = el('button', 'row', 'Change the search'); c.id = 'sChange'; c.style.textAlign = 'center'; c.onclick = showSearch; b.appendChild(c);
+  }
+  function showResults(d, q, offset) {
+    var b = $('pBody'), i, h, btn, first, last, line, vn = versionName(S.ver);
+    b.innerHTML = '';
+    if (d.error) { b.appendChild(el('div', 'sum', esc(d.error))); addChange(b); return; }
+    first = d.offset + 1; last = d.offset + d.results.length;
+    if (d.total === 0) line = 'No verse found in the ' + esc(vn) + '.';
+    else line = (d.complete ? '' : 'At least ') + d.total + (d.total === 1 ? ' verse' : ' verses') + ' in the ' + esc(vn) + (d.total > d.results.length ? ' (showing ' + first + ' to ' + last + ')' : '') + '.';
+    if (!d.complete) line += ' The search ran out of time: try fewer words or one testament.';
+    b.appendChild(el('div', 'sum', line));
+    addChange(b);
+    for (i = 0; i < d.results.length; i++) {
+      h = d.results[i];
+      btn = el('button', 'hit', '<b>' + esc(h.book) + ' ' + h.chapter + ':' + h.verse + '</b>' + h.html);
+      btn.setAttribute('data-bi', h.bookNr - 1); btn.setAttribute('data-ch', h.chapter); btn.setAttribute('data-v', h.verse);
+      btn.onclick = function () {
+        leavePanel();
+        loadChapter(parseInt(this.getAttribute('data-bi'), 10), parseInt(this.getAttribute('data-ch'), 10), parseInt(this.getAttribute('data-v'), 10), false);
+      };
+      b.appendChild(btn);
+    }
+    if (d.offset > 0) {
+      btn = el('button', 'row', '&#9664; Earlier results'); btn.id = 'sPrev'; btn.style.textAlign = 'center';
+      btn.onclick = function () { runSearch(Math.max(0, offset - SPAGE)); }; b.appendChild(btn);
+    }
+    if (d.offset + SPAGE < d.total) {
+      btn = el('button', 'row', 'More results &#9654;'); btn.id = 'sMore'; btn.style.textAlign = 'center';
+      btn.onclick = function () { runSearch(offset + SPAGE); }; b.appendChild(btn);
+    }
+    b.scrollTop = 0;
+  }
+
+  function cycle(list, cur) { var i = list.indexOf(cur); return list[(i + 1) % list.length]; }
+  function showSettings() {
+    var top = $('pBody').scrollTop;
+    openPanel('Settings', function (b) {
+      function row(label, value, fn) {
+        var btn = el('button', 'row', esc(label) + '<b>' + esc(value) + '</b>');
+        btn.onclick = function () { fn(); applyLook(); save(); showSettings(); };
+        b.appendChild(btn);
+      }
+      var presetNames = { auto: 'Automatic (' + (isEink() ? 'e-ink' : 'phone') + ')', eink: 'E-ink', phone: 'Phone or tablet' };
+      var wojNames = { auto: 'Automatic', bold: 'Bold', red: 'Red', plain: 'Plain' };
+      row('Version', S.ver + ' (change)', function () { }); b.lastChild.onclick = showVersions;
+      row('Style', presetNames[ST.preset], function () { ST.preset = cycle(['auto', 'eink', 'phone'], ST.preset); });
+      var line = el('div', 'row', 'Text size<b>' + baseFs() + '</b>');
+      var smaller = el('button', 'ch', 'A&minus;'), bigger = el('button', 'ch', 'A+');
+      smaller.style.width = bigger.style.width = '48%';
+      smaller.onclick = function () { stepFont(-1); }; bigger.onclick = function () { stepFont(1); };
+      b.appendChild(line); b.appendChild(smaller); b.appendChild(bigger);
+      row('Text width', WIDTH_NAMES[ST.tw] || WIDTH_NAMES.auto, function () { ST.tw = cycle(['auto', 'narrow', 'medium', 'wide', 'full'], ST.tw); });
+      row('Size of buttons and bars', ST.ui ? ST.ui + '%' : 'Automatic (' + Math.round(ui * 100) + '%)', function () { ST.ui = cycle([0, 75, 100, 125, 150, 175, 200, 250], ST.ui); });
+      row('Raise the bottom bar', ST.lift > 0 ? ST.lift + ' px' : (ST.lift < 0 ? 'Off' : 'Automatic (' + lift + ' px)'), function () { ST.lift = cycle([0, -1, 12, 24, 36, 48, 60, 72, 96, 144, 192], ST.lift); });
+      row('Words of Jesus', wojNames[ST.woj], function () { ST.woj = cycle(['auto', 'bold', 'red', 'plain'], ST.woj); });
+      row('Strong\'s numbers', ST.strongs ? 'On: tap a word' : 'Off', function () { ST.strongs = ST.strongs ? 0 : 1; reloadOnClose = true; });
+      row('Entries and notes show in', ST.tip ? 'A box by the word' : 'The whole screen', function () { ST.tip = ST.tip ? 0 : 1; });
+      row('Translation notes', ST.notes ? 'On: tap the *' : 'Off', function () { ST.notes = ST.notes ? 0 : 1; reloadOnClose = true; });
+      row('Section headings', ST.heads ? 'Shown' : 'Hidden', function () { ST.heads = ST.heads ? 0 : 1; reloadOnClose = true; });
+      row('Each verse on its own line', ST.lines ? 'On' : 'Off', function () { ST.lines = ST.lines ? 0 : 1; reloadOnClose = true; });
+      if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
+      else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
+      if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 20.'));
+      b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
+      if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
+    });
+    $('pBody').scrollTop = top;
+  }
+  function stepFont(dir) {
+    var cur = baseFs(), i = FONTS.indexOf(cur);
+    if (i < 0) { i = 0; while (i < FONTS.length - 1 && FONTS[i] < cur) i++; }
+    ST.fs = FONTS[Math.max(0, Math.min(FONTS.length - 1, i + dir))];
+    applyLook(); save(); showSettings();
+  }
+
+  /* ---- wiring ---- */
+  $('pClose').onclick = function () {
+    var hold = lookupPlace;
+    lookupPlace = null;
+    if (reloadOnClose) { reloadOnClose = false; leavePanel(); loadChapter(S.bi, S.ch, S.verse, false, S.off); }   /* the server sends other HTML now */
+    else if (hold) {                                  /* back from a Strong's entry or a note: exactly where the reader was */
+      leavePanel(); layout(true);
+      if (eink) setPage(hold.page, true); else view.scrollTop = hold.top;
+    }
+    else closePanel();
+  };
+  $('pUp').onclick = function () { panelPage(-1); };
+  $('pDown').onclick = function () { panelPage(1); };
+  view.onclick = function (e) {
+    var w, was = tipFor;
+    closeTip();
+    if ((w = climb(e.target, 'mkb-vn'))) {
+      var vv = parseInt(w.textContent.replace(/^.*:/, ''), 10);
+      if (vv > 0) { verseMenu(S.bi, S.ch, vv, true); return; }
+    }
+    if (ST.strongs && (w = climb(e.target, 'mkb-strong')) && w.getAttribute('data-strong')) {
+      if (!ST.tip) strongsPanel(w.getAttribute('data-strong'), true);
+      else if (was !== 'S' + w.getAttribute('data-strong').replace(/\s+/g, ',')) strongsTip(w.getAttribute('data-strong'), e.clientY);
+      return;
+    }
+    if (ST.notes && (w = climb(e.target, 'mkb-note'))) {
+      if (!ST.tip) notePanel(w);
+      else if (was !== 'N' + (w.getAttribute('title') || w.getAttribute('data-note') || '')) noteTip(w, e.clientY);
+      return;
+    }
+    if (was) return;                                   /* a tap that only closes the box does not turn the page */
+    if (!eink || !ST.zones || e.target.tagName === 'BUTTON') return;
+    var r = view.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;
+    if (f < 0.3) prev(); else if (f > 0.7) next();
+  };
+  view.onscroll = function () {
+    if (tipFor) closeTip();
+    if (eink) return;
+    if (scrollTimer) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(function () { scrollTimer = 0; if (!inPanel) noteScroll(); }, 400);      /* hiding the text for a panel scrolls it to 0 */
+  };
+  document.onkeydown = function (e) {
+    if (inPanel) return;
+    var k = e.keyCode;
+    if (k === 34 || k === 39 || (k === 32 && eink)) { if (eink) { next(); e.preventDefault(); } }
+    else if (k === 33 || k === 37) { if (eink) { prev(); e.preventDefault(); } }
+  };
+  var resizeTimer = 0;
+  window.onresize = function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { if (!inPanel && text.getElementsByClassName('mkb-vn').length) layout(true); }, 250);
+  };
+  window.onhashchange = function () {
+    if (!started) return;
+    var h = (window.location.hash || '').replace(/^#/, '');
+    try { h = decodeURIComponent(h); } catch (e) { }
+    if (h === hashText() || inPanel || quietHash) return;
+    if (parseHash()) loadChapter(S.bi, S.ch, S.verse, false, S.off);
+  };
+
+  window.onpopstate = function () {
+    if (ignorePop) {                                  /* our own history.back(): the address now shows the place of the older step */
+      ignorePop = false; setHash();
+      setTimeout(function () { quietHash = false; }, 150);
+      return;
+    }
+    if (inPanel) { panelPushed = false; $('pClose').onclick(); }      /* the Back button of the device */
+  };
+
+  /* ---- start ---- */
+  var started = false;
+  function start() {
+    started = true;
+    $('bRef').onclick = showBooks;
+    $('bVer').onclick = showVersions;
+    $('bSet').onclick = showSettings;
+    $('bFind').onclick = function () { showSearch(); };
+    $('bPrev').onclick = prev;
+    $('bNext').onclick = next;
+    loadSaved();
+    loadMarks();
+    parseHash();
+    applyLook();
+    loadChapter(S.bi, S.ch, S.verse, false, S.off);
+  }
+  /* the versions of the server: shown under the shortest of their names (WEBU rather than engwebu2025eb) */
+  function askVersions() {
+    applyLook();
+    text.innerHTML = '<div id="msg">Loading&hellip;</div>';
+    get(SERVER + '/modules', function (txt) {
+      var d, i, j, m, names, code;
+      try { d = JSON.parse(txt); } catch (e) { d = {}; }
+      if (!d.modules || !d.modules.length) { noVersions('The server offers no Bible.'); return; }
+      for (i = 0; i < d.modules.length; i++) {
+        m = d.modules[i]; names = [m.name].concat(m.aliases || []); code = m.name;
+        for (j = 0; j < names.length; j++) if (names[j].length < code.length) code = names[j];
+        VERSIONS.push({ code: code, name: m.description || m.name, also: names });
+      }
+      i = versionIndex(DEFAULT_VERSION || d['default']);
+      S.ver = VERSIONS[i < 0 ? 0 : i].code;
+      start();
+    }, noVersions);
+  }
+  function noVersions(msg) {
+    text.innerHTML = '<div id="msg">' + esc(msg) + '<br><button id="bRetry">Try again</button></div>';
+    $('bRetry').onclick = askVersions;
+  }
+  if (VERSIONS.length) start(); else askVersions();
+}());
+</script>
+</body>
+</html>

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Tests of the example pages in web/ (reader.html, demo.html) in a real (headless) browser.
+"""Tests of the example pages in web/ (reader.html, mobile.html, demo.html) in a real (headless) browser.
 
   tools/test-web.py             run every test
   tools/test-web.py --list
+  tools/test-web.py --only mobile     the tests whose name contains this (several of these can run at the same time)
 
 Serves web/ on a local port with the real mkbible-web program behind /cgi-bin/mkbible-web, loads each page in headless
 Chrome with a small script added to it that clicks, waits and checks, and reads the result back.  The program is given
@@ -64,7 +65,7 @@ window.ready = function (h) { return T.until(function () { return Q('#text .mkb-
 TESTS = []
 
 
-def test(name, url, js): TESTS.append((name, url, js))
+def test(name, url, js, args=()): TESTS.append((name, url, js, args))      # args: more options for Chrome (window size, another browser's name)
 
 
 test('reader: a chapter from the address', '/reader.html#John/3/ASV', r'''
@@ -212,6 +213,172 @@ T.check('search finds verses', QA('#results .mkb-hit').length > 0);
 ''')
 
 
+# --- the mobile and e-reader reader ------------------------------------------------------------------------------------
+KINDLE = ('--user-agent=Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/75.0 Safari/537.36 Kindle/3.0', '--window-size=636,848')
+PHONE = ('--window-size=500,844',)
+MOB = r"""
+var $ = function (i) { return document.getElementById(i); };
+var M = {
+  ready: async function () { await T.until(function () { return document.querySelector('#text .mkb-vn'); }, 'the chapter'); await T.sleep(500); },
+  pg: function () { return $('pg').textContent; },
+  pages: function () { return parseInt(M.pg().split(' of ')[1], 10); },
+  row: function (re) { return Array.prototype.filter.call(document.querySelectorAll('#pBody .row'), function (x) { return re.test(x.textContent); })[0]; },
+  vn: function (n) { return Array.prototype.filter.call(document.querySelectorAll('#text .mkb-vn'), function (x) { return parseInt(x.textContent, 10) === n; })[0]; },
+  seen: function (e) { var a = e.getBoundingClientRect(), b = $('view').getBoundingClientRect(); return a.top >= b.top - 6 && a.bottom <= b.bottom + 6; },
+  saved: function () { return JSON.parse(localStorage.getItem('mkbm')); },
+  panel: async function (id) { $(id).click(); await T.sleep(60); $('pClose').click(); await T.sleep(250); },
+  /* answers /plan requests itself: f(url) gives [status, text] */
+  plan: function (f) {
+    var Real = window.XMLHttpRequest;
+    window.XMLHttpRequest = function () {
+      var x = new Real(), me = this, url = '';
+      me.open = function (m, u, a) { url = u; x.open(m, u, a); };
+      me.send = function () {
+        if (url.indexOf('/plan?') >= 0) { var r = f(url); setTimeout(function () { me.readyState = 4; me.status = r[0]; me.responseText = r[1]; me.onreadystatechange(); }, 10); return; }
+        x.onreadystatechange = function () { me.readyState = x.readyState; if (x.readyState === 4) { me.status = x.status; me.responseText = x.responseText; } me.onreadystatechange(); };
+        x.send(null);
+      };
+    };
+  },
+  even: async function () { $('bRef').click(); $('bPlan').click(); M.row(/even days/).click(); await T.sleep(400); },
+  day: async function (n) { $('plDay').value = String(n); $('plGo').click(); await T.sleep(400); },
+  list: function () { return Array.prototype.map.call($('plList').children, function (x) { return x.textContent; }).join(' | '); }
+};
+await M.ready();
+"""
+
+KEEP = r"""
+var n = M.pages(), bad = [], i, a;
+T.check('several pages', n > 3, M.pg());
+for (i = 1; i < n; i++) {
+  $('bNext').click(); a = M.pg();
+  if (a.indexOf('Page ' + (i + 1) + ' ') !== 0) bad.push('expected page ' + (i + 1) + ', got ' + a);
+  await M.panel(i % 2 ? 'bRef' : 'bSet');
+  if (M.pg() !== a) { bad.push(a + ' became ' + M.pg()); break; }
+}
+T.check('every page stays after a panel', bad.length === 0, bad.join('; '));
+"""
+test('mobile, e-ink: closing a panel keeps the page (long chapter)', '/mobile.html#Psalms/119/1/WEBU', MOB + KEEP, KINDLE)
+test('mobile, e-ink: closing a panel keeps the page (long verses)', '/mobile.html#Romans/9/1/WEBU', MOB + KEEP, KINDLE)
+test('mobile, e-ink: closing a panel keeps the page (large text)', '/mobile.html#Esther/8/1/WEBU', MOB + r"""
+$('bSet').click(); for (var k = 0; k < 4; k++) Array.prototype.filter.call(document.querySelectorAll('#pBody .ch'), function (x) { return x.textContent === 'A+'; })[0].click();
+$('pClose').click(); await T.sleep(300);
+""" + KEEP, KINDLE)
+
+test('mobile, e-ink: a new visit opens the same page', '/mobile.html#Romans/9/1/WEBU', MOB + r"""
+/* this script runs again after the reload: the second time it compares */
+var was = sessionStorage.getItem('was');
+if (!was) {
+  $('bNext').click(); $('bNext').click(); $('bNext').click(); $('bNext').click();
+  sessionStorage.setItem('was', M.pg()); location.reload(); await new Promise(function () { });
+}
+T.check('not the first page', !/^Page 1 /.test(was), was);
+T.check('the same page', M.pg() === was, was + ' became ' + M.pg());
+""", KINDLE)
+
+test('mobile, e-ink: the address of a verse shows it and keeps it', '/mobile.html#Romans/9/20/WEBU', MOB + r"""
+T.check('verse 20 is on the page', M.seen(M.vn(20)));
+T.check('the address still says 20', location.hash === '#Romans/9/20/WEBU', location.hash);
+await M.panel('bRef');
+T.check('also after a panel', M.seen(M.vn(20)) && location.hash === '#Romans/9/20/WEBU', location.hash);
+""", KINDLE)
+
+test('mobile, phone: closing a panel keeps the place', '/mobile.html#Romans/9/1/WEBU', MOB + r"""
+var bad = [], y, a;
+for (y = 100; y < 1000; y += 130) {
+  $('view').scrollTop = y; $('view').dispatchEvent(new Event('scroll')); await T.sleep(600);
+  a = $('view').scrollTop; await M.panel('bRef'); await T.sleep(500);
+  if (Math.abs($('view').scrollTop - a) > 2) bad.push(a + ' became ' + $('view').scrollTop);
+}
+T.check('the text does not move', bad.length === 0, bad.join('; '));
+$('view').scrollTop = 500; $('view').dispatchEvent(new Event('scroll'));      /* and when the panel is opened at once and stays open a while */
+$('bRef').click(); $('view').dispatchEvent(new Event('scroll')); await T.sleep(900); $('pClose').click(); await T.sleep(600);
+T.check('scrolled just before the panel opened', Math.abs($('view').scrollTop - 500) <= 2, $('view').scrollTop);
+location.hash = '#John/13/34/WEBU'; await T.until(function () { return $('bRef').textContent === 'John 13'; }, 'John 13'); await M.ready();
+$('view').dispatchEvent(new Event('scroll')); await T.sleep(600);
+T.check('a verse near the end of a chapter stays the place', location.hash === '#John/13/34/WEBU' && M.seen(M.vn(34)), location.hash);
+""", PHONE)
+
+PART = r"""
+M.plan(function () { return [200, JSON.stringify({ readings: [{ book: 'Psalms', chapter: 68, verse_from: 11, verse_to: 20 }, { book: 'Psalms', chapter: 69 }] })]; });
+await M.even();
+M.row(/Psalms 68/).click(); await T.until(function () { return /Psalms 68/.test($('bRef').textContent) && M.vn(11); }, 'Psalm 68'); await T.sleep(400);
+var m = $('rdEnd');
+T.check('the end is marked', m && /verse 20/.test(m.textContent), m && m.textContent);
+T.check('after verse 20', m && (M.vn(20).compareDocumentPosition(m) & 4));
+T.check('before verse 21', m && (m.compareDocumentPosition(M.vn(21)) & 4));
+T.check('opens at verse 11', M.seen(M.vn(11)));
+M.vn(20).click(); $('vmH2').click(); $('pClose').click(); await T.sleep(300);
+T.check('one mark after highlighting verse 20, not highlighted itself', document.querySelectorAll('#rdEnd').length === 1 && !$('rdEnd').querySelector('.hl'));
+T.check('verse 20 is highlighted', document.querySelectorAll('#text .hl2').length > 0);
+"""
+test('mobile, e-ink: the end of a plan reading inside a chapter', '/mobile.html#John/3/1/WEBU', MOB + PART + r"""
+var lh = parseFloat(getComputedStyle($('text')).lineHeight);
+T.check('the mark is one line high', Math.abs($('rdEnd').offsetHeight - lh) < 0.5, $('rdEnd').offsetHeight + ' ' + lh);
+$('bRef').click(); $('bPlan').click(); await T.sleep(300); $('plTick').click(); $('pClose').click(); await T.sleep(300);
+T.check('gone when the day is ticked', !$('rdEnd'));
+""", KINDLE)
+test('mobile, phone: the end of a plan reading, then a whole chapter', '/mobile.html#John/3/1/WEBU', MOB + PART + r"""
+$('bRef').click(); $('bPlan').click(); await T.sleep(300); M.row(/Psalms 69/).click();
+await T.until(function () { return /Psalms 69/.test($('bRef').textContent) && M.vn(2); }, 'Psalm 69');
+T.check('no mark in a whole chapter', !$('rdEnd'));
+""", PHONE)
+
+test('mobile: even-days plan, a server without it', '/mobile.html#John/3/1/WEBU', MOB + r"""
+var asked = 0;
+M.plan(function () { asked++; return [404, '{"error":"unknown plan (see /plans)"}']; });
+await M.even();
+T.check('worked out here', /^Genesis 1 \| Genesis 2/.test(M.list()), M.list());
+T.check('remembered', M.saved().st.psrc === 'local', M.saved().st.psrc);
+var n = asked; M.plan(function () { asked++; return [200, JSON.stringify({ readings: [{ book: 'Jude', chapter: 1 }] })]; });
+await M.day(2);
+T.check('the days do not change when the server gets the plan later', asked === n && /^Genesis/.test(M.list()), M.list());
+""", PHONE)
+test('mobile: even-days plan, a server error is not a reason to cut it differently', '/mobile.html#John/3/1/WEBU', MOB + r"""
+var mode = 'ok';
+M.plan(function () { return mode === 'ok' ? [200, JSON.stringify({ readings: [{ book: 'Jude', chapter: 1 }] })] : mode === 'down' ? [0, ''] : mode === 'busy' ? [503, '{"error":"plan cache not ready"}'] : [404, '{"error":"unknown plan (see /plans)"}']; });
+await M.even();
+T.check('the days of the server', M.list() === 'Jude 1', M.list());
+T.check('remembered', M.saved().st.psrc === 'server', M.saved().st.psrc);
+mode = 'down'; await M.day(2); T.check('no connection: says so', /No connection.*Try again/.test(M.list()), M.list());
+mode = 'busy'; await M.day(3); T.check('not ready: says so', /not ready.*Try again/.test(M.list()), M.list());
+mode = 'gone'; await M.day(4); T.check('no longer offered: says so', /unknown plan/.test(M.list()), M.list());
+mode = 'ok'; M.row(/Try again/).click(); await T.sleep(300); T.check('Try again works', M.list() === 'Jude 1', M.list());
+""", PHONE)
+
+test('mobile: what is kept and sent is said as it is', '/mobile.html#John/3/1/WEBU', MOB + r"""
+$('bSet').click();
+T.check('no claim that nothing is sent', !/nothing is sent/.test($('pBody').textContent));
+T.check('cookies are mentioned', /cookies/.test($('pBody').textContent));
+""", PHONE)
+
+test('mobile: the versions of the server', '/mobile.html#John/3/16/engwebu2025eb', MOB + r"""
+T.check('a full module name in the address, the short one shown', $('bVer').textContent === 'WEBU' && /\/WEBU$/.test(location.hash), $('bVer').textContent + ' ' + location.hash);
+$('bVer').click();
+var v = [].map.call(document.querySelectorAll('#pBody .row'), function (x) { return x.getAttribute('data-code'); }).join();
+T.check('both offered', v === 'ASV,WEBU', v);
+M.row(/American/).click(); await T.until(function () { return $('bVer').textContent === 'ASV'; }, 'ASV'); await M.ready();
+T.check('the place stays', location.hash === '#John/3/16/ASV', location.hash);
+""", PHONE)
+test('mobile: first visit', '/mobile.html', MOB + r"""
+T.check('the default of the server, Genesis 1', $('bVer').textContent === 'ASV' && $('bRef').textContent === 'Genesis 1', $('bVer').textContent + ' ' + $('bRef').textContent);
+""", PHONE)
+test('mobile: a plan keeps the version it was started in', '/mobile.html#John/3/1/WEBU', MOB + r"""
+var urls = [];
+M.plan(function (u) { urls.push(u); return [200, JSON.stringify({ readings: [{ book: 'Jude', chapter: 1 }] })]; });
+await M.even(); $('pClose').click(); await T.sleep(300);
+$('bVer').click(); M.row(/American/).click(); await T.until(function () { return $('bVer').textContent === 'ASV'; }, 'ASV'); await M.ready();
+$('bRef').click(); $('bPlan').click(); await T.sleep(300); await M.day(2);
+T.check('always the WEBU', urls.length > 1 && urls.every(function (u) { return /v=WEBU&/.test(u); }), urls.join(' '));
+""", PHONE)
+test('mobile: search', '/mobile.html#John/3/1/ASV', MOB + r"""
+$('bFind').click(); $('sq').value = '"love one another"'; $('sGo').click();
+await T.until(function () { return document.querySelector('#pBody .hit'); }, 'hits');
+var h = document.querySelector('#pBody .hit b').textContent; document.querySelector('#pBody .hit').click();
+await T.until(function () { return h.indexOf($('bRef').textContent + ':') === 0; }, 'the hit opens'); await M.ready();
+T.check('the verse in the address', location.hash.split('/')[2] === h.split(':')[1], h + ' ' + location.hash);
+""", PHONE)
+
 class Site(http.server.BaseHTTPRequestHandler):
     probe = ''
     conf = ''
@@ -253,9 +420,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.send(200, ctype, body)
 
 
-def run_test(port, url, js):
+def run_test(port, url, js, more=()):
     Site.probe = js
-    args = [CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=90000', '--dump-dom', 'http://127.0.0.1:%d%s' % (port, url)]
+    args = [CHROME, '--headless=new', *more, '--no-sandbox', '--disable-gpu', '--virtual-time-budget=90000', '--dump-dom', 'http://127.0.0.1:%d%s' % (port, url)]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=240)
     except subprocess.TimeoutExpired:
@@ -267,7 +434,7 @@ def run_test(port, url, js):
 
 def main():
     if '--list' in sys.argv:
-        for n, _, _ in TESTS: print(n)
+        for n, *_ in TESTS: print(n)
         return 0
     if not CHROME: sys.exit('no Chrome or Chromium found (use --chrome PATH)')
     if not os.path.isfile(BIN): sys.exit('the program %s is not built (./build.sh), or give --bin PATH' % BIN)
@@ -281,10 +448,10 @@ def main():
     port = srv.server_address[1]
     only = opt('--only')
     failed = ran = 0
-    for name, url, js in TESTS:
+    for name, url, js, more in TESTS:
         if only and only.lower() not in name.lower(): continue
         ran += 1
-        res = run_test(port, url, js)
+        res = run_test(port, url, js, more)
         bad = [c for c in res if not c['ok']]
         failed += 1 if bad else 0
         print('%s  %s  (%d checks)' % ('FAIL' if bad else 'ok  ', name, len(res)))

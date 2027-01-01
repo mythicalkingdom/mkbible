@@ -31,6 +31,7 @@ request and does the HTTPS. This guide is for the person who runs the site. The 
 |---|---|---|
 | References in your text (*John 3:16*) show the verse when pointed at or tapped | `mkbible.js` + `mkbible.css` | two lines in the page |
 | A whole Bible reading page with versions, books, chapters and search | `reader.html` | copy one file |
+| A full reader for Kindles and other e-readers, phones and tablets | `mobile.html` | copy one file |
 | A verse of the day box, a reading plan, a verse compared in several versions | the requests `/votd`, `/plans`, `/compare` | one `fetch` or a link |
 | Your own program fetches passages or searches | the JSON requests | nothing but HTTP |
 
@@ -96,6 +97,25 @@ pick a verse or a range, search. **The place is in the address**, so you can lin
 
 Copy it, change the heading and the style and link to it from your menu. It is plain HTML and JavaScript that uses only the requests of section 7, so it is also a
 starting point for a reader that looks like your site.
+
+### For e-readers, phones and tablets
+
+`mobile.html` is a full reader in one file, made for small and e-ink screens. Copy it into a folder of its own, for example as `bible/index.html` under your web root, and link to that folder:
+
+    sudo mkdir -p /var/www/html/bible
+    sudo cp /usr/share/doc/mkbible-web/mobile.html /var/www/html/bible/index.html
+
+It looks at the browser and chooses between two styles: on an e-reader large buttons, black on white and whole-page turns (a tap on the left or right edge), on a phone or tablet a scrolling page with a dark background if wanted. It has search, the reading plans of section 8, bookmarks and five highlights, Strong's entries and translation notes, and a verse compared in every version.
+
+It offers every version your configuration serves. To choose, or to set the first version, edit the settings between `settings:begin` and `settings:end` near the top of the file; each is explained there. Keep a note of them: a newer `mobile.html` replaces the file.
+
+Good to know:
+
+* It needs JavaScript, but only old JavaScript, so that older e-readers can run it.
+* It is in English and knows the 66 books of the Protestant Bible; other books of a version are not shown.
+* The place, settings, plan, bookmarks and highlights are kept in the visitor's browser, in cookies too because some e-readers forget everything else. The cookies are for the folder the page is in, which is why a folder of its own is best: then they are not sent with the requests for text.
+* The bookmarks can be copied to another browser as a line of text, but not to the desktop and Android programs.
+* The reading plans come from your server. Set `plan_cache` (section 8) before people start the even-days plan: without it the page cuts the days by plain arithmetic, and a plan that was started that way stays that way.
 
 ## 6. Search
 

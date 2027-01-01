@@ -31,6 +31,7 @@
 | work faster with the keyboard | [Shortcuts](desktop-guide.md#13-keyboard-shortcuts) |
 | make the text bigger, change the font, use dark mode | [Appearance](desktop-guide.md#12-appearance-and-settings) |
 | show a verse when visitors point at a reference on my site | [Verses on hover](web-guide.md#4-verses-on-hover-in-your-own-pages) |
+| put a reader for Kindles, phones and tablets on my site | [For e-readers, phones and tablets](web-guide.md#for-e-readers-phones-and-tablets) |
 | add a Bible reader or search to my site | [A reader page](web-guide.md#5-a-reader-page), [Search](web-guide.md#6-search) |
 | show a verse of the day or a reading plan on my site | [Verse of the day, plans](web-guide.md#8-verse-of-the-day-reading-plans-compare) |
 | fetch Bible text from my own program | [The requests](web-guide.md#7-the-requests-the-api) |
