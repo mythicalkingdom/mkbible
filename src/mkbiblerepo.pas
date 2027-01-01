@@ -57,7 +57,7 @@ function SystemLangName: String;
 implementation
 
 uses
-  SysUtils, Classes, zstream, zipper, mkbiblecfg,
+  SysUtils, Classes, zstream, zipper, mkbiblecfg, {$IFDEF UNIX} BaseUnix, {$ENDIF}
 {$IFDEF WINDOWS}
   mkbiblewinet;       { Windows brings its own HTTPS: no OpenSSL DLLs }
 {$ELSE}
@@ -512,6 +512,7 @@ var
   i: Integer;
   Tmp: String;
   FS: TFileStream;
+  {$IFDEF UNIX} Mask: TMode; {$ENDIF}
 begin
   Result := False; Err := '';
   Tmp := IncludeTrailingPathDelimiter(GetTempDir) + 'mkbible-dl-' + IntToStr(GetProcessID) + '.zip';
@@ -533,6 +534,13 @@ begin
           begin Err := 'the archive has an unsafe file name: ' + U.Entries[i].ArchiveFileName; Exit; end;
       ForceDirectories(Dir);
       U.UnZipAllFiles;
+      {$IFDEF UNIX}
+      { some archives (eBible) say that only the owner may read the files: installed by root, a web server could not. As for any new file instead }
+      Mask := fpUmask(0); fpUmask(Mask);
+      for i := 0 to U.Entries.Count - 1 do
+        if FileExists(IncludeTrailingPathDelimiter(Dir) + U.Entries[i].ArchiveFileName) then
+          fpChmod(IncludeTrailingPathDelimiter(Dir) + U.Entries[i].ArchiveFileName, &666 and not Mask);
+      {$ENDIF}
       Result := True;
     except
       on E: Exception do Err := E.Message;
