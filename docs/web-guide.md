@@ -108,6 +108,10 @@ starting point for a reader that looks like your site.
 
 It looks at the browser and chooses between two styles: on an e-reader large buttons, black on white and whole-page turns (a tap on the left or right edge), on a phone or tablet a scrolling page with a dark background if wanted. It has search, the reading plans of section 8, bookmarks and five highlights, Strong's entries and translation notes, and a verse compared in every version.
 
+![On a phone: reading, searching, cross references on a dark background](images/web-mobile.png)
+
+![On an e-reader: black on white, whole pages](images/web-mobile-eink.png)
+
 It offers every version your configuration serves. To choose, or to set the first version, edit the settings between `settings:begin` and `settings:end` near the top of the file; each is explained there. Keep a note of them: a newer `mobile.html` replaces the file.
 
 With `xrefs = TSK` in the configuration (section 10) the menu of a verse (tap its number) also has **Cross references**: the places are grouped by the words of the verse they are about, each with its text, and after a tap on one a bar at the top leads back to where you were. Without that setting the row is not shown.
@@ -125,6 +129,8 @@ Good to know:
 ### Reading without a connection
 
 On phones, tablets and computers the same page can keep Bibles on the device: people choose them under **Aa**, **Read without a connection**, and can put the page on the home screen as an app. Reading, search, plans, Strong's entries and cross references then work without a connection. It is the web program itself, running in the browser, with the module files of your server.
+
+![Choosing Bibles to keep on the device](images/web-mobile-offline.png)
 
 You need https (browsers allow this only there) and the reader in a folder of its own, as `index.html`.
 

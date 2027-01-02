@@ -394,6 +394,17 @@ T.check('the page number and Next', gap('pg', 'bNext') >= 6 && right('bNext') <=
 $('bFind').click(); await T.sleep(100); T.check('the title and Close', gap('pTitle', 'pClose') > 100, gap('pTitle', 'pClose')); T.check('Up and Down fill the bar', $('pUp').offsetWidth > 200 && $('pDown').offsetTop === $('pUp').offsetTop, $('pUp').offsetWidth); $('pClose').click(); await T.sleep(300);
 T.check('one line', $('bNext').offsetTop === $('bPrev').offsetTop && $('bSet').offsetTop === $('bRef').offsetTop && $('bRef').textContent === 'Genesis 1');
 """, KINDLE)
+test('mobile, phone: nothing in the bars is cut off', '/mobile.html#John/3/1/WEBU', MOB + r"""
+var w = [480, 412, 390, 360, 320], i, f, d, e;
+for (i = 0; i < w.length; i++) {
+  f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:0;top:0;border:0;width:' + w[i] + 'px;height:700px'; f.src = '/mobile.html?' + w[i] + '#Psalms/119/1/WEBU'; document.body.appendChild(f);
+  await T.until(function () { return f.contentDocument && f.contentDocument.querySelector('#text .mkb-vn'); }, w[i] + ' wide'); await T.sleep(300); d = f.contentDocument;
+  T.check(w[i] + ': the chapter', d.getElementById('pg').textContent === 'Chapter 119 of 150' && d.getElementById('pg').offsetHeight < 60);
+  e = ['bRef', 'bVer', 'bFind', 'bSet', 'bPrev', 'pg', 'bNext'].filter(function (n) { var x = d.getElementById(n); return x.scrollWidth > x.clientWidth; });
+  T.check(w[i] + ': all of it', e.length === 0, e.map(function (n) { var x = d.getElementById(n); return n + ' ' + x.scrollWidth + '>' + x.clientWidth; }).join(', '));
+  document.body.removeChild(f);
+}
+""", PHONE)
 test('mobile: the same place on another page', '/mobile.html?other#1 Samuel/3/10/WEBU', MOB + r"""
 $('bSet').click(); var r = $('bOther');
 T.check('the row', r && /^Open on the Bible page1 Samuel 3$/.test(r.textContent), r && r.textContent);

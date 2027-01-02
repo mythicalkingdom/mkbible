@@ -139,7 +139,8 @@ body.phone #bot, body.phone #pFoot { border-top:1px solid #d5dae1; }
 body.phone #bRef, body.phone #pTitle { font-weight:600; }
 body.phone #bRef:after { color:#3d5a8a; }
 body.phone #bVer, body.phone #bFind, body.phone #bSet, body.phone #pHead button { color:#3d5a8a; }
-body.phone #pg { color:#5b6672; }
+body.phone #pg { color:#5b6672; white-space:nowrap; }
+body.phone #bPrev, body.phone #bNext { width:30%; }              /* room for "Chapter 119 of 150" */
 body.phone #pBody .row b { color:#3d5a8a; padding-left:10px; }
 body.phone #pBody .sec { border-bottom:1px solid #d5dae1; color:#3d5a8a; }
 body.phone #pBody input, body.phone #pBody textarea { border:1px solid #aab3bf; border-radius:10px; padding:0 12px; }
@@ -367,7 +368,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
     /* long lines are hard to read: the text column, the bars and the panels are at most TW[...] ems of the text size wide, centred */
     var em = ST.tw === 'full' ? 0 : (TEXT_WIDTHS[ST.tw] || TEXT_WIDTHS.auto);
     if (em) css += '#view,.bar,#pBody,#tip{max-width:' + (Math.round(em * fs) + 28) + 'px;margin-left:auto;margin-right:auto}';
-    if (!eink && (document.documentElement.clientWidth || 999) < 440) css += '#top button{font-size:17px;padding:0 8px}#pg{font-size:14px}#bVer{width:70px}#bFind{width:78px}#bSet{width:50px}#top #bVer,#top #bFind,#top #bSet{padding:0 2px}';      /* a narrow phone: room for "1 Thessalonians 5" */
+    if (!eink && (document.documentElement.clientWidth || 999) < 440) css += '#top button{font-size:17px;padding:0 8px}#bot button{font-size:16px;padding:0 2px}#pg{font-size:13px}#bVer{width:70px}#bFind{width:78px}#bSet{width:50px}#top #bVer,#top #bFind,#top #bSet{padding:0 2px}';      /* a narrow phone: room for "1 Thessalonians 5" */
     css += '#bk{top:' + bh + 'px}';
     $('dyn').textContent = css;
     lift = ST.lift > 0 ? ST.lift : (ST.lift < 0 ? 0 : autoLift());
@@ -1327,7 +1328,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 25.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 26.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });
