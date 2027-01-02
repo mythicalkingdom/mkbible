@@ -112,6 +112,8 @@ It offers every version your configuration serves. To choose, or to set the firs
 
 With `xrefs = TSK` in the configuration (section 10) the menu of a verse (tap its number) also has **Cross references**: the places are grouped by the words of the verse they are about, each with its text, and after a tap on one a bar at the top leads back to where you were. Without that setting the row is not shown.
 
+If your site has another Bible page, `otherPage` in the settings adds a row under **Aa** that opens the same chapter there.
+
 Good to know:
 
 * It needs JavaScript, but only old JavaScript, so that older e-readers can run it.

@@ -28,6 +28,8 @@ window.MKBIBLE_MOBILE = {
   , textNote: 'A line in the settings about what your versions have (Strong\'s numbers, notes)'
   , offline: true                            people may download Bibles to read without a connection: needs the folder offline next to this
                                              page and mkbible-web --build-offline (see the web guide), and https
+  , otherPage: { name: 'Bible page', address: function (book, chapter, verse, version) { return '/bible/' + book + '/' + chapter; } }
+                                             another reader of your site: a row in the settings opens the same place there (book: gen, 1sam, john ...)
   , home: '/'                                a page to send people to whose browser is too old for this one
   */
 };
@@ -1302,6 +1304,11 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
       var wojNames = { auto: 'Automatic', bold: 'Bold', red: 'Red', plain: 'Plain' };
       row('Version', S.ver + ' (change)', function () { }); b.lastChild.onclick = showVersions;
       offRow(b);
+      /* not for old browsers: such a page is made for newer ones */
+      if (CONFIG.otherPage && 'noModule' in document.createElement('script') && navigator.onLine !== false) {
+        row('Open on the ' + CONFIG.otherPage.name, BOOKS[S.bi][1] + ' ' + S.ch, function () { }); b.lastChild.id = 'bOther';
+        b.lastChild.onclick = function () { save(); window.location.href = CONFIG.otherPage.address(BOOKS[S.bi][0], S.ch, S.verse, S.ver); };
+      }
       row('Style', presetNames[ST.preset], function () { ST.preset = cycle(['auto', 'eink', 'phone'], ST.preset); });
       var line = el('div', 'row', 'Text size<b>' + baseFs() + '</b>');
       var smaller = el('button', 'ch', 'A&minus;'), bigger = el('button', 'ch', 'A+');
@@ -1320,7 +1327,7 @@ body.phone.dark #pBody .swatches .s1, body.phone.dark #pBody .swatches .s2, body
       if (eink) row('Tap the page edges to turn', ST.zones ? 'On' : 'Off', function () { ST.zones = ST.zones ? 0 : 1; });
       else row('Dark background', ST.dark ? 'On' : 'Off', function () { ST.dark = ST.dark ? 0 : 1; });
       if (!canSave) b.appendChild(el('p', '', 'This browser does not keep data for this page, so your place and settings are forgotten when it closes.'));
-      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 24.'));
+      b.appendChild(el('p', '', 'This browser: layout ' + (document.documentElement.clientWidth || '?') + ' x ' + (lastH || '?') + ' px. E-reader detected: ' + (looksEink() ? 'yes' : 'no') + '. Look: ' + (eink ? 'e-ink' : 'phone') + ' (style setting: ' + ST.preset + '). Scale: ' + Math.round(ui * 100) + '% (size setting: ' + (ST.ui ? ST.ui + '%' : 'automatic') + '). Version of this page: 25.'));
       b.appendChild(el('p', '', 'If the Previous and Next buttons are cut off at the bottom of the screen, raise the bottom bar until you see them whole. Text size, style, headings and verse lines apply when you close this page. Text width only matters on wide screens such as computers. ' + esc(CONFIG.textNote || 'Not every version has Strong\'s numbers or translation notes.') + ' With Strong\'s on, a tap on a word opens its entry, so turn pages with the buttons or the empty space between words. Your place, settings, reading plan, last search, bookmarks and highlights are kept in this browser, partly in cookies because some e-readers forget everything else. The browser sends those cookies to this site each time it opens this page; the reader does not use them there, and there is no account.'));
       if (eink) b.appendChild(el('p', '', 'Turn a page by tapping the left or right edge of the text, or the Previous and Next buttons. On a computer the arrow and page keys work too.'));
     });

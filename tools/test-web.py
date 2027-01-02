@@ -394,6 +394,14 @@ T.check('the page number and Next', gap('pg', 'bNext') >= 6 && right('bNext') <=
 $('bFind').click(); await T.sleep(100); T.check('the title and Close', gap('pTitle', 'pClose') > 100, gap('pTitle', 'pClose')); T.check('Up and Down fill the bar', $('pUp').offsetWidth > 200 && $('pDown').offsetTop === $('pUp').offsetTop, $('pUp').offsetWidth); $('pClose').click(); await T.sleep(300);
 T.check('one line', $('bNext').offsetTop === $('bPrev').offsetTop && $('bSet').offsetTop === $('bRef').offsetTop && $('bRef').textContent === 'Genesis 1');
 """, KINDLE)
+test('mobile: the same place on another page', '/mobile.html?other#1 Samuel/3/10/WEBU', MOB + r"""
+$('bSet').click(); var r = $('bOther');
+T.check('the row', r && /^Open on the Bible page1 Samuel 3$/.test(r.textContent), r && r.textContent);
+r.click(); await T.sleep(200); T.check('book, chapter, verse, version', location.hash === '#other-1sam-3-10-WEBU', location.hash);
+""", PHONE)
+test('mobile: no other page without the setting', '/mobile.html#John/3/1/WEBU', MOB + r"""
+$('bSet').click(); T.check('no row', !$('bOther') && $('pBody').textContent.length > 100);
+""", PHONE)
 test('mobile: search', '/mobile.html#John/3/1/ASV', MOB + r"""
 $('bFind').click(); $('sq').value = '"love one another"'; $('sGo').click();
 await T.until(function () { return document.querySelector('#pBody .hit'); }, 'hits');
@@ -510,6 +518,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         if not f.startswith(WEB) or not os.path.isfile(f): return self.send(404, 'text/plain', b'not found')
         body = open(f, 'rb').read()
         ctype = mimetypes.guess_type(f)[0] or 'application/octet-stream'
+        if u.query == 'other': body = body.replace(b"  server: '/cgi-bin/mkbible-web' ", b"  otherPage: { name: 'Bible page', address: function (b, c, v, r) { return '#other-' + [b, c, v, r].join('-'); } }, server: '/cgi-bin/mkbible-web' ")
         if u.query == 'noflex': body = re.sub(rb'display:-webkit-flex;|display:flex;|-webkit-flex:1;|(?<![-\w])flex:1;', b'', body)
         if f.endswith('.html') and Site.probe:
             code = '<script>' + HELPERS + '\n(async function () { try {\n' + Site.probe + '\n} catch (e) { T.check("the test ran to its end", false, e && e.message); }\nT.done(); })();</script></body>'
