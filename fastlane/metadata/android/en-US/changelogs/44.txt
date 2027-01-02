@@ -1,0 +1,1 @@
+Web program: the example reader lists versions by abbreviation and name, mobile.html can lead to another Bible page of the site at the same place, and nothing in its bars is cut off on narrow phones. The app is otherwise as 0.4.38: E-ink screen mode, cross references, handouts, an x in the search box.

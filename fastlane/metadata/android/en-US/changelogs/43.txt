@@ -1,1 +1,0 @@
-Web program: the reader for phones, tablets and e-readers (mobile.html) has a calmer look, abbreviates long names of books on narrow screens, and its bars are right on older Kindles. The app is otherwise as 0.4.37: E-ink screen mode, cross references, handouts, an x in the search box.
